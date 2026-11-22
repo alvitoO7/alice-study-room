@@ -42,11 +42,13 @@ export function buildStudyRoomArchitecture({
   formatClockDisplay,
   getScheduleItemForDate,
   clockBrandLabel = 'ALICE • STUDIO',
+  mobile = false,
 }) {
   // =========================================================================
   // 1. LIGHTS (Baked Static Shadows: Sun Directional + Single-Pass Desk Spot)
   //    Zero shadow-casting PointLights; shadowMap.autoUpdate = false!
   // =========================================================================
+  const shadowSize = mobile ? 512 : 1024;
   const ambientLight = new THREE.AmbientLight(0x524568, 0.56);
   scene.add(ambientLight);
 
@@ -57,7 +59,7 @@ export function buildStudyRoomArchitecture({
   sunLight.position.set(-2.4, 2.55, -3.2);
   sunLight.target.position.set(0.2, 0.78, 0.15);
   sunLight.castShadow = true;
-  sunLight.shadow.mapSize.set(1024, 1024);
+  sunLight.shadow.mapSize.set(shadowSize, shadowSize);
   sunLight.shadow.camera.near = 0.5;
   sunLight.shadow.camera.far = 10.5;
   sunLight.shadow.camera.left = -3.2;
@@ -73,22 +75,22 @@ export function buildStudyRoomArchitecture({
   windowFillLight.position.set(-1.72, 1.72, -2.08);
   scene.add(windowFillLight);
 
-  // Single-pass static-baked Desk Lamp SpotLight (0 ms/frame during animation!)
-  const deskLampSpotLight = new THREE.SpotLight(0xffb563, 4.6, 4.2, Math.PI * 0.44, 0.65, 1.35);
-  deskLampSpotLight.position.set(-0.56, 1.24, 0.14);
-  deskLampSpotLight.target.position.set(0.05, 0.76, 0.32);
+  // Single-pass static-baked Desk Lamp SpotLight placed cleanly below the inward-angled bulb mouth
+  const deskLampSpotLight = new THREE.SpotLight(0xffb563, 6.2, 4.4, Math.PI * 0.38, 0.55, 1.25);
+  deskLampSpotLight.position.set(-0.57, 1.19, 0.23);
+  deskLampSpotLight.target.position.set(-0.08, 0.76, 0.36);
   deskLampSpotLight.castShadow = true;
-  deskLampSpotLight.shadow.mapSize.set(1024, 1024);
-  deskLampSpotLight.shadow.camera.near = 0.15;
+  deskLampSpotLight.shadow.mapSize.set(shadowSize, shadowSize);
+  deskLampSpotLight.shadow.camera.near = 0.12;
   deskLampSpotLight.shadow.camera.far = 4.0;
-  deskLampSpotLight.shadow.bias = -0.0008;
+  deskLampSpotLight.shadow.bias = -0.0006;
   deskLampSpotLight.shadow.normalBias = 0.012;
   scene.add(deskLampSpotLight);
   scene.add(deskLampSpotLight.target);
 
   // Soft warm ambient bounce around desk lamp shade (no shadow)
-  const deskLampBounce = new THREE.PointLight(0xffb362, 1.35, 3.6, 1.5);
-  deskLampBounce.position.set(-0.52, 1.22, 0.24);
+  const deskLampBounce = new THREE.PointLight(0xffb362, 1.55, 3.6, 1.45);
+  deskLampBounce.position.set(-0.54, 1.14, 0.25);
   scene.add(deskLampBounce);
 
   const laptopScreenLight = new THREE.PointLight(0x98b6ff, 0.44, 1.7, 1.6);
@@ -102,7 +104,7 @@ export function buildStudyRoomArchitecture({
   // =========================================================================
   // 2. REAL ENCLOSED 3D STUDY ROOM + PROCEDURAL PBR MATERIALS + BAKED AO
   // =========================================================================
-  const maps = createRoomMaterialMaps();
+  const maps = createRoomMaterialMaps({ mobile });
   const softGlowTex = createSoftRadialGlowTex();
 
   const wallMat = new THREE.MeshStandardMaterial({
@@ -303,13 +305,20 @@ export function buildStudyRoomArchitecture({
   const latch = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.024, 0.024), brassMat);
   latch.position.set(0.02, 0.12, -0.01);
 
-  const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 2.08, 12), brassMat);
+  // Wall-mounted curtain rod & brackets positioned cleanly forward of the +0.16 windowsill lip
+  const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 2.26, 12), brassMat);
   rod.rotation.z = Math.PI / 2;
-  rod.position.set(0, 0.80, 0.09);
-  [-1.04, 1.04].forEach((rx) => {
+  rod.position.set(0, 0.80, 0.185);
+  [-1.13, 1.13].forEach((rx) => {
     const finial = new THREE.Mesh(new THREE.SphereGeometry(0.024, 12, 12), brassMat);
-    finial.position.set(rx, 0.80, 0.09);
+    finial.position.set(rx, 0.80, 0.185);
     windowGroup.add(finial);
+  });
+  [-0.96, 0.96].forEach((bx) => {
+    const bracket = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.009, 0.18, 10), brassMat);
+    bracket.rotation.x = Math.PI / 2;
+    bracket.position.set(bx, 0.80, 0.095);
+    windowGroup.add(bracket);
   });
 
   const curtainMat = new THREE.MeshStandardMaterial({
@@ -321,17 +330,17 @@ export function buildStudyRoomArchitecture({
     opacity: 0.88,
     side: THREE.DoubleSide,
   });
-  [-0.90, 0.90].forEach((cx) => {
-    const cGeo = new THREE.PlaneGeometry(0.28, 1.72, 10, 12);
+  [-0.98, 0.98].forEach((cx) => {
+    const cGeo = new THREE.PlaneGeometry(0.26, 1.72, 10, 12);
     const cPos = cGeo.attributes.position;
     for (let i = 0; i < cPos.count; i++) {
       const px = cPos.getX(i);
       const py = cPos.getY(i);
-      cPos.setZ(i, Math.sin(px * 38.0) * 0.024 + (py < -0.5 ? 0.015 : 0));
+      cPos.setZ(i, Math.sin(px * 38.0) * 0.018 + (py < -0.5 ? 0.012 : 0));
     }
     cGeo.computeVertexNormals();
     const drape = new THREE.Mesh(cGeo, curtainMat);
-    drape.position.set(cx, -0.05, 0.09);
+    drape.position.set(cx, -0.05, 0.185);
     windowGroup.add(drape);
   });
 
@@ -926,9 +935,10 @@ export function buildStudyRoomArchitecture({
   registerInteractable(mug, 'mug');
 
   // Sculpted Lathe Articulated Brass & Matte Architect Lamp ('lamp')
+  // Angled inward onto the desk workspace (-0.48 rad) with shadeOuter shadow disabled so spotlight floods the desk
   const lamp = new THREE.Group();
-  lamp.position.set(-0.75, 0.782, 0.08);
-  lamp.rotation.y = 0.45;
+  lamp.position.set(-0.76, 0.782, 0.14);
+  lamp.rotation.y = -0.48;
   const lampMatteMat = new THREE.MeshStandardMaterial({
     color: 0x2b252c,
     roughness: 0.46,
@@ -963,7 +973,7 @@ export function buildStudyRoomArchitecture({
   shadeGroup.position.set(0.185, 0.445, 0);
   shadeGroup.rotation.z = 0.44;
   const shadeOuter = new THREE.Mesh(shadeOuterGeo, lampMatteMat);
-  shadeOuter.castShadow = true;
+  shadeOuter.castShadow = false;
   shadeGroup.add(shadeOuter);
   const shadeInnerMat = new THREE.MeshStandardMaterial({
     color: 0xffe4b0,

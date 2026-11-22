@@ -382,38 +382,100 @@ export function createStarterPortrait(outfitKey, exprKey) {
   ctx.fillRect(0, 0, w, h);
   ctx.globalCompositeOperation = 'source-over';
 
-  const entry = finalizeCutoutOutputs(c, w, h);
+  const entry = finalizeCutoutOutputs(c, w, h, null, { encodeWebp: false, generateThumb: true });
+  // Cap starterCache cleanly so fallback textures never grow unbounded in VRAM
+  while (starterCache.size >= 4) {
+    const oldestKey = starterCache.keys().next().value;
+    const oldEntry = starterCache.get(oldestKey);
+    oldEntry?.texture?.dispose?.();
+    starterCache.delete(oldestKey);
+  }
   starterCache.set(skey, entry);
   return entry;
+}
+
+/**
+ * Downsamples a cutout canvas's alpha channel into a compact 64x64 Uint8Array (4 KB)
+ * for instant O(1) alpha-aware 2.5D raycast hit testing with zero GPU readback.
+ */
+export function buildPortraitAlphaMask(canvas, size = 64) {
+  const dim = Math.max(8, Math.min(128, Math.floor(Number(size) || 64)));
+  const data = new Uint8Array(dim * dim);
+  try {
+    const mc = document.createElement('canvas');
+    mc.width = dim;
+    mc.height = dim;
+    const mCtx = mc.getContext('2d', { willReadFrequently: true });
+    if (mCtx && typeof mCtx.drawImage === 'function' && typeof mCtx.getImageData === 'function') {
+      mCtx.clearRect(0, 0, dim, dim);
+      mCtx.drawImage(canvas, 0, 0, dim, dim);
+      const rgba = mCtx.getImageData(0, 0, dim, dim)?.data;
+      if (rgba && rgba.length >= dim * dim * 4) {
+        for (let i = 0; i < dim * dim; i++) {
+          data[i] = rgba[i * 4 + 3];
+        }
+      } else {
+        data.fill(255);
+      }
+    } else {
+      data.fill(255);
+    }
+    mc.width = 0;
+    mc.height = 0;
+  } catch (_) {
+    data.fill(255);
+  }
+  return { width: dim, height: dim, data };
 }
 
 // =========================================================================
 // 4. SMART CHROMA-KEY CUTOUT & MOBILE-SAFE PHOTO COMPRESSION
 // =========================================================================
-export function finalizeCutoutOutputs(canvas, w, h, focus = null) {
+export function finalizeCutoutOutputs(
+  canvas,
+  w,
+  h,
+  focus = null,
+  { encodeWebp = true, generateThumb = true } = {},
+) {
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
+  // Disable mipmaps on 1:1 portraits (-33% GPU VRAM) and explicitly set LinearFilter
+  // so strict WebGL2 drivers treat the texture as 100% complete (never black!).
+  tex.generateMipmaps = false;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.anisotropy = 2;
+  tex.userData = {
+    ...(tex.userData || {}),
+    alphaMask: buildPortraitAlphaMask(canvas, 64),
+  };
 
-  // Compact square headshot thumbnail centered accurately on Alice's face
-  const tc = document.createElement('canvas');
-  tc.width = 112; tc.height = 112;
-  const tCtx = tc.getContext('2d');
-  const bg = tCtx.createRadialGradient(56, 48, 8, 56, 56, 68);
-  bg.addColorStop(0, '#3a2a3c');
-  bg.addColorStop(1, '#18121c');
-  tCtx.fillStyle = bg;
-  tCtx.fillRect(0, 0, 112, 112);
+  let thumbUrl = '';
+  if (generateThumb) {
+    // Compact square headshot thumbnail centered accurately on Alice's face
+    const tc = document.createElement('canvas');
+    tc.width = 112; tc.height = 112;
+    const tCtx = tc.getContext('2d');
+    const bg = tCtx.createRadialGradient(56, 48, 8, 56, 56, 68);
+    bg.addColorStop(0, '#3a2a3c');
+    bg.addColorStop(1, '#18121c');
+    tCtx.fillStyle = bg;
+    tCtx.fillRect(0, 0, 112, 112);
 
-  const cropSize = Math.min(w, h * 0.68);
-  const focusCx = focus ? focus.cx * w : w * 0.5;
-  const focusTop = focus ? Math.max(0, (focus.crownY - 0.06) * h) : h * 0.05;
-  const sx = Math.max(0, Math.min(w - cropSize, focusCx - cropSize * 0.5));
-  const sy = Math.max(0, Math.min(h - cropSize, focusTop));
-  tCtx.drawImage(canvas, sx, sy, cropSize, cropSize, 0, 0, 112, 112);
+    const cropSize = Math.min(w, h * 0.68);
+    const focusCx = focus ? focus.cx * w : w * 0.5;
+    const focusTop = focus ? Math.max(0, (focus.crownY - 0.06) * h) : h * 0.05;
+    const sx = Math.max(0, Math.min(w - cropSize, focusCx - cropSize * 0.5));
+    const sy = Math.max(0, Math.min(h - cropSize, focusTop));
+    tCtx.drawImage(canvas, sx, sy, cropSize, cropSize, 0, 0, 112, 112);
+    thumbUrl = tc.toDataURL('image/jpeg', 0.82);
+    tc.width = 0;
+    tc.height = 0;
+  }
 
-  const { dataUrl: webpDataUrl } = encodeCanvasToWebpDataUrl(canvas, 0.86);
-  return { texture: tex, aspect: w / h, thumbUrl: tc.toDataURL('image/jpeg', 0.82), webpDataUrl };
+  const webpDataUrl = encodeWebp ? encodeCanvasToWebpDataUrl(canvas, 0.86).dataUrl : '';
+  return { texture: tex, aspect: w / h, thumbUrl, webpDataUrl };
 }
 
 /**
@@ -586,7 +648,14 @@ export function computeNormalizedPortraitTransform(landmarks, srcW, srcH, outW =
   };
 }
 
-export function processPortraitCutout(img, algo = 'chroma', tolerance = 48, featherPasses = 2, chromaHint = 'auto') {
+export function processPortraitCutout(
+  img,
+  algo = 'chroma',
+  tolerance = 48,
+  featherPasses = 2,
+  chromaHint = 'auto',
+  outputOpts = {},
+) {
   // Mobile WebGL safety cap: 768px max dimension keeps GPU memory lean
   const maxDim = 768;
   const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
@@ -619,7 +688,7 @@ export function processPortraitCutout(img, algo = 'chroma', tolerance = 48, feat
       }
     }
     ctx.putImageData(imgData, 0, 0);
-    return finalizeCutoutOutputs(canvas, w, h);
+    return finalizeCutoutOutputs(canvas, w, h, null, outputOpts);
   }
 
   // Sample border pixels to auto-detect background color
@@ -791,6 +860,10 @@ export function processPortraitCutout(img, algo = 'chroma', tolerance = 48, feat
   nCtx.imageSmoothingQuality = 'high';
   nCtx.drawImage(canvas, tf.dx, tf.dy, tf.drawW, tf.drawH);
 
+  // Immediately release intermediate cutout canvas backing store to save mobile Canvas2D RAM
+  canvas.width = 0;
+  canvas.height = 0;
+
   // Uniform bottom desk fade so torso blends smoothly behind the 3D desk across all expressions
   nCtx.globalCompositeOperation = 'destination-in';
   const botGrad = nCtx.createLinearGradient(0, 0, 0, outH);
@@ -801,7 +874,7 @@ export function processPortraitCutout(img, algo = 'chroma', tolerance = 48, feat
   nCtx.fillRect(0, 0, outW, outH);
   nCtx.globalCompositeOperation = 'source-over';
 
-  return finalizeCutoutOutputs(normCanvas, outW, outH, { cx: 0.5, crownY: tf.normCrownY });
+  return finalizeCutoutOutputs(normCanvas, outW, outH, { cx: 0.5, crownY: tf.normCrownY }, outputOpts);
 }
 
 export function loadImageElement(src) {
@@ -866,6 +939,8 @@ export async function compressMobilePhoto(file, targetSize = 640) {
   ctx.drawImage(img, crop.sx, crop.sy, crop.sw, crop.sh, 0, 0, crop.outW, crop.outH);
 
   const { dataUrl, mimeType } = encodeCanvasToWebpDataUrl(c, 0.86);
+  c.width = 0;
+  c.height = 0;
   const base64 = dataUrl.split(',')[1] || '';
   const compressedImg = await loadImageElement(dataUrl);
 
@@ -933,24 +1008,53 @@ export function hasPrebuiltRedPortrait(outfitKey, exprKey) {
   return Boolean(getPrebuiltPortraitUrl(outfitKey, exprKey));
 }
 
+const inFlightPrebuiltHydrations = new Map();
+
 export async function hydratePrebuiltRedPortrait(exprKey, outfitKey = 'red') {
   if (!hasPrebuiltRedPortrait(outfitKey, exprKey)) return null;
   const url = getPrebuiltPortraitUrl(outfitKey, exprKey);
   if (!url) return null;
   const cacheKey = getCacheKey(outfitKey, exprKey);
   if (expressionCache.has(cacheKey)) return expressionCache.get(cacheKey);
-  const chromaKey = OUTFIT_META[outfitKey]?.chromaKey || 'green';
-  const img = await loadImageElement(url);
-  const processed = processPortraitCutout(img, state.cutoutAlgo, state.tolerance, state.feather, chromaKey);
-  const entry = {
-    rawImage: img,
-    chromaHint: chromaKey,
-    texture: processed.texture,
-    thumbUrl: processed.thumbUrl,
-    aspect: processed.aspect,
-    isAI: true,
-    isPrebuilt: true,
-  };
-  expressionCache.set(cacheKey, entry);
-  return entry;
+  if (inFlightPrebuiltHydrations.has(cacheKey)) {
+    return inFlightPrebuiltHydrations.get(cacheKey);
+  }
+
+  const job = (async () => {
+    const chromaKey = OUTFIT_META[outfitKey]?.chromaKey || 'green';
+    const img = await loadImageElement(url);
+    if (typeof img.decode === 'function') {
+      try { await img.decode(); } catch (_) {}
+    }
+    // Skip redundant synchronous WebP + JPEG thumbnail encoding for prebuilt portraits
+    // (direct prebuilt URL already serves instant thumbnails) and omit rawImage to keep mobile RAM lean!
+    const processed = processPortraitCutout(
+      img,
+      state.cutoutAlgo,
+      state.tolerance,
+      state.feather,
+      chromaKey,
+      { encodeWebp: false, generateThumb: false },
+    );
+    const entry = {
+      prebuiltUrl: url,
+      chromaHint: chromaKey,
+      texture: processed.texture,
+      thumbUrl: url,
+      aspect: processed.aspect,
+      isAI: true,
+      isPrebuilt: true,
+    };
+    expressionCache.set(cacheKey, entry);
+    return entry;
+  })();
+
+  inFlightPrebuiltHydrations.set(cacheKey, job);
+  try {
+    return await job;
+  } finally {
+    if (inFlightPrebuiltHydrations.get(cacheKey) === job) {
+      inFlightPrebuiltHydrations.delete(cacheKey);
+    }
+  }
 }

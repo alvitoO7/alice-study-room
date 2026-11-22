@@ -22,6 +22,7 @@ import {
 } from '../character/statePersistence.js';
 import { createStarterPortrait } from '../character/portraitPipeline.js';
 import { audioEngine } from '../audio/voiceAndLofiAudio.js';
+import { MOBILE_VRAM_CACHE_CAPACITY } from '../engine/portraitCacheManager.js';
 import { AbyssalFilmicComposer } from '../engine/postProcessing.js';
 import { AbyssalSurvivalController, expDamp } from '../engine/watchdog.js';
 import { createCurvedPortraitGeometry, createAlice25DMaterial } from '../shaders/alice25DShader.js';
@@ -163,6 +164,7 @@ const _tSun = new THREE.Color();
 const _tWin = new THREE.Color();
 const _tShaft = new THREE.Color();
 const _tDust = new THREE.Color();
+const _tRainSlate = new THREE.Color();
 const _aliceAmb = new THREE.Color();
 const _aliceWin = new THREE.Color();
 
@@ -415,32 +417,48 @@ function _applySmoothedAtmosphere(t, blendDt) {
   liveAtm.radioGlow = expDamp(liveAtm.radioGlow, targetAtm.radioTarget, rate * 1.4, blendDt);
 
   const alpha = blendDt >= 1.0 ? 1.0 : (1 - Math.exp(-blendDt * rate));
+  // Cohesive rainy overcast modulation on Morning & Weekend (clear Evening naturally sharpens night stars!)
+  const dayRain = liveAtm.rain * (liveAtm.weights.y + liveAtm.weights.z);
+  const rainMist = liveAtm.rain * 0.012;
+
   liveAtm.bgColor.lerp(_tBg.setHex(m.bgHex), alpha);
   liveAtm.fogColor.lerp(_tFog.setHex(m.fogHex), alpha);
   liveAtm.fogDensity = expDamp(liveAtm.fogDensity, m.fogDensity, rate, blendDt);
-  scene.background.copy(liveAtm.bgColor);
-  scene.fog.color.copy(liveAtm.fogColor);
-  scene.fog.density = liveAtm.fogDensity;
+  if (dayRain > 0.005) {
+    _tRainSlate.setRGB(
+      liveAtm.weights.y * 0.34 + liveAtm.weights.z * 0.24,
+      liveAtm.weights.y * 0.40 + liveAtm.weights.z * 0.22,
+      liveAtm.weights.y * 0.48 + liveAtm.weights.z * 0.29,
+    );
+    scene.background.copy(liveAtm.bgColor).lerp(_tRainSlate, dayRain * 0.55);
+    scene.fog.color.copy(liveAtm.fogColor).lerp(_tRainSlate, dayRain * 0.50);
+  } else {
+    scene.background.copy(liveAtm.bgColor);
+    scene.fog.color.copy(liveAtm.fogColor);
+  }
+  scene.fog.density = liveAtm.fogDensity + dayRain * 0.014 + rainMist * 0.25;
 
+  const rainSunDim = 1.0 - dayRain * 0.52;
+  const rainWinDim = 1.0 - dayRain * 0.24;
   arch.ambientLight.color.lerp(_tAmb.setHex(m.ambHex), alpha);
-  arch.ambientLight.intensity = expDamp(arch.ambientLight.intensity, m.ambInt, rate, blendDt);
+  arch.ambientLight.intensity = expDamp(arch.ambientLight.intensity, m.ambInt * (1.0 - dayRain * 0.14), rate, blendDt);
   arch.hemiLight.color.lerp(_tHemiSky.setHex(m.hemiSky), alpha);
   arch.hemiLight.groundColor.lerp(_tHemiGnd.setHex(m.hemiGround), alpha);
-  arch.hemiLight.intensity = expDamp(arch.hemiLight.intensity, m.hemiInt, rate, blendDt);
+  arch.hemiLight.intensity = expDamp(arch.hemiLight.intensity, m.hemiInt * (1.0 - dayRain * 0.18), rate, blendDt);
   arch.sunLight.color.lerp(_tSun.setHex(m.sunHex), alpha);
-  arch.sunLight.intensity = expDamp(arch.sunLight.intensity, m.sunInt, rate, blendDt);
+  arch.sunLight.intensity = expDamp(arch.sunLight.intensity, m.sunInt * rainSunDim, rate, blendDt);
   arch.windowFillLight.color.lerp(_tWin.setHex(m.winHex), alpha);
-  arch.windowFillLight.intensity = expDamp(arch.windowFillLight.intensity, m.winInt, rate, blendDt);
+  arch.windowFillLight.intensity = expDamp(arch.windowFillLight.intensity, m.winInt * rainWinDim, rate, blendDt);
   arch.laptopScreenLight.intensity = expDamp(arch.laptopScreenLight.intensity, m.laptopInt, rate, blendDt);
 
-  // Desk lamp + shade glow
-  const lampScale = liveAtm.weights.x * 1.0 + liveAtm.weights.y * 0.35 + liveAtm.weights.z * 0.55;
-  arch.deskLampSpotLight.intensity = 4.6 * lampScale * liveAtm.lampStrength;
-  arch.deskLampBounce.intensity = 1.35 * lampScale * liveAtm.lampStrength;
+  // Desk lamp + shade glow (warm spotlight angled inward onto workspace; subtly richer on rainy days)
+  const lampScale = liveAtm.weights.x * 1.0 + liveAtm.weights.y * (0.35 + dayRain * 0.28) + liveAtm.weights.z * (0.55 + dayRain * 0.22);
+  arch.deskLampSpotLight.intensity = 6.2 * lampScale * liveAtm.lampStrength;
+  arch.deskLampBounce.intensity = 1.55 * lampScale * liveAtm.lampStrength;
   arch.deskBulbMat.emissiveIntensity = 0.08 + 3.4 * liveAtm.lampStrength;
   arch.shadeInnerMat.emissiveIntensity = 0.04 + 0.90 * liveAtm.lampStrength;
   arch.deskLampGlowSprite.visible = liveAtm.lampStrength > 0.02;
-  arch.deskLampGlowSprite.material.opacity = 0.55 * liveAtm.lampStrength * (0.55 + 0.45 * liveAtm.weights.x);
+  arch.deskLampGlowSprite.material.opacity = 0.55 * liveAtm.lampStrength * (0.55 + 0.45 * liveAtm.weights.x + dayRain * 0.22);
 
   // Fairy lights + twinkle
   const fairyScale = liveAtm.weights.x * 1.0 + liveAtm.weights.y * 0.28 + liveAtm.weights.z * 0.65;
@@ -463,15 +481,15 @@ function _applySmoothedAtmosphere(t, blendDt) {
   arch.windowSky.uniforms.uLampStrength.value = liveAtm.lampStrength;
   arch.windowSky.uniforms.uRainStrength.value = liveAtm.rain;
 
-  // Volumetric Sun Shafts + Dust Motes
+  // Volumetric Sun Shafts + Dust Motes (softened gracefully during overcast rain)
   liveAtm.shaftColor.lerp(_tShaft.setHex(m.shaftHex), alpha);
-  liveAtm.shaftOp = expDamp(liveAtm.shaftOp, m.shaftOp, rate, blendDt);
+  liveAtm.shaftOp = expDamp(liveAtm.shaftOp, m.shaftOp * (1.0 - liveAtm.rain * 0.72), rate, blendDt);
   arch.sunShafts.uniforms.uTime.value = state.reducedMotion ? 0 : t;
   arch.sunShafts.uniforms.uColor.value.copy(liveAtm.shaftColor);
   arch.sunShafts.uniforms.uOpacity.value = liveAtm.shaftOp;
 
   liveAtm.dustColor.lerp(_tDust.setHex(m.dustHex), alpha);
-  liveAtm.dustOp = expDamp(liveAtm.dustOp, m.dustOp, rate, blendDt);
+  liveAtm.dustOp = expDamp(liveAtm.dustOp, m.dustOp * (1.0 - dayRain * 0.35), rate, blendDt);
   if (gpuDust) {
     gpuDust.uniforms.uTime.value = state.reducedMotion ? 0 : t;
     gpuDust.uniforms.uColor.value.copy(liveAtm.dustColor);
@@ -484,21 +502,22 @@ function _applySmoothedAtmosphere(t, blendDt) {
   const mornW = liveAtm.weights.y;
   const wkW = liveAtm.weights.z;
   const eveDarkFactor = 0.48 + 0.34 * liveAtm.lampStrength + 0.16 * liveAtm.fairyStrength;
+  const dayRainTint = 1.0 - dayRain * 0.14;
   _aliceAmb.setRGB(
-    eveW * (0.76 * eveDarkFactor) + mornW * 0.94 + wkW * 0.88,
-    eveW * (0.68 * eveDarkFactor) + mornW * 0.95 + wkW * 0.77,
-    eveW * (0.70 * eveDarkFactor + (1 - liveAtm.lampStrength) * 0.14) + mornW * 0.98 + wkW * 0.68,
+    (eveW * (0.76 * eveDarkFactor) + mornW * 0.94 + wkW * 0.88) * dayRainTint,
+    (eveW * (0.68 * eveDarkFactor) + mornW * 0.95 + wkW * 0.77) * (1.0 - dayRain * 0.10),
+    (eveW * (0.70 * eveDarkFactor + (1 - liveAtm.lampStrength) * 0.14) + mornW * 0.98 + wkW * 0.68) * (1.0 - dayRain * 0.04),
   );
   _aliceWin.setRGB(
-    eveW * 0.48 + mornW * 0.92 + wkW * 1.15,
-    eveW * 0.62 + mornW * 0.98 + wkW * 0.78,
-    eveW * 1.05 + mornW * 1.08 + wkW * 0.52,
+    eveW * 0.48 + mornW * (0.92 - dayRain * 0.18) + wkW * (1.15 - dayRain * 0.25),
+    eveW * 0.62 + mornW * (0.98 - dayRain * 0.12) + wkW * (0.78 - dayRain * 0.12),
+    eveW * 1.05 + mornW * 1.08 + wkW * (0.52 + dayRain * 0.22),
   );
   aliceUniforms.uAmbientColor.value.copy(_aliceAmb);
   aliceUniforms.uWindowColor.value.copy(_aliceWin);
-  aliceUniforms.uLampStrength.value = liveAtm.lampStrength * (eveW * 1.0 + mornW * 0.25 + wkW * 0.50);
+  aliceUniforms.uLampStrength.value = liveAtm.lampStrength * (eveW * 1.0 + mornW * (0.25 + dayRain * 0.30) + wkW * (0.50 + dayRain * 0.22));
   aliceUniforms.uFairyStrength.value = liveAtm.fairyStrength * (eveW * 1.0 + mornW * 0.15 + wkW * 0.45);
-  aliceUniforms.uWindowStrength.value = eveW * 0.45 + mornW * 0.85 + wkW * 0.95;
+  aliceUniforms.uWindowStrength.value = (eveW * 0.45 + mornW * 0.85 + wkW * 0.95) * (1.0 - dayRain * 0.20);
   aliceUniforms.uLaptopStrength.value = eveW * 0.72 + mornW * 0.15 + wkW * 0.28;
 
   if (aliceRimHalo) {
@@ -588,6 +607,9 @@ export function initThree() {
   if (composer.isBypassingHDR()) {
     state.bypassHDR = true;
   }
+  if (survival.isMobile) {
+    portraitCacheManager.setDefaultCapacity(MOBILE_VRAM_CACHE_CAPACITY, []);
+  }
   portraitCacheManager.setLowRamMode(initialLowRam, []);
 
   controls = new OrbitControls(camera, renderer.domElement);
@@ -617,6 +639,7 @@ export function initThree() {
     formatClockDisplay,
     getScheduleItemForDate,
     clockBrandLabel: 'ALICE • STUDIO',
+    mobile: survival.isMobile,
   });
 
   // Single-Mesh 2.5D Alice Portrait (ZERO Depth Warping!)
@@ -628,6 +651,9 @@ export function initThree() {
   alicePivotGroup.add(aliceMotionGroup);
 
   const starter = createStarterPortrait(state.outfit, state.expression);
+  if (starter?.texture && typeof renderer.initTexture === 'function') {
+    renderer.initTexture(starter.texture);
+  }
   state.portraitAspect = starter.aspect;
   const createdMat = createAlice25DMaterial(starter.texture);
   aliceMat = createdMat.material;
@@ -651,7 +677,8 @@ export function initThree() {
   aliceRimHalo.scale.set(1.04, 1.14, 1);
   aliceRimHalo.renderOrder = 2;
   aliceMotionGroup.add(aliceRimHalo);
-  registerInteractable(alicePivotGroup, 'alice');
+  // Register ONLY alicePortraitMesh (NOT aliceRimHalo) so alpha-aware hit testing stays exact!
+  registerInteractable(alicePortraitMesh, 'alice');
 
   // Zero-CPU GPU Particles (Mug Steam, Dust Motes, Emotion Pool)
   gpuSteam = createGpuMugSteam(new THREE.Vector3(0.49, 0.895, 0.34));
@@ -696,8 +723,17 @@ export function rebuildAliceGeometry() {
   alicePivotGroup.position.set(0, 0.72 + (state.verticalOffset || 0), -0.25);
 }
 
+/**
+ * Atomic GPU texture swap for 2.5D portrait mesh:
+ * - Pre-uploads texture to WebGL via renderer.initTexture(tex) BEFORE swapping uTexCurr (zero black frames!)
+ * - Never triggers expensive static shadow-map re-bakes (eliminates laptop-tap / pose-swap stutter!)
+ * - Skips geometry disposal/rebuild when portrait aspect is unchanged (all canonical portraits are 1:1)
+ */
 export function applyPortraitTextureToBillboard(tex, aspect, crossfade = true) {
-  if (!aliceUniforms) return;
+  if (!aliceUniforms || !tex) return;
+  if (renderer && typeof renderer.initTexture === 'function') {
+    renderer.initTexture(tex);
+  }
   if (crossfade && aliceUniforms.uTexCurr.value && aliceUniforms.uTexCurr.value !== tex) {
     aliceUniforms.uTexPrev.value = aliceUniforms.uTexCurr.value;
     aliceUniforms.uTexCurr.value = tex;
@@ -709,9 +745,44 @@ export function applyPortraitTextureToBillboard(tex, aspect, crossfade = true) {
     aliceUniforms.uMix.value = 1.0;
     state.aliceAnim.crossfade = 1.0;
   }
-  state.portraitAspect = THREE.MathUtils.clamp(aspect, 0.45, 1.45);
-  rebuildAliceGeometry();
-  updateAliceRelighting();
+  const prevAspect = Number(state.portraitAspect) || 1.0;
+  const nextAspect = THREE.MathUtils.clamp(aspect, 0.45, 1.45);
+  state.portraitAspect = nextAspect;
+  if (Math.abs(nextAspect - prevAspect) > 0.005) {
+    rebuildAliceGeometry();
+  }
+}
+
+export function getActivePortraitTexture() {
+  return aliceUniforms?.uTexCurr?.value || null;
+}
+
+/**
+ * Alpha-aware 2.5D raycast hit resolver:
+ * Transparent margins on Alice's 1:1 cutout quad (alpha < alphaThreshold) pass cleanly
+ * through to interactive 3D props behind her (lamp, laptop, mug, wall clock, calendar).
+ */
+export function resolveInteractableHit(hits, activeTexture = getActivePortraitTexture(), alphaThreshold = 0.2) {
+  if (!Array.isArray(hits) || hits.length === 0) return null;
+  const mask = activeTexture?.userData?.alphaMask || null;
+  for (let i = 0; i < hits.length; i++) {
+    const hit = hits[i];
+    const id = hit?.object?.userData?.interactableId;
+    if (!id) continue;
+    if (id !== 'alice') return id;
+    if (mask && mask.data && mask.width > 0 && mask.height > 0 && hit.uv) {
+      const u = Math.max(0, Math.min(0.999999, Number(hit.uv.x) || 0));
+      const v = Math.max(0, Math.min(0.999999, 1 - (Number(hit.uv.y) || 0)));
+      const col = Math.floor(u * mask.width);
+      const row = Math.floor(v * mask.height);
+      const alphaNorm = (mask.data[row * mask.width + col] || 0) / 255;
+      if (alphaNorm < alphaThreshold) {
+        continue; // Transparent cutout margin -> pass tap straight through to props behind Alice!
+      }
+    }
+    return 'alice';
+  }
+  return null;
 }
 
 export function getProtectedPortraitTextures() {
@@ -719,7 +790,10 @@ export function getProtectedPortraitTextures() {
 }
 
 export function updateAliceRelighting() {
-  syncLightAndAtmosphereTargets(false);
+  targetAtm.mode = state.mode || 'evening';
+  targetAtm.lampTarget = state.lampOn ? 1.0 : 0.0;
+  targetAtm.fairyTarget = state.fairyOn ? 1.0 : 0.0;
+  targetAtm.radioTarget = state.audioPlaying ? 1.0 : 0.0;
 }
 
 export function triggerAliceBounce() {
@@ -775,18 +849,18 @@ export function setRadioLightVisuals(playing) {
   targetAtm.radioTarget = playing ? 1.0 : 0.0;
 }
 
-export function applySceneAtmosphereLighting(mode) {
+export function applySceneAtmosphereLighting(mode, { allowAudioUnlock = false } = {}) {
   const m = MODE_PRESETS[mode] || MODE_PRESETS.evening;
   targetAtm.mode = mode || 'evening';
-  audioEngine.setAtmosphere(targetAtm.mode);
+  audioEngine.setAtmosphere(targetAtm.mode, { syncRain: true, allowUnlock: allowAudioUnlock });
   _bakeStaticShadows();
   return { defaultLamp: m.defaultLamp, defaultFairy: m.defaultFairy };
 }
 
-export function setRainMode(mode = 'auto') {
+export function setRainMode(mode = 'auto', { allowUnlock = false } = {}) {
   const next = ['auto', 'on', 'off'].includes(mode) ? mode : 'auto';
   state.rainMode = next;
-  audioEngine.setRainMode(next);
+  audioEngine.setRainMode(next, { syncAudio: true, allowUnlock });
   markActiveInteraction();
   return next;
 }
@@ -984,7 +1058,7 @@ export function animate(nowMs = performance.now()) {
   controls.update();
 
   // Update stereo audio panning gently as user orbits around the room
-  if (audioEngine?.playing) {
+  if (audioEngine?.playing || audioEngine?.rainPlaying) {
     const az = Math.atan2(camera.position.x, Math.max(0.2, camera.position.z + 0.25));
     audioEngine.updateSpatialCamera(az);
   }
@@ -1069,7 +1143,7 @@ export function animate(nowMs = performance.now()) {
   }
 
   // 5. Stateless GPU Mug Steam + Emotion Particle Pool
-  steamBoost = Math.max(0, steamBoost - dt * 0.62);
+  steamBoost = Math.max(0, steamBoost - dt * 0.45);
   if (gpuSteam) {
     gpuSteam.uniforms.uTime.value = state.reducedMotion ? 0 : t;
     gpuSteam.uniforms.uBoost.value = steamBoost;

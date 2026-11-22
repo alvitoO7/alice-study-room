@@ -8,9 +8,20 @@
 // ============================================================================
 
 export const MAX_RENDER_PIXELS = 2_200_000;
-export const LOW_RAM_MAX_RENDER_PIXELS = 1_382_400; // ~1280x1080 / 1600x864 budget during local LLM inference
+export const MOBILE_MAX_RENDER_PIXELS = 1_450_000; // Lean mobile/Android WebView FBO budget (~half GPU PSS vs 2.2 MP)
+export const LOW_RAM_MAX_RENDER_PIXELS = 1_100_000; // Conservative budget during local WebLLM / LiteRT-LM coexistence
 export const STEP_DOWN_FRAME_MS = 18.5; // ~54 FPS threshold to defend locked 60 FPS
 export const STEP_UP_FRAME_MS = 13.5;   // Sustained headroom before stepping DPR back up
+
+export function isMobileRuntime() {
+  if (typeof window === 'undefined') return false;
+  if (window.AndroidBridge) return true;
+  const ua = typeof navigator !== 'undefined' ? (navigator.userAgent || '') : '';
+  if (/Android|iPhone|iPad|iPod|Mobile/i.test(ua)) return true;
+  const coarse = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+  const minDim = Math.min(window.innerWidth || 1280, window.innerHeight || 720);
+  return Boolean(coarse && minDim <= 900);
+}
 
 function _watchdogGet(key) {
   try { return window.localStorage.getItem(key); } catch (_) { return null; }
@@ -25,15 +36,16 @@ function _watchdogRemove(key) {
 export class AbyssalSurvivalController {
   /**
    * @param {object} [options]
-   * @param {number} [options.maxRenderPixels=2200000] Max offscreen FBO pixel area (width * height * dpr^2)
-   * @param {number} [options.lowRamMaxRenderPixels=1382400] Max pixel area when lowRamMode is enabled
-   * @param {number} [options.maxDprCap=1.75] Hard upper DPR cap (protects 3x Retina mobile GPUs)
+   * @param {number} [options.maxRenderPixels] Max offscreen FBO pixel area (2.2 MP desktop / 1.45 MP mobile)
+   * @param {number} [options.lowRamMaxRenderPixels=1100000] Max pixel area when lowRamMode is enabled
+   * @param {number} [options.maxDprCap] Hard upper DPR cap (1.75 desktop / 1.5 mobile)
    * @param {number} [options.minDpr=0.75] Minimum dynamic DPR floor on large desktop viewports
    * @param {number} [options.mobileMinDpr=1.0] Minimum dynamic DPR floor on compact mobile viewports
    * @param {number} [options.stepDownMs=18.5] EWMA frame-time (ms) above which DPR steps down (~54 FPS)
    * @param {number} [options.stepUpMs=13.5] EWMA frame-time (ms) below which DPR recovers upward
    * @param {number} [options.adjustIntervalFrames=45] Frames between dynamic DPR hysteresis evaluations
    * @param {boolean} [options.lowRamMode=false] Start in conservative local-LLM VRAM/fill-rate mode
+   * @param {boolean} [options.mobile] Explicit mobile runtime override (defaults to isMobileRuntime())
    * @param {string} [options.storagePrefix='aliceAbyssalV3'] Namespace prefix for localStorage watchdog keys
    */
   constructor(options = {}) {
@@ -43,9 +55,14 @@ export class AbyssalSurvivalController {
     this._tierKey = `${prefix}QualityTier`;
     this._dprKey = `${prefix}DprScale`;
 
-    this.maxRenderPixels = Math.max(300_000, Number(opts.maxRenderPixels) || MAX_RENDER_PIXELS);
+    const mobileOpt = typeof opts.mobile === 'boolean'
+      ? opts.mobile
+      : (typeof opts.isMobile === 'boolean' ? opts.isMobile : null);
+    this.isMobile = mobileOpt !== null ? mobileOpt : isMobileRuntime();
+    const defaultBudget = this.isMobile ? MOBILE_MAX_RENDER_PIXELS : MAX_RENDER_PIXELS;
+    this.maxRenderPixels = Math.max(300_000, Number(opts.maxRenderPixels) || defaultBudget);
     this.lowRamMaxRenderPixels = Math.max(300_000, Number(opts.lowRamMaxRenderPixels) || LOW_RAM_MAX_RENDER_PIXELS);
-    this.maxDprCap = Math.max(1.0, Number(opts.maxDprCap) || 1.75);
+    this.maxDprCap = Math.max(1.0, Number(opts.maxDprCap) || (this.isMobile ? 1.5 : 1.75));
     this.desktopMinDpr = Math.max(0.5, Number(opts.minDpr) || 0.75);
     this.mobileMinDpr = Math.max(0.5, Number(opts.mobileMinDpr) || 1.0);
     this.stepDownMs = Math.max(12.0, Number(opts.stepDownMs) || STEP_DOWN_FRAME_MS);
@@ -53,11 +70,13 @@ export class AbyssalSurvivalController {
     this.adjustIntervalFrames = Math.max(15, Math.floor(Number(opts.adjustIntervalFrames) || 45));
     this.lowRamMode = Boolean(opts.lowRamMode);
 
-    // Tier 0: WebGL2 4x MSAA + 4-level Karis Dual-Kawase HDR Bloom + ACES + IGN Dither
-    // Tier 1: WebGL2 4x MSAA + 2-level Karis Bloom + ACES + IGN Dither
-    // Tier 2: WebGL2 2x MSAA + Direct ACES + IGN Dither (low-end / OOM recovery)
-    let tier = parseInt(_watchdogGet(this._tierKey) || '0', 10);
-    if (!Number.isFinite(tier) || tier < 0 || tier > 2) tier = 0;
+    // Tier 0 (Desktop default): WebGL2 4x MSAA + 4-level Karis Dual-Kawase HDR Bloom + ACES + IGN Dither
+    // Tier 1 (Mobile default):  WebGL2 2x MSAA + 2-level Karis Bloom (~50% lower HDR FBO RAM!) + ACES + IGN Dither
+    // Tier 2 (OOM recovery):    WebGL2 2x MSAA + Direct ACES + IGN Dither
+    const minTier = this.isMobile ? 1 : 0;
+    const savedTierRaw = _watchdogGet(this._tierKey);
+    let tier = savedTierRaw !== null ? parseInt(savedTierRaw, 10) : minTier;
+    if (!Number.isFinite(tier) || tier < minTier || tier > 2) tier = minTier;
 
     if (_watchdogGet(this._bootKey) === '1') {
       tier = Math.min(2, tier + 1);

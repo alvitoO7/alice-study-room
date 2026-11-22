@@ -50,11 +50,11 @@ function mulberry32(seed) {
   };
 }
 
-export function createRoomMaterialMaps() {
+export function createRoomMaterialMaps({ mobile = false } = {}) {
   const rand = mulberry32(42107);
 
-  // 1. Rich Walnut Wood Albedo + Bump (512x512, for Desk, Bookshelf, Bed, Trim)
-  const wSize = 512;
+  // 1. Rich Walnut Wood Albedo + Bump (512px desktop / 256px mobile -> 75% less mobile Canvas2D+VRAM!)
+  const wSize = mobile ? 256 : 512;
   const woodC = document.createElement('canvas');
   woodC.width = wSize;
   woodC.height = wSize;
@@ -81,7 +81,8 @@ export function createRoomMaterialMaps() {
     bCtx.fillStyle = `rgb(${bv},${bv},${bv})`;
     bCtx.fillRect(0, y, wSize, 1);
   }
-  for (let i = 0; i < 240; i++) {
+  const streakCount = mobile ? 140 : 240;
+  for (let i = 0; i < streakCount; i++) {
     const y = rand() * wSize;
     const h = 0.6 + rand() * 2.1;
     const dark = rand() > 0.35;
@@ -90,7 +91,7 @@ export function createRoomMaterialMaps() {
     bCtx.fillStyle = dark ? 'rgba(78, 78, 78, 0.26)' : 'rgba(176, 176, 176, 0.18)';
     bCtx.fillRect(0, y, wSize, h);
   }
-  [170, 342].forEach((py) => {
+  [Math.round(wSize / 3), Math.round((wSize * 2) / 3)].forEach((py) => {
     wCtx.fillStyle = 'rgba(30, 16, 8, 0.24)';
     wCtx.fillRect(0, py, wSize, 1.5);
     bCtx.fillStyle = 'rgba(28, 28, 28, 0.48)';
@@ -101,7 +102,7 @@ export function createRoomMaterialMaps() {
   woodMap.wrapS = THREE.RepeatWrapping;
   woodMap.wrapT = THREE.RepeatWrapping;
   woodMap.repeat.set(2.2, 1.4);
-  woodMap.anisotropy = 4;
+  woodMap.anisotropy = mobile ? 2 : 4;
   woodMap.colorSpace = THREE.SRGBColorSpace;
 
   const woodBump = new THREE.CanvasTexture(bumpC);
@@ -109,16 +110,20 @@ export function createRoomMaterialMaps() {
   woodBump.wrapT = THREE.RepeatWrapping;
   woodBump.repeat.set(2.2, 1.4);
 
-  // 2. Multi-Plank Staggered Hardwood Floor (512x512 Albedo + Bump)
+  // 2. Multi-Plank Staggered Hardwood Floor (512 desktop / 256 mobile)
+  const fSize = mobile ? 256 : 512;
+  const fScale = fSize / 512;
   const flC = document.createElement('canvas');
-  flC.width = 512;
-  flC.height = 512;
+  flC.width = fSize;
+  flC.height = fSize;
   const flCtx = flC.getContext('2d');
   const flBC = document.createElement('canvas');
-  flBC.width = 512;
-  flBC.height = 512;
+  flBC.width = fSize;
+  flBC.height = fSize;
   const flBCtx = flBC.getContext('2d');
 
+  flCtx.scale(fScale, fScale);
+  flBCtx.scale(fScale, fScale);
   flCtx.fillStyle = '#4e3525';
   flCtx.fillRect(0, 0, 512, 512);
   flBCtx.fillStyle = '#808080';
@@ -140,7 +145,6 @@ export function createRoomMaterialMaps() {
       flCtx.fillStyle = `rgb(${pr},${pg},${pb})`;
       flCtx.fillRect(x0 + 1, y0 + 1, Math.max(1, pw - 2), plankH - 2);
 
-      // Grain streaks inside each plank
       for (let g = 0; g < 18; g++) {
         const gy = y0 + 2 + rand() * (plankH - 4);
         flCtx.fillStyle = rand() > 0.4 ? 'rgba(34, 20, 11, 0.14)' : 'rgba(164, 122, 82, 0.08)';
@@ -149,7 +153,6 @@ export function createRoomMaterialMaps() {
         flBCtx.fillRect(x0 + 1, gy, Math.max(1, pw - 2), 1.5);
       }
 
-      // Plank bevel seam
       flCtx.strokeStyle = 'rgba(24, 14, 8, 0.55)';
       flCtx.lineWidth = 2;
       flCtx.strokeRect(x0 + 0.5, y0 + 0.5, pw - 1, plankH - 1);
@@ -162,7 +165,7 @@ export function createRoomMaterialMaps() {
   floorMap.wrapS = THREE.RepeatWrapping;
   floorMap.wrapT = THREE.RepeatWrapping;
   floorMap.repeat.set(4.5, 4.5);
-  floorMap.anisotropy = 4;
+  floorMap.anisotropy = mobile ? 2 : 4;
   floorMap.colorSpace = THREE.SRGBColorSpace;
 
   const floorBump = new THREE.CanvasTexture(flBC);
@@ -170,23 +173,26 @@ export function createRoomMaterialMaps() {
   floorBump.wrapT = THREE.RepeatWrapping;
   floorBump.repeat.set(4.5, 4.5);
 
-  // 3. Warm Venetian Plaster Wall Texture (512x512 Albedo + Subtle Bump)
+  // 3. Warm Venetian Plaster Wall Texture (512 desktop / 256 mobile)
+  const pSize = mobile ? 256 : 512;
+  const pScale = pSize / 512;
   const plC = document.createElement('canvas');
-  plC.width = 512;
-  plC.height = 512;
+  plC.width = pSize;
+  plC.height = pSize;
   const plCtx = plC.getContext('2d');
+  plCtx.scale(pScale, pScale);
   const plBC = document.createElement('canvas');
-  plBC.width = 512;
-  plBC.height = 512;
+  plBC.width = pSize;
+  plBC.height = pSize;
   const plBCtx = plBC.getContext('2d');
+  plBCtx.scale(pScale, pScale);
 
   plCtx.fillStyle = '#ddd2c4';
   plCtx.fillRect(0, 0, 512, 512);
   plBCtx.fillStyle = '#808080';
   plBCtx.fillRect(0, 0, 512, 512);
 
-  // Soft cloudy Venetian plaster mottling
-  for (let i = 0; i < 160; i++) {
+  for (let i = 0; i < (mobile ? 95 : 160); i++) {
     const x = rand() * 512;
     const y = rand() * 512;
     const rad = 24 + rand() * 78;
@@ -207,8 +213,7 @@ export function createRoomMaterialMaps() {
     plBCtx.arc(x, y, rad, 0, Math.PI * 2);
     plBCtx.fill();
   }
-  // Fine plaster mineral speckles
-  for (let i = 0; i < 2400; i++) {
+  for (let i = 0; i < (mobile ? 1200 : 2400); i++) {
     const x = rand() * 512;
     const y = rand() * 512;
     plCtx.fillStyle = rand() > 0.5 ? 'rgba(255,250,242,0.06)' : 'rgba(128,112,96,0.05)';
@@ -218,7 +223,7 @@ export function createRoomMaterialMaps() {
   plasterMap.wrapS = THREE.RepeatWrapping;
   plasterMap.wrapT = THREE.RepeatWrapping;
   plasterMap.repeat.set(2.4, 1.4);
-  plasterMap.anisotropy = 4;
+  plasterMap.anisotropy = mobile ? 2 : 4;
   plasterMap.colorSpace = THREE.SRGBColorSpace;
 
   const plasterBump = new THREE.CanvasTexture(plBC);
@@ -226,15 +231,17 @@ export function createRoomMaterialMaps() {
   plasterBump.wrapT = THREE.RepeatWrapping;
   plasterBump.repeat.set(2.4, 1.4);
 
-  // 4. Woven Bouclé Area Rug (512x512 Albedo + Bump)
+  // 4. Woven Bouclé Area Rug (512 desktop / 256 mobile)
+  const rSize = mobile ? 256 : 512;
+  const rScale = rSize / 512;
   const rugC = document.createElement('canvas');
-  rugC.width = 512;
-  rugC.height = 512;
+  rugC.width = rSize;
+  rugC.height = rSize;
   const rugCtx = rugC.getContext('2d');
+  rugCtx.scale(rScale, rScale);
   rugCtx.fillStyle = '#a89282';
   rugCtx.fillRect(0, 0, 512, 512);
 
-  // Woven horizontal + vertical yarn texture
   for (let y = 0; y < 512; y += 4) {
     for (let x = 0; x < 512; x += 6) {
       const alt = ((x + y) % 12 === 0);
@@ -246,14 +253,12 @@ export function createRoomMaterialMaps() {
       rugCtx.fillRect(x, y, 5, 3);
     }
   }
-  // Cozy minimalist cream & terracotta-rose woven border
   rugCtx.strokeStyle = 'rgba(244, 234, 218, 0.52)';
   rugCtx.lineWidth = 14;
   rugCtx.strokeRect(24, 24, 464, 464);
   rugCtx.strokeStyle = 'rgba(154, 72, 68, 0.42)';
   rugCtx.lineWidth = 5;
   rugCtx.strokeRect(42, 42, 428, 428);
-  // Subtle diamond motif in center
   rugCtx.strokeStyle = 'rgba(242, 230, 214, 0.20)';
   rugCtx.lineWidth = 3;
   for (let gy = 96; gy <= 416; gy += 64) {
@@ -268,11 +273,11 @@ export function createRoomMaterialMaps() {
     }
   }
   const rugMap = new THREE.CanvasTexture(rugC);
-  rugMap.anisotropy = 4;
+  rugMap.anisotropy = mobile ? 2 : 4;
   rugMap.colorSpace = THREE.SRGBColorSpace;
 
-  // 5. Shared Micro-Detail & Woven Linen Bump Map (256x256)
-  const dSize = 256;
+  // 5. Shared Micro-Detail & Woven Linen Bump Map (256 desktop / 128 mobile)
+  const dSize = mobile ? 128 : 256;
   const detC = document.createElement('canvas');
   detC.width = dSize;
   detC.height = dSize;

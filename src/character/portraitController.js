@@ -429,18 +429,29 @@ export async function selectExpression(exprKey, { generateIfMissing = false, sil
   }
 }
 
-export function reprocessVisibleCutoutSettings() {
+export async function reprocessVisibleCutoutSettings() {
   if (state.refUseMode === 'direct' && state.referencePhoto) {
     applyDirectUploadedCutout();
     return;
   }
   const key = getCacheKey(state.outfit, state.expression);
   const cached = expressionCache.get(key);
-  if (cached?.rawImage) {
-    const updated = processPortraitCutout(cached.rawImage, state.cutoutAlgo, state.tolerance, state.feather, cached.chromaHint);
+  let srcImg = cached?.rawImage || null;
+  if (!srcImg && cached?.prebuiltUrl) {
+    try { srcImg = await loadImageElement(cached.prebuiltUrl); } catch (_) { srcImg = null; }
+  }
+  if (cached && srcImg) {
+    const updated = processPortraitCutout(
+      srcImg,
+      state.cutoutAlgo,
+      state.tolerance,
+      state.feather,
+      cached.chromaHint,
+      { encodeWebp: false, generateThumb: !cached.prebuiltUrl },
+    );
     const oldTex = cached.texture;
     cached.texture = updated.texture;
-    cached.thumbUrl = updated.thumbUrl;
+    if (updated.thumbUrl) cached.thumbUrl = updated.thumbUrl;
     cached.aspect = updated.aspect;
     applyPortraitTextureToBillboard(cached.texture, cached.aspect, false);
     if (oldTex && oldTex !== getSceneHandles().alicePrevMat?.map) oldTex.dispose();

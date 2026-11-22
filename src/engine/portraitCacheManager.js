@@ -11,6 +11,7 @@
 // ============================================================================
 
 export const VRAM_CACHE_CAPACITY = 18;
+export const MOBILE_VRAM_CACHE_CAPACITY = 10;
 export const LOCAL_LLM_VRAM_CACHE_CAPACITY = 6;
 export const MIN_VRAM_CACHE_CAPACITY = 2;
 export const PRODUCTION_OUTFIT_KEYS = Object.freeze(['red', 'cream', 'denim', 'green']);
@@ -67,6 +68,27 @@ export class PortraitCacheManager {
     };
   }
 
+  setDefaultCapacity(newDefaultCapacity, protectedTextures = []) {
+    const clamped = Math.max(MIN_VRAM_CACHE_CAPACITY, Math.floor(Number(newDefaultCapacity) || VRAM_CACHE_CAPACITY));
+    this.defaultVramSlots = clamped;
+    if (!this.lowRamMode) {
+      return this.setCapacity(this.defaultVramSlots, protectedTextures);
+    }
+    return 0;
+  }
+
+  _disposeTexture(tex) {
+    if (!tex) return;
+    tex.dispose?.();
+    const img = tex.image;
+    if (img && typeof img.getContext === 'function') {
+      try {
+        img.width = 0;
+        img.height = 0;
+      } catch (_) {}
+    }
+  }
+
   /**
    * Dynamically resizes LRU VRAM capacity at runtime and immediately evicts & disposes
    * excess GPU textures (e.g. setCapacity(6, room.getActiveTextures()) when loading WebLLM).
@@ -83,7 +105,7 @@ export class PortraitCacheManager {
   /**
    * Convenience toggle for local-LLM coexistence (WebLLM / LiteRT-LM):
    * shrinks VRAM cache to lowRamVramSlots (default 6, or optional override 6–8) and immediately
-   * disposes excess GPU textures; restores defaultVramSlots (18) when disabled.
+   * disposes excess GPU textures; restores defaultVramSlots (18 desktop / 10 mobile) when disabled.
    * @param {boolean} enabled
    * @param {Array<THREE.Texture>} [protectedTextures=[]]
    * @param {number} [lowRamSlotsOverride] Optional explicit low-RAM slot count (e.g., 6, 7, or 8)
@@ -123,7 +145,7 @@ export class PortraitCacheManager {
     if (this.vramMap.has(key)) {
       const old = this.vramMap.get(key);
       if (old?.texture && old.texture !== entry?.texture && !protectedTextures.includes(old.texture)) {
-        old.texture.dispose?.();
+        this._disposeTexture(old.texture);
       }
       this.vramMap.delete(key);
     }
@@ -136,7 +158,7 @@ export class PortraitCacheManager {
     const entry = this.vramMap.get(key);
     if (!entry) return false;
     if (entry.texture && !protectedTextures.includes(entry.texture)) {
-      entry.texture.dispose?.();
+      this._disposeTexture(entry.texture);
     }
     this.vramMap.delete(key);
     return true;
@@ -148,7 +170,7 @@ export class PortraitCacheManager {
       let evicted = false;
       for (const [k, entry] of this.vramMap.entries()) {
         if (entry?.texture && protectedTextures.includes(entry.texture)) continue;
-        entry?.texture?.dispose?.();
+        this._disposeTexture(entry?.texture);
         this.vramMap.delete(k);
         this.onEvict?.(k, entry);
         evictedCount++;

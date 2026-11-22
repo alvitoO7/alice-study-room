@@ -253,12 +253,14 @@ function loadRealAppHelpers({
       audioEngine,
       PortraitCacheManager,
       VRAM_CACHE_CAPACITY,
+      MOBILE_VRAM_CACHE_CAPACITY,
       LOCAL_LLM_VRAM_CACHE_CAPACITY,
       PRODUCTION_OUTFIT_KEYS,
       portraitCacheManager,
       expressionCache,
       AbyssalSurvivalController,
       MAX_RENDER_PIXELS,
+      MOBILE_MAX_RENDER_PIXELS,
       LOW_RAM_MAX_RENDER_PIXELS,
       STEP_DOWN_FRAME_MS,
       STEP_UP_FRAME_MS,
@@ -580,24 +582,25 @@ test('MobileCozyAudio never stacks rain/vinyl loops on rapid stop->start toggle 
   sandbox.window.AudioContext = MockAudioContext;
   const audio = new app.MobileCozyAudio();
 
+  // Evening + rainMode='auto' starts both music vinyl loop and independent rain loop
   audio.startAmbient();
   const firstLoops = bufferSources.filter((n) => n.loop);
-  assert.equal(firstLoops.length, 2, 'starts rain + vinyl looping ambient buffers');
+  assert.equal(firstLoops.length, 2, 'starts vinyl + rain looping ambient buffers');
   assert.ok(firstLoops.every((n) => n.started && !n.stopped));
 
-  // Rapid stop -> start within 50ms (well inside 500ms fade timer)
-  audio.stopAmbient();
+  // Rapid stop -> start within 50ms (well inside 500ms fade timer) for both music and rain
+  audio.stopAmbient({ stopRain: true });
   await new Promise((r) => setTimeout(r, 50));
   audio.startAmbient();
   const allLoops = bufferSources.filter((n) => n.loop);
-  assert.equal(allLoops.length, 4, 'creates fresh rain + vinyl looping buffers on restart');
-  assert.ok(firstLoops.every((n) => n.stopped), 'first rain & vinyl loops must be stopped immediately on restart');
+  assert.equal(allLoops.length, 4, 'creates fresh vinyl + rain looping buffers on restart');
+  assert.ok(firstLoops.every((n) => n.stopped), 'first vinyl & rain loops must be stopped immediately on restart');
   const secondLoops = allLoops.slice(2);
-  assert.ok(secondLoops.every((n) => n.started && !n.stopped), 'second rain & vinyl loops must be running');
+  assert.ok(secondLoops.every((n) => n.started && !n.stopped), 'second vinyl & rain loops must be running');
 
   // Wait past original 500ms timer to ensure second loops stay alive
   await new Promise((r) => setTimeout(r, 550));
-  assert.ok(secondLoops.every((n) => !n.stopped), 'active rain & vinyl loops must not be stopped by stale timer');
+  assert.ok(secondLoops.every((n) => !n.stopped), 'active vinyl & rain loops must not be stopped by stale timer');
 
   // Background suspend & resume
   audio.suspendForBackground();
@@ -607,10 +610,13 @@ test('MobileCozyAudio never stacks rain/vinyl loops on rapid stop->start toggle 
   assert.equal(resumedCount, 1);
   assert.ok(audio.chordTimer !== null);
 
-  // Clean final stop
+  // Stopping ONLY music keeps evening rain alive independently; stopping rain stops the rest cleanly
   audio.stopAmbient();
+  assert.equal(audio.playing, false, 'music stops independently');
+  assert.equal(audio.rainPlaying, true, 'evening rain continues independently when music pauses');
+  audio.stopRainAudio();
   await new Promise((r) => setTimeout(r, 550));
-  assert.ok(secondLoops.every((n) => n.stopped), 'all active ambient loops stop cleanly after final fade');
+  assert.ok(secondLoops.every((n) => n.stopped), 'all active music & rain loops stop cleanly after final fade');
 });
 
 test('server.mjs serves extracted assets, blocks traversal, and proxies Gemini securely', async () => {
@@ -2219,7 +2225,8 @@ test('AbyssalSurvivalController enforces 2.2 MP desktop cap, 18.5 ms 60 FPS DPR 
   const { exports: ex, sandbox } = loadRealAppHelpers();
 
   assert.equal(ex.MAX_RENDER_PIXELS, 2_200_000);
-  assert.equal(ex.LOW_RAM_MAX_RENDER_PIXELS, 1_382_400);
+  assert.equal(ex.MOBILE_MAX_RENDER_PIXELS, 1_450_000);
+  assert.equal(ex.LOW_RAM_MAX_RENDER_PIXELS, 1_100_000);
   assert.equal(ex.STEP_DOWN_FRAME_MS, 18.5);
   assert.equal(ex.STEP_UP_FRAME_MS, 13.5);
 
@@ -2385,6 +2392,12 @@ test('AbyssalFilmicComposer handles single MSAA, bypassHDR/lowRamMode VRAM dispo
   comp.render({}, {});
   assert.equal(webgl2.renderTargetsSeen[webgl2.renderTargetsSeen.length - 1], null, 'HDR composite resolves to default screen framebuffer');
 
+  // 1b. Tier 1 (mobile default) halves HDR MSAA to 2x and uses 2-level bloom (5 RTs instead of 9)
+  const webgl2Mobile = makeComposerEnv({ isWebGL2: true, hasHalfFloat: true, maxSamples: 4 });
+  const mobileComp = new webgl2Mobile.AbyssalFilmicComposer(webgl2Mobile.renderer, { qualityTier: 1, bypassHDR: false });
+  assert.equal(mobileComp.msaaSamples, 2, 'Tier 1 mobile default uses 2x MSAA (-50% HDR FBO RAM)');
+  assert.equal(mobileComp.getStats().rtCount, 5, 'Tier 1 allocates 1 sceneRT + 2 downRT + 2 upRT');
+
   // 2. Dynamic bypassHDR / lowRamMode immediately disposes all FBOs and switches to direct ACES+sRGB
   comp.setLowRamMode(true);
   assert.equal(comp.isBypassingHDR(), true);
@@ -2511,7 +2524,7 @@ test('Zero-warp 2.5D portrait shader, 10/10 Window Sky shader & dual-mode (HDR &
   assert.ok(drawnFrames.every((f) => f.dw === 1080 && f.dh === 1920 && f.hasPixels && f.target === null), 'both HDR and Direct selfies draw rendered screen pixels into 1080x1920 9:16 canvas');
 });
 
-test('AbyssalLoFiAudioEngine layers voice clips with 10-15% reverb send, ducking, rain toggle, prop foley & affective modulation', async () => {
+test('AbyssalLoFiAudioEngine uses cozy 0.7-1.0s dorm reverb, 5-8% voice wet, decoupled Rain vs Music buses, ducking & affective modulation', async () => {
   const { exports: ex, sandbox } = loadRealAppHelpers();
 
   const connections = [];
@@ -2568,7 +2581,7 @@ test('AbyssalLoFiAudioEngine layers voice clips with 10-15% reverb send, ducking
     }
     createBuffer(ch, len) {
       const channels = Array.from({ length: ch }, () => new Float32Array(len));
-      return { numberOfChannels: ch, length: len, duration: 1.0, getChannelData: (i) => channels[i] };
+      return { numberOfChannels: ch, length: len, duration: len / this.sampleRate, getChannelData: (i) => channels[i] };
     }
     createBufferSource() {
       return {
@@ -2613,24 +2626,38 @@ test('AbyssalLoFiAudioEngine layers voice clips with 10-15% reverb send, ducking
   sandbox.window.AudioContext = RichMockAudioContext;
   const audio = new ex.MobileCozyAudio();
 
-  // 1. Default voice reverb send sits cleanly inside 10-15% room blend
-  assert.ok(audio.defaultVoiceReverbWet >= 0.10 && audio.defaultVoiceReverbWet <= 0.15, `expected voice reverb wet in 0.10..0.15, got ${audio.defaultVoiceReverbWet}`);
+  // 1. Cozy dorm room reverb tail (0.7-1.0s) & intimate 5-8% voice wet blend
+  assert.ok(audio.reverbSeconds >= 0.7 && audio.reverbSeconds <= 1.0, `expected cozy dorm reverbSeconds in 0.7..1.0s, got ${audio.reverbSeconds}`);
+  assert.ok(audio.defaultVoiceReverbWet >= 0.05 && audio.defaultVoiceReverbWet <= 0.08, `expected voice reverb wet in 0.05..0.08, got ${audio.defaultVoiceReverbWet}`);
 
-  // 2. Start ambient builds DynamicsCompressor + 4.5s Stereo Convolver + Rhodes/Rain graph
-  audio.startAmbient();
-  assert.equal(compressorCreated, true, 'creates shared master DynamicsCompressor');
-  assert.equal(convolverCreated, true, 'creates 4.5s stereo ConvolverNode');
-  assert.equal(audio.convolver.buffer.numberOfChannels, 2, 'reverb impulse is stereo');
-
-  // 3. Rain toggle controls rainGain independently of atmosphere
-  audio.setRainMode('off');
-  assert.ok(audio.rainGain.gain.value <= 0.001, 'rainMode=off silences rain wash');
+  // 2. Decoupled Rain plays cleanly even when Lo-Fi Music is OFF!
   audio.setAtmosphere('morning');
-  audio.setRainMode('on');
+  audio.setRainMode('on', { syncAudio: true, allowUnlock: true });
+  assert.equal(audio.rainPlaying, true, 'rain audio starts independently with music OFF');
+  assert.equal(audio.playing, false, 'Lo-Fi music stays OFF when only Rain is turned ON');
+  assert.equal(compressorCreated, true, 'creates shared master DynamicsCompressor');
+  assert.equal(convolverCreated, true, 'creates cozy stereo ConvolverNode');
+  assert.equal(audio.convolver.buffer.numberOfChannels, 2, 'reverb impulse is stereo');
+  assert.ok(audio.convolver.buffer.duration >= 0.7 && audio.convolver.buffer.duration <= 1.0, 'convolver IR matches 0.7-1.0s cozy dorm tail');
+  assert.ok(audio.reverbLp.frequency.value <= 2500, 'reverb LP filter warms high frequencies like a cozy bedroom');
   assert.ok(audio.rainGain.gain.value >= 0.15, 'rainMode=on forces rain wash even in morning mode');
-  audio.setRainMode('auto');
 
-  // 4. Affective state modulates Rhodes filter warmth & pacing while keeping voice reverb within 10-15%
+  // 3. Lo-Fi Music starts & stops cleanly without killing forced-ON Rain; Rain OFF stops Rain without killing Music
+  audio.startAmbient();
+  assert.equal(audio.playing, true);
+  assert.equal(audio.rainPlaying, true);
+  audio.setRainMode('off', { syncAudio: true });
+  assert.equal(audio.rainPlaying, false, 'rainMode=off stops rain bus independently');
+  assert.equal(audio.playing, true, 'Lo-Fi music keeps playing when rain is turned OFF');
+  audio.setRainMode('on', { syncAudio: true, allowUnlock: true });
+  assert.equal(audio.rainPlaying, true);
+  audio.stopAmbient();
+  assert.equal(audio.playing, false, 'stopping music pauses only Lo-Fi music');
+  assert.equal(audio.rainPlaying, true, 'forced-ON rain keeps playing after Lo-Fi music pauses');
+  audio.startAmbient();
+  audio.setRainMode('auto', { syncAudio: true });
+
+  // 4. Affective state modulates Rhodes filter warmth & pacing while keeping voice reverb within 5-8%
   const happyProf = audio.setAffectiveState({
     ai_internal_mood: { joy: 0.9, trust: 0.7, sadness: 0.0, anger: 0.0, fear: 0.0, anticipation: 0.6 },
     user_perception: { valence: 0.8, arousal: 0.7, control: 0.5 },
@@ -2641,13 +2668,13 @@ test('AbyssalLoFiAudioEngine layers voice clips with 10-15% reverb send, ducking
   });
   assert.ok(happyProf.lpScale > sadProf.lpScale, 'joyful mood opens Rhodes filter warmer/brighter than sad mood');
   assert.ok(happyProf.tempoMs < sadProf.tempoMs, 'high-arousal joyful mood plays slightly brisker than melancholic mood');
-  assert.ok(happyProf.voiceReverbWet >= 0.10 && happyProf.voiceReverbWet <= 0.15);
-  assert.ok(sadProf.voiceReverbWet >= 0.10 && sadProf.voiceReverbWet <= 0.15);
+  assert.ok(happyProf.voiceReverbWet >= 0.05 && happyProf.voiceReverbWet <= 0.08);
+  assert.ok(sadProf.voiceReverbWet >= 0.05 && sadProf.voiceReverbWet <= 0.08);
 
-  // 5. Voice source layering routes dry -> compressor & wet (10-15%) -> convolver + ducks ambient bed
+  // 5. Voice source layering routes dry -> compressor & wet (5-8%) -> convolver + ducks ambient bed
   const voiceSrc = audio.ctx.createBufferSource();
   const link = audio.connectVoiceSource(voiceSrc, { dryGain: 0.85, autoDuck: true });
-  assert.ok(link.wetNode.gain.value >= 0.10 && link.wetNode.gain.value <= 0.15, 'voice wet send stays in 10-15%');
+  assert.ok(link.wetNode.gain.value >= 0.05 && link.wetNode.gain.value <= 0.08, 'voice wet send stays in 5-8%');
   assert.ok(audio.duckGain.gain.value < 0.4, `ambient bed ducks while voice plays (got ${audio.duckGain.gain.value})`);
   link.disconnect();
   assert.equal(audio.duckGain.gain.value, 1.0, 'ambient bed restores cleanly after voice ends');
@@ -2656,14 +2683,15 @@ test('AbyssalLoFiAudioEngine layers voice clips with 10-15% reverb send, ducking
   audio.playLampSwitch(true);
   audio.playMugClink();
   audio.playClockChime();
-  audio.stopAmbient();
+  audio.stopAmbient({ stopRain: true });
   if (audio.stopTimer) clearTimeout(audio.stopTimer);
+  if (audio.rainStopTimer) clearTimeout(audio.rainStopTimer);
 });
 
-test('Checkpoint C versioned outputs (v2.8.0-beta / vc17), Room UI toggles & strict <1,500-line acyclic module graph', () => {
+test('Checkpoint C Stabilization Pass versioned outputs (v2.8.0-beta.2 / vc18), Milestones 1-8 docs & strict <1,500-line acyclic module graph', () => {
   // 1. Exact versioned build files exist
-  assert.equal(path.basename(distHtmlPath), 'alice_study_room_v2.8.0-beta.html');
-  assert.equal(path.basename(distApkPath), 'AliceStudyRoom-v2.8.0-beta-vc17.apk');
+  assert.equal(path.basename(distHtmlPath), 'alice_study_room_v2.8.0-beta.2.html');
+  assert.equal(path.basename(distApkPath), 'AliceStudyRoom-v2.8.0-beta.2-vc18.apk');
   assert.ok(fs.existsSync(distHtmlPath), 'versioned single-file HTML must exist');
   assert.ok(fs.existsSync(distApkPath), 'versioned signed APK must exist');
 
@@ -2695,10 +2723,117 @@ test('Checkpoint C versioned outputs (v2.8.0-beta / vc17), Room UI toggles & str
     assert.ok(modLines < 1500, `${rel} must stay < 1,500 lines (got ${modLines})`);
   }
 
-  // 4. BACKLOG.md records Graphics Quality preset unification under refactor/settings-ia
-  const backlog = fs.readFileSync(path.join(rootDir, 'BACKLOG.md'), 'utf8');
-  assert.ok(backlog.includes('Auto / Lite / Balanced / Ultra'), 'BACKLOG.md tracks future Graphics Quality preset unification');
+  // 4. CONTEXT.md & BACKLOG.md are harmonized to Milestones 1-8 with Design Review gates on M4-M8
+  const contextDoc = fs.readFileSync(path.join(rootDir, 'CONTEXT.md'), 'utf8');
+  const backlogDoc = fs.readFileSync(path.join(rootDir, 'BACKLOG.md'), 'utf8');
+  assert.ok(backlogDoc.includes('Auto / Lite / Balanced / Ultra'), 'BACKLOG.md tracks future Graphics Quality preset unification');
+  for (let m = 1; m <= 8; m++) {
+    assert.ok(contextDoc.includes(`Milestone ${m}`), `CONTEXT.md must list Milestone ${m}`);
+    assert.ok(backlogDoc.includes(`## Milestone ${m}`), `BACKLOG.md must list Milestone ${m}`);
+  }
+  assert.ok(/Design Review Required/i.test(backlogDoc), 'BACKLOG.md flags Milestones 4-8 for Design Review');
 });
+
+test('Stabilization Pass v2.8.0-beta.2: mobile RAM budgets, WebGL2 LinearFilter, atomic initTexture swap, alpha hitbox pass-through & room polish', () => {
+  const { exports: ex } = loadRealAppHelpers();
+
+  // 1. Mobile RAM budgets: 10-slot mobile LRU, 1.45 MP mobile cap, 1.1 MP Low-RAM cap, Tier 1 2x MSAA
+  assert.equal(ex.MOBILE_VRAM_CACHE_CAPACITY, 10, 'mobile default portrait LRU is 10 slots');
+  assert.equal(ex.MOBILE_MAX_RENDER_PIXELS, 1_450_000, 'mobile render pixel budget is 1.45 MP');
+  assert.equal(ex.LOW_RAM_MAX_RENDER_PIXELS, 1_100_000, 'low-RAM render pixel budget is 1.1 MP');
+
+  const mobileCtrl = new ex.AbyssalSurvivalController({
+    isMobile: true,
+    viewportWidth: 412,
+    viewportHeight: 915,
+    maxDprCap: 1.5,
+  });
+  assert.equal(mobileCtrl.qualityTier, 1, 'mobile starts directly on Tier 1 (2x MSAA + 2-level bloom)');
+  assert.equal(mobileCtrl.getActivePixelBudget(), ex.MOBILE_MAX_RENDER_PIXELS);
+  assert.ok(mobileCtrl.currentDpr <= 1.5, 'mobile DPR cap stays <= 1.5');
+
+  // PortraitCacheManager releases Canvas2D backing stores on eviction
+  const fakeCanvas = { width: 640, height: 640, getContext: () => ({}) };
+  const evictedTex = { image: fakeCanvas, disposed: false, dispose() { this.disposed = true; } };
+  const keepTex = { image: { width: 640, height: 640, getContext: () => ({}) }, disposed: false, dispose() { this.disposed = true; } };
+  const mobileMgr = new ex.PortraitCacheManager({ maxVramSlots: ex.MOBILE_VRAM_CACHE_CAPACITY, lowRamVramSlots: 6 });
+  mobileMgr.setDefaultCapacity(2);
+  mobileMgr.set('k1', { texture: evictedTex });
+  mobileMgr.set('k2', { texture: keepTex });
+  mobileMgr.set('k3', { texture: { disposed: false, dispose() { this.disposed = true; } } }, [keepTex]);
+  assert.equal(evictedTex.disposed, true);
+  assert.equal(fakeCanvas.width, 0, 'evicted CanvasTexture zeroes backing canvas width to free mobile Skia RAM');
+  assert.equal(fakeCanvas.height, 0, 'evicted CanvasTexture zeroes backing canvas height to free mobile Skia RAM');
+
+  // 2. Strict WebGL2 portrait texture completeness: generateMipmaps = false MUST set minFilter & magFilter = THREE.LinearFilter
+  const pipelineSrc = fs.readFileSync(path.join(rootDir, 'src', 'character', 'portraitPipeline.js'), 'utf8');
+  assert.ok(pipelineSrc.includes('tex.generateMipmaps = false;'), 'portraits disable mipmaps (-33% VRAM)');
+  assert.ok(pipelineSrc.includes('tex.minFilter = THREE.LinearFilter;'), 'portraits explicitly set minFilter = THREE.LinearFilter for strict WebGL2 drivers');
+  assert.ok(pipelineSrc.includes('tex.magFilter = THREE.LinearFilter;'), 'portraits explicitly set magFilter = THREE.LinearFilter');
+  assert.ok(pipelineSrc.includes('buildPortraitAlphaMask(canvas, 64)'), 'portraits build compact 64x64 alpha hit mask');
+
+  // 3. Atomic portrait swap (initTexture before swap, ZERO shadow re-bake, aspect-change-only geometry rebuild)
+  const roomV2Src = fs.readFileSync(path.join(rootDir, 'src', 'scene', 'studyRoomV2.js'), 'utf8');
+  const swapStart = roomV2Src.indexOf('export function applyPortraitTextureToBillboard(');
+  const swapEnd = roomV2Src.indexOf('\nexport function getActivePortraitTexture(');
+  assert.ok(swapStart >= 0 && swapEnd > swapStart, 'applyPortraitTextureToBillboard exists');
+  const swapBody = roomV2Src.slice(swapStart, swapEnd);
+  assert.ok(swapBody.includes('renderer.initTexture(tex)'), 'pre-uploads portrait texture via renderer.initTexture(tex) before swap');
+  assert.ok(swapBody.indexOf('renderer.initTexture(tex)') < swapBody.indexOf('uTexCurr.value = tex'), 'initTexture runs BEFORE assigning uTexCurr');
+  assert.ok(!swapBody.includes('_bakeStaticShadows') && !swapBody.includes('updateAliceRelighting'), 'portrait swap NEVER triggers shadow-map re-bake');
+  assert.ok(swapBody.includes('Math.abs(nextAspect - prevAspect) > 0.005'), 'skips redundant geometry rebuild on identical 1:1 aspect');
+  assert.ok(roomV2Src.includes("registerInteractable(alicePortraitMesh, 'alice')"), 'registers ONLY alicePortraitMesh (excluding halo sprite) for raycast');
+
+  // 4. Execute real alpha-aware resolveInteractableHit(): transparent Alice margin passes through to props behind her!
+  const resStart = roomV2Src.indexOf('export function resolveInteractableHit(');
+  const resEnd = roomV2Src.indexOf('\nexport function getProtectedPortraitTextures(');
+  assert.ok(resStart >= 0 && resEnd > resStart);
+  const resFnSrc = roomV2Src.slice(resStart, resEnd).replace(/^export /, '');
+  const hitSandbox = { getActivePortraitTexture: () => null };
+  vm.runInNewContext(`${resFnSrc}\nglobalThis.resolveInteractableHit = resolveInteractableHit;`, hitSandbox);
+
+  const maskData = new Uint8Array(64 * 64);
+  for (let y = 12; y < 60; y++) {
+    for (let x = 20; x < 44; x++) {
+      maskData[y * 64 + x] = 255; // Opaque central silhouette; left/right/top margins are alpha=0
+    }
+  }
+  const activeTex = { userData: { alphaMask: { width: 64, height: 64, data: maskData } } };
+  const aliceMarginHit = { object: { userData: { interactableId: 'alice' } }, uv: { x: 0.08, y: 0.50 } };
+  const aliceCenterHit = { object: { userData: { interactableId: 'alice' } }, uv: { x: 0.50, y: 0.50 } };
+  const lampHit = { object: { userData: { interactableId: 'lamp' } } };
+  const laptopHit = { object: { userData: { interactableId: 'laptop' } } };
+
+  assert.equal(
+    hitSandbox.resolveInteractableHit([aliceMarginHit, lampHit], activeTex, 0.2),
+    'lamp',
+    'tapping transparent margin of Alice cutout passes straight through to desk lamp behind her'
+  );
+  assert.equal(
+    hitSandbox.resolveInteractableHit([aliceCenterHit, laptopHit], activeTex, 0.2),
+    'alice',
+    'tapping opaque Alice silhouette hits Alice directly'
+  );
+  assert.equal(
+    hitSandbox.resolveInteractableHit([aliceMarginHit], activeTex, 0.2),
+    null,
+    'tapping transparent Alice margin with nothing behind returns null'
+  );
+
+  // 5. Curtain clearance, inward desk lamp alignment, subtle mug steam & overcast rainy weather shader
+  const archSrc = fs.readFileSync(path.join(rootDir, 'src', 'scene', 'studyRoomArchitecture.js'), 'utf8');
+  const steamSrc = fs.readFileSync(path.join(rootDir, 'src', 'shaders', 'atmosphereShaders.js'), 'utf8');
+  const skySrc = fs.readFileSync(path.join(rootDir, 'src', 'shaders', 'windowSkyShader.js'), 'utf8');
+  const eventsSrc = fs.readFileSync(path.join(rootDir, 'src', 'ui', 'eventBindings.js'), 'utf8');
+
+  assert.ok(archSrc.includes('drape.position.set(cx, -0.05, 0.185)'), 'curtains placed forward at z=+0.185 clear of +0.16 windowsill');
+  assert.ok(archSrc.includes('lamp.rotation.y = -0.48'), 'desk lamp angled inward toward the study desk');
+  assert.ok(archSrc.includes('shadeOuter.castShadow = false'), 'lamp shade does not self-shadow the desk spotlight');
+  assert.ok(steamSrc.includes('const count = 16;') && steamSrc.includes('0.042'), 'idle mug steam uses faint delicate wisps');
+  assert.ok(skySrc.includes('mornRainSky') && skySrc.includes('wkRainSky') && roomV2Src.includes('rainSunDim'), 'rainy weather casts cohesive overcast sky and dims direct sun');
+  assert.ok(eventsSrc.includes('outfitSwitchSeq') && eventsSrc.includes('resolveInteractableHit('), 'eventBindings wires cancellable outfit switching & alpha-aware hitbox');
+});
+
 
 
 

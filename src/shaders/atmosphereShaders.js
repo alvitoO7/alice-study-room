@@ -80,9 +80,9 @@ export function createVolumetricSunShafts(originPos) {
   return { group, uniforms };
 }
 
-// 2. STATELESS GPU MUG STEAM (Zero CPU loop, Zero GC!)
+// 2. STATELESS GPU MUG STEAM (Faint delicate idle wisps + crisp interactive tap puff!)
 export function createGpuMugSteam(originPos) {
-  const count = 26;
+  const count = 16;
   const geo = new THREE.BufferGeometry();
   const seeds = new Float32Array(count * 3);
   const positions = new Float32Array(count * 3);
@@ -90,7 +90,7 @@ export function createGpuMugSteam(originPos) {
   for (let i = 0; i < count; i++) {
     seeds[i * 3] = i / count;
     seeds[i * 3 + 1] = ((i * 73) % 100) / 100;
-    seeds[i * 3 + 2] = 0.34 + (((i * 31) % 100) / 100) * 0.18;
+    seeds[i * 3 + 2] = 0.28 + (((i * 31) % 100) / 100) * 0.14;
     positions[i * 3] = originPos.x;
     positions[i * 3 + 1] = originPos.y;
     positions[i * 3 + 2] = originPos.z;
@@ -118,22 +118,23 @@ export function createGpuMugSteam(originPos) {
       varying float vCurl;
 
       void main() {
-        float speed = aSeed.z * (1.0 + uBoost * 0.72);
+        float speed = aSeed.z * (1.0 + uBoost * 0.85);
         float life = fract(uTime * speed + aSeed.x);
         vLife = life;
         vCurl = aSeed.y * 6.2831;
 
         float angle = aSeed.y * 6.2831;
-        float spread = (0.012 + life * 0.052) * (1.0 + uBoost * 0.45);
+        float spread = (0.008 + life * 0.032) * (1.0 + uBoost * 0.95);
         vec3 p = position;
-        p.x += cos(angle + life * 3.8 + uTime * 1.1) * spread;
-        p.z += sin(angle + life * 3.2 - uTime * 0.9) * spread;
-        p.y += life * (0.24 + uBoost * 0.14);
+        p.x += cos(angle + life * 3.4 + uTime * 0.9) * spread;
+        p.z += sin(angle + life * 2.9 - uTime * 0.8) * spread;
+        p.y += life * (0.16 + uBoost * 0.22);
 
         vec4 mvPos = modelViewMatrix * vec4(p, 1.0);
         gl_Position = projectionMatrix * mvPos;
-        float baseSize = (36.0 + life * 66.0) * (1.0 + uBoost * 0.35);
-        gl_PointSize = clamp((baseSize * uPixelRatio) / max(0.35, -mvPos.z), 4.0, 120.0);
+        // Faint delicate idle wisps (16..34) that blossom into a rich puff burst when mug is tapped!
+        float baseSize = (16.0 + life * 18.0) * (1.0 + uBoost * 1.15);
+        gl_PointSize = clamp((baseSize * uPixelRatio) / max(0.35, -mvPos.z), 3.0, 96.0);
       }
     `,
     fragmentShader: /* glsl */ `
@@ -148,10 +149,11 @@ export function createGpuMugSteam(originPos) {
         float r = length(uv);
         if (r > 0.5) discard;
         float ang = atan(uv.y, uv.x) + vCurl + vLife * 2.2;
-        float wisp = 0.85 + 0.15 * sin(ang * 2.0);
-        float soft = exp(-r * r * 14.0) * wisp;
-        float env = sin(vLife * 3.14159) * (1.0 - vLife * 0.25);
-        float alpha = soft * env * (0.17 + uBoost * 0.19);
+        float wisp = 0.82 + 0.18 * sin(ang * 2.0);
+        float soft = exp(-r * r * 16.5) * wisp;
+        float env = sin(vLife * 3.14159) * (1.0 - vLife * 0.30);
+        // Subtle ambient tea wisp (0.042) with strong tap-puff burst (+0.24)
+        float alpha = soft * env * (0.042 + uBoost * 0.24);
         gl_FragColor = vec4(uTint, alpha);
       }
     `,

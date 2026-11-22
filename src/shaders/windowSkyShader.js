@@ -122,7 +122,8 @@ const WINDOW_SKY_FRAG = /* glsl */ `
     if (sRnd > 0.942 && suv.y > 0.34) {
       float twinkle = 0.45 + 0.55 * sin(uTime * (1.8 + sRnd * 3.5) + sRnd * 62.0);
       float star = smoothstep(0.24, 0.02, length(starF)) * twinkle;
-      eveSky += vec3(0.95, 0.92, 1.0) * star * 1.2;
+      // Clear night (uRainStrength == 0) reveals brighter crisp stars; rainy overcast softens them
+      eveSky += vec3(0.95, 0.92, 1.0) * star * mix(1.45, 0.85, uRainStrength);
     }
 
     // Crescent Moon + Soft Atmospheric Halo (HDR > 1.0 catches Dual-Kawase bloom!)
@@ -132,24 +133,29 @@ const WINDOW_SKY_FRAG = /* glsl */ `
     float moonCut = smoothstep(0.068, 0.052, length(mp - vec2(0.032, 0.020)));
     float crescent = clamp(moonDisk - moonCut, 0.0, 1.0);
     float moonGlow = exp(-length(mp) * 6.4) * 0.42;
-    eveSky += vec3(1.30, 1.18, 0.92) * crescent * 1.45 + vec3(0.30, 0.42, 0.78) * moonGlow;
+    eveSky += vec3(1.30, 1.18, 0.92) * crescent * mix(1.55, 1.18, uRainStrength) + vec3(0.30, 0.42, 0.78) * moonGlow;
 
-    // 2. MORNING SKY (Crisp azure sky, sunlit drifting FBM clouds)
+    // 2. MORNING SKY (Crisp azure sky -> soft overcast slate-mist when Rain is ON)
     vec3 mornSky = mix(vec3(0.96, 0.90, 0.78), vec3(0.36, 0.68, 0.97), smoothstep(0.0, 0.62, suv.y));
     mornSky = mix(mornSky, vec3(0.15, 0.44, 0.85), smoothstep(0.58, 1.0, suv.y));
     float cloudM = fbm(vec2(suv.x * 3.2 - uTime * 0.022, suv.y * 4.4 + 1.2));
-    float cloudMaskM = smoothstep(0.45, 0.76, cloudM) * smoothstep(0.18, 0.48, suv.y);
-    mornSky = mix(mornSky, vec3(1.16, 1.12, 1.06), cloudMaskM * 0.82);
+    float cloudMaskM = smoothstep(mix(0.45, 0.24, uRainStrength), mix(0.76, 0.64, uRainStrength), cloudM) * smoothstep(0.12, 0.45, suv.y);
+    vec3 mornRainSky = mix(vec3(0.42, 0.48, 0.56), vec3(0.24, 0.31, 0.42), smoothstep(0.0, 0.85, suv.y));
+    mornSky = mix(mornSky, mornRainSky, uRainStrength * 0.72);
+    mornSky = mix(mornSky, mix(vec3(1.16, 1.12, 1.06), vec3(0.54, 0.58, 0.65), uRainStrength * 0.78), cloudMaskM * mix(0.82, 0.92, uRainStrength));
 
-    // 3. WEEKEND GOLDEN HOUR SKY (Rose-amber horizon, low sun glow, luminous clouds)
+    // 3. WEEKEND GOLDEN HOUR SKY (Rose-amber sunset -> moody dusty-plum storm clouds when Rain is ON)
     vec3 wkSky = mix(vec3(1.30, 0.74, 0.38), vec3(0.78, 0.36, 0.40), smoothstep(0.0, 0.50, suv.y));
     wkSky = mix(wkSky, vec3(0.18, 0.28, 0.56), smoothstep(0.45, 1.0, suv.y));
     vec2 sunPos = vec2(0.58, 0.44);
     float sunDist = length((suv - sunPos) * vec2(1.0, 1.20));
-    wkSky += vec3(1.55, 1.08, 0.55) * exp(-sunDist * 4.2) * 0.82;
-    wkSky += vec3(1.95, 1.60, 1.05) * smoothstep(0.10, 0.02, sunDist) * 0.78;
+    float sunVis = 1.0 - uRainStrength * 0.72;
+    wkSky += vec3(1.55, 1.08, 0.55) * exp(-sunDist * 4.2) * 0.82 * sunVis;
+    wkSky += vec3(1.95, 1.60, 1.05) * smoothstep(0.10, 0.02, sunDist) * 0.78 * sunVis;
     float cloudW = fbm(vec2(suv.x * 3.6 - uTime * 0.016, suv.y * 4.2 + 3.4));
-    wkSky = mix(wkSky, vec3(1.24, 0.84, 0.58), smoothstep(0.50, 0.78, cloudW) * smoothstep(0.15, 0.5, suv.y) * 0.56);
+    vec3 wkRainSky = mix(vec3(0.46, 0.34, 0.38), vec3(0.16, 0.20, 0.32), smoothstep(0.0, 0.85, suv.y));
+    wkSky = mix(wkSky, wkRainSky, uRainStrength * 0.65);
+    wkSky = mix(wkSky, mix(vec3(1.24, 0.84, 0.58), vec3(0.42, 0.36, 0.44), uRainStrength * 0.75), smoothstep(mix(0.50, 0.28, uRainStrength), 0.78, cloudW) * smoothstep(0.12, 0.5, suv.y) * mix(0.56, 0.85, uRainStrength));
 
     vec3 sky = eveSky * uModeWeights.x + mornSky * uModeWeights.y + wkSky * uModeWeights.z;
 

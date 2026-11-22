@@ -67,6 +67,8 @@ import {
   getSceneHandles,
   interactables,
   raycaster,
+  getActivePortraitTexture,
+  resolveInteractableHit,
   syncLayoutOrientationClass,
   transitionCamera,
   rebuildAliceGeometry,
@@ -90,6 +92,7 @@ import {
   capture916Selfie,
   setPortraitLoading,
   renderAllExpressionUIs,
+  scheduleExpressionUIRender,
   updateReferenceUI,
   updateCharacterIdentityUI,
   updateOutfitUI,
@@ -383,8 +386,15 @@ export function bindEvents() {
     });
   });
 
-  // Outfit Buttons (Face Studio + Selfie Mode)
+  // Outfit Buttons (Face Studio + Selfie Mode) — cancellable non-blocking switch
+  let outfitSwitchSeq = 0;
+  let outfitPrewarmTimer = null;
   const handleOutfitSwitch = (key) => {
+    const seq = ++outfitSwitchSeq;
+    if (outfitPrewarmTimer) {
+      clearTimeout(outfitPrewarmTimer);
+      outfitPrewarmTimer = null;
+    }
     state.outfit = key;
     updateOutfitUI(key);
     audioEngine.playClick(760);
@@ -392,12 +402,30 @@ export function bindEvents() {
     if (state.refUseMode === 'ai') {
       selectExpression(state.expression, { generateIfMissing: false, silent: true });
       if (getActiveCharacterId() === 'alice') {
-        ['warm', 'happy', 'cozy', 'thinking', 'excited'].forEach((k, idx) => {
-          setTimeout(() => {
-            if (!hasPrebuiltRedPortrait(key, k)) return;
-            hydratePrebuiltRedPortrait(k, key).then(() => renderAllExpressionUIs()).catch(() => {});
-          }, 140 * (idx + 1));
-        });
+        // Lazily warm only 2-3 core poses one-by-one on idle, canceling immediately if user switches again
+        const coreQueue = ['warm', 'happy', 'thinking'].filter((k) => k !== state.expression);
+        const scheduleNext = (idx) => {
+          if (seq !== outfitSwitchSeq || state.outfit !== key || getActiveCharacterId() !== 'alice') return;
+          if (idx >= coreQueue.length) return;
+          const exprKey = coreQueue[idx];
+          if (!hasPrebuiltRedPortrait(key, exprKey)) {
+            scheduleNext(idx + 1);
+            return;
+          }
+          hydratePrebuiltRedPortrait(exprKey, key)
+            .then(() => {
+              if (seq === outfitSwitchSeq && state.outfit === key) {
+                scheduleExpressionUIRender(140);
+              }
+            })
+            .catch(() => {})
+            .finally(() => {
+              if (seq === outfitSwitchSeq && state.outfit === key && idx + 1 < coreQueue.length) {
+                outfitPrewarmTimer = setTimeout(() => scheduleNext(idx + 1), 360);
+              }
+            });
+        };
+        outfitPrewarmTimer = setTimeout(() => scheduleNext(0), 340);
       }
     }
   };
@@ -1244,26 +1272,32 @@ export function bindEvents() {
       return;
     }
 
+    // Gently engage decoupled Rain audio once WebView/browser unlocks audio on user tap
+    if (audioEngine.shouldRainAudioPlay() && !audioEngine.rainPlaying) {
+      audioEngine.syncRainAudio({ allowUnlock: true });
+    }
+
     const rect = domEl.getBoundingClientRect();
     state.pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
     state.pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
     const { camera: activeCamera } = getSceneHandles();
     raycaster.setFromCamera(state.pointer, activeCamera);
     const hits = raycaster.intersectObjects(interactables, true);
+    const hitId = resolveInteractableHit(hits, getActivePortraitTexture(), 0.2);
 
     // In portrait mode, tapping the 3D backdrop dismisses the bottom sheet cleanly.
     // In side-by-side landscape mode (PC, tablet & mobile), Alice & desk objects remain directly tappable on the left!
     if (state.activeSheet) {
-      if (isSideBySideLandscape() && hits.length > 0 && hits[0].object.userData.interactableId) {
-        handleInteractableTap(hits[0].object.userData.interactableId);
+      if (isSideBySideLandscape() && hitId) {
+        handleInteractableTap(hitId);
       } else {
         setActiveSheet(null);
       }
       return;
     }
 
-    if (hits.length > 0 && hits[0].object.userData.interactableId) {
-      handleInteractableTap(hits[0].object.userData.interactableId);
+    if (hitId) {
+      handleInteractableTap(hitId);
     }
   });
 

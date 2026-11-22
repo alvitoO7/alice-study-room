@@ -1,75 +1,97 @@
-# Project Backlog & Real-Device Testing Queue (`BACKLOG.md`)
+# Project Backlog & Milestone Queue (`BACKLOG.md`)
 
-> Tracked issues and planned improvements discovered during real-device APK and web testing on `v2.7.x`.
-> See [`CONTEXT.md`](./CONTEXT.md) for standing workflow rules, architecture constraints, and the overall Checkpoint roadmap.
-
----
-
-## Completed — `fix/v2.7-mobile-ux` *(Merged to `main` in `v2.7.1-beta` / `versionCode 16`)*
-
-- [x] **[P0 - Data] Android WebView JSON backup export & clipboard truncation** *(Done)*
-  - **Fix:** Added native `AndroidBridge.saveBackupJson()` in `MainActivity.java` saving full text-only JSON directly to `Downloads/AliceStudyRoom/<filename>.json` via `MediaStore.Downloads` (API 29+) / external Downloads fallback; added minified `buildCompactBackupJson()` omitting redundant v1 mirrors & `chatHistory` (rebuilt cleanly on import) with a `~90 KB` clipboard-cap warning toast.
-
-- [x] **[P1 - Mobile UI] Long chat messages & expanded chat view clipped at bottom** *(Done)*
-  - **Fix:** Added `min-h-0` + `pb-4` on `#chat-messages` (compiled into `public/vendor/tailwind.css`), safe `max-height` clamping + `computePortraitChatSheetLayout()` handling both `visualViewport` overlay keyboards and Android `adjustResize`, `kb-open` bottom-nav tuck-away CSS, `min-w-0` + `overflow-wrap: anywhere` on bubbles, and double-pass `scrollChatToBottom()`.
-
-- [x] **[P1 - AI Compatibility] Tolerant emotion-tag parsing for non-major OpenAI-compatible APIs** *(Done)*
-  - **Fix:** Fixed `normalizeExpressionCandidate()` so unknown mood words return `null` instead of silently collapsing to `'warm'`, expanded LLM mood synonyms, added `extractAndStripEmotionTag()` (`[tag]`, `**[tag]**`, `(tag)`, `<tag>`, `Emotion: tag`, trailing `[tag]`, stripping unrecognized raw tags cleanly), added `inferExpressionFromOnlineReply()` backed by `v2.7.0`'s bilingual VAD/GEW lexicon + Plutchik engine, and broadened OpenAI-compatible `response_format` retry to cover HTTP `422` and empty `200` responses.
+> Canonical issue tracker & feature queue harmonized to **Milestones 1–8** (see [`CONTEXT.md`](./CONTEXT.md) for standing workflow rules and empirically validated technical constraints).
+> **Design Review Gate:** Every queued milestone (**Milestones 4–8**) requires a brief **Design Review** (4-Line Spec / UX alignment) before implementation starts.
 
 ---
 
-## Queued Branch 1 — `fix/memory-and-reset-ux` *(Quality-of-life & memory accuracy fixes — can run next or alongside Checkpoint C)*
+## Milestone 1 — Modularize `v2.6.2` *(Checkpoint A · Completed & merged to `main`, tagged `v2.6.2-checkpoint-a`)*
 
-- [ ] **[P1 - Memory Accuracy] Auto-memory misses explicit facts like user's name & saves vague behavioral notes**
-  - **Problem:** Auto-memory sometimes misses obvious explicit identity facts (such as the user's name, even on Gemini) while saving vague meta/behavioral notes like `"user issued a challenge"`.
-  - **Planned Fix:**
-    - Investigate why `new_memories` missed explicit identity facts in `src/affective/chatMoodEngine.js` and `src/ui/modalsAndChatUI.js`.
-    - Tighten the `MEMORY RULE` prompt to explicitly prioritize concrete enduring facts (name, nickname, preferences, studies/work, goals, pets) over fleeting conversational actions or challenges.
-    - Add a lightweight local bilingual EN/ID safety-net detector for explicit self-introductions (`"my name is ..."`, `"call me ..."`, `"nama aku ..."`, `"panggil aku ..."`) when auto-memory is active.
+- [x] Split monolithic `public/index.html` (`9,396` → `< 1,500` lines) into strictly acyclic ES modules under `src/`.
+- [x] Built zero-dependency single-file flat bundler (`scripts/bundle-modules.mjs`) + persistent Drive-backed Android signing keystore.
 
+---
+
+## Milestone 2 — Unified 37-Mood Affective Core & Mobile UX *(Checkpoint B + `v2.7.1-beta` · Completed & merged to `main`, tagged `v2.7.0` & `v2.7.1-beta` / `vc16`)*
+
+- [x] Always-on 37-expression pool + 13-clip 37-slot Voice Pack + `characterId`-namespaced VAD/GEW & 8-axis Plutchik affective engine + bilingual EN/ID composable offline replies.
+- [x] Custom 1-photo character upload & slot isolation (`640×640` WebP crop, zero Alice physical traits on custom `refObj`, clean offline fallback).
+- [x] **[P0 - Data] Android WebView JSON backup export & clipboard truncation:** Native `AndroidBridge.saveBackupJson()` (`Downloads/AliceStudyRoom/`) + minified compact clipboard JSON (`buildCompactBackupJson`).
+- [x] **[P1 - Mobile UI] Long chat messages & expanded chat view clipped at bottom:** Added `min-h-0` + `computePortraitChatSheetLayout()`, keyboard-safe `kb-open` CSS, `overflow-wrap: anywhere`, and double-pass scroll.
+- [x] **[P1 - AI Compatibility] Tolerant emotion-tag parsing for non-major OpenAI-compatible APIs:** Added `extractAndStripEmotionTag()`, `inferExpressionFromOnlineReply()` fallback to `v2.7.0`'s local lexicon, and `422`/empty retry.
+
+---
+
+## Milestone 3 — Abyssal `v3` Engine & Stabilization Pass *(Checkpoint C · Active on `feat/abyssal-v3-engine`, `v2.8.0-beta.2` / `vc18`)*
+
+### Core Checkpoint C Integration (`v2.8.0-beta` / `vc17`)
+- [x] Enclosed 3D PBR room architecture (`Et` beveled furniture + Vertex AO) + 10/10 GLSL Window Sky & Rain-on-Glass shader.
+- [x] Zero-Warp Single-Mesh 2.5D portrait shader + resizable `PortraitCacheManager` LRU + Single-MSAA Filmic HDR composer + Dual-Kawase bloom + `bypassHDR` & `Low-RAM` toggles.
+- [x] Dual-mode (HDR & Fast Direct) 9:16 selfie capture + Rhodes/Reverb/Foley audio layered under 13-clip Voice Pack.
+- [x] **[P2 - Build DX] Versioned build output filenames:** `scripts/build-apk.sh` and `scripts/build-singlefile.mjs` automatically emit `AliceStudyRoom-v<ver>-vc<code>.apk` and `alice_study_room_v<ver>.html`.
+
+### Real-Device Stabilization Pass (`v2.8.0-beta.2` / `vc18` — Ready for Re-Test)
+- [x] **[Blocker 1 - Mobile RAM]** Reduced mobile WebView RAM footprint without degrading visuals: mobile `10`-slot portrait LRU (`6` in Low-RAM), `1.45 MP` mobile pixel cap (`1.1 MP` Low-RAM), Tier 1 `2× MSAA` HDR FBO, `512×512` mobile shadow maps, `256×256` mobile PBR maps, no-mipmap portraits with explicit `THREE.LinearFilter` (WebGL2 safe), skipped redundant WebP/thumb encodes & `rawImage` retention on prebuilt Alice portraits, immediate Canvas2D backing-store release on cutout finish & LRU eviction, bounded `starterCache` (`4`), and cached shorter `6s` rain / `5s` vinyl PCM buffers.
+- [x] **[Blocker 2 - Swap Lag & Black Blinks]** Eliminated outfit-swap freezes, rapid-pose black blinks, and laptop-tap black stutter: pre-upload textures via `renderer.initTexture(tex)` BEFORE assigning `uTexCurr`, removed shadow-map re-bakes & redundant geometry rebuilds from `applyPortraitTextureToBillboard()`, deduplicated in-flight prebuilt hydrations, added cancellable `outfitSwitchSeq` sequential idle pre-warming, debounced `scheduleExpressionUIRender()`, and skipped offscreen Plutchik SVG DOM rebuilds while the Face sheet is closed.
+- [x] **[Blocker 3 - Dorm Room Reverb]** Replaced cave-like `4.5s` hall reverb with a cozy `0.85s` dorm room impulse (`reverbDecay: 3.6`, warm `2.2 kHz` LP damping, gentler return `0.34` / ambient send `0.24`, and subtle `5–8%` voice wet blend).
+- [x] **[Blocker 4 - Mug Steam]** Softened idle mug steam to delicate faint wisps (`16` particles, `0.042` idle alpha) with a crisp interactive puff burst on mug tap (`+0.24` alpha, `+1.15×` size, smooth `0.45` decay).
+- [x] **[Blocker 5 - Curtain Clipping & Desk Lamp]** Moved curtain rod (`2.26`), brass wall brackets, and drapes (`x = ±0.98`) forward to `z = +0.185` clearing the `+0.16` windowsill lip; angled desk lamp inward (`rotation.y = -0.48` at `(-0.76, 0.782, 0.14)`), disabled `shadeOuter.castShadow`, and aligned `deskLampSpotLight` cleanly beneath the shade mouth onto the workspace.
+- [x] **[Blocker 6 - Decoupled Rain Audio & Rainy Weather]** Split `AbyssalLoFiAudioEngine` into independent `musicMaster` (Lo-Fi Music) and `rainMaster` (Rain `AUTO / ON / OFF`) buses so Rain plays independently with Music OFF (and vice versa), plus cohesive overcast rainy sky/sun-shaft/fog modulation on Morning & Weekend and crisp starry skies on clear Evening.
+- [x] **[Blocker 7 - Alpha-Aware 2.5D Alice Hitbox]** Added compact `64×64` (`4 KB`) `alphaMask` on portrait textures, excluded `aliceRimHalo` from raycasting, and wired `resolveInteractableHit(hits, activeTexture, 0.2)` so transparent margins pass taps straight through to props behind Alice.
+
+---
+
+## Milestone 4 — `fix/memory-and-reset-ux` *(Queued · Design Review Required Before Starting)*
+
+- [ ] **[P1 - Memory Accuracy] Auto-memory misses explicit facts (e.g., user's name) & saves vague behavioral notes**
+  - Tighten the `MEMORY RULE` prompt in `src/affective/chatMoodEngine.js` & `src/ui/modalsAndChatUI.js` to prioritize concrete enduring facts (name, nickname, preferences, studies/work, goals, pets) over fleeting meta-notes (`"user issued a challenge"`).
+  - Add a lightweight local bilingual EN/ID safety-net detector for explicit self-introductions (`"my name is ..."`, `"call me ..."`, `"nama aku ..."`, `"panggil aku ..."`).
 - [ ] **[P2 - Offline Memory] Optional toggle to save offline chats into chat history & memory**
-  - **Problem:** Offline replies are strictly excluded from persisted `chatLog`, `chatHistory`, and `memories` by default (`v2.4.0` safety rule), even though `v2.7`'s composable offline engine now produces genuinely helpful conversations.
-  - **Planned Fix:**
-    - Add an optional toggle **"Allow offline chats to save to chat history & memory"** (disabled by default to preserve `v2.4.0`'s safe default while allowing users to opt in).
-
+  - Add an opt-in toggle **"Allow offline chats to save to chat history & memory"** (disabled by default to preserve `v2.4.0`'s safe default).
 - [ ] **[P2 - Reset UX] Granular customizable Reset checklist**
-  - **Problem:** `Reset All Data` is currently all-or-nothing, making it risky to clear only chat history, memories, mood state, or custom assets.
-  - **Planned Fix:**
-    - Replace the single all-or-nothing reset gap with a customizable Reset checklist allowing any combination of: **Chat History**, **Long-Term Memories**, **Mood/Affective State**, **Room/Schedule State**, **Custom Portraits/Voices**, or **All Data**, plus clear scope selection (**Current Character** vs. **All Characters / Everything**).
-
-- [x] **[P2 - Build DX] Versioned build output filenames** *(Done in `feat/abyssal-v3-engine` / `v2.8.0-beta`)*
-  - **Fix:** `scripts/build-apk.sh` and `scripts/build-singlefile.mjs` now read `versionName` / `versionCode` from `android/AndroidManifest.xml` and emit versioned filenames (`dist/AliceStudyRoom-v2.8.0-beta-vc17.apk` and `dist/alice_study_room_v2.8.0-beta.html`).
+  - Replace all-or-nothing reset with a customizable checklist: **Chat History**, **Long-Term Memories**, **Mood/Affective State**, **Room/Schedule State**, **Custom Portraits/Voices**, or **All Data**, scoped to **Current Character** vs. **All Characters / Everything**.
 
 ---
 
-## Queued Branch 2 — `refactor/settings-ia` *(Do AFTER Checkpoint C so new graphics/audio settings are included)*
+## Milestone 5 — `refactor/settings-ia` *(Queued · Design Review Required Before Starting)*
 
-- [ ] **[P2 - UX] Reorganize UI controls & settings modals into logical categories**
-  - **Problem:** As Face Studio, Voice Studio, AI Settings, Memory, Mood Inspector, and Checkpoint C graphics/audio controls grow, settings are scattered across separate sheets and modals.
-  - **Planned Fix:**
-    - Consolidate and group controls and settings modals into four clean, logical categories once Checkpoint C lands:
-      1. **Character** (Companion switcher, 1-photo upload, outfits, 37-mood wheel, voice clips)
-      2. **AI / APIs** (Chat provider/profiles, decoupled Image Generation provider, Prompt Mode, Deep Appraisal)
-      3. **Audio / Graphics** (Lo-Fi/Rhodes/Rain/Reverb/Voice mix, 3D quality, DPR/FPS/HDR controls, 2.5D cutout tuning)
-      4. **Memory / Backup** (Long-term memories, collapsible Mood State Inspector & archetypes, native Export/Import, Reset)
-
+- [ ] **[P2 - UX] Reorganize UI controls & settings modals into 4 logical categories**
+  - Group scattered sheets & modals cleanly into: **Character**, **AI / APIs**, **Audio / Graphics**, and **Memory / Backup**.
 - [ ] **[P2 - Graphics UX] Unify `HDR` and `Low-RAM` toggles into an intent-based Graphics Quality preset**
-  - **Problem:** Checkpoint C keeps separate compact `HDR` (`bypassHDR`) and `Low-RAM` toggles in Room Controls so we can independently measure real PC and Android WebView FPS/VRAM behavior first.
-  - **Planned Fix:**
-    - Once real-device PC & phone benchmarks are gathered on `v2.8.0-beta`, unify `HDR` and `Low-RAM` into a single user-friendly **Graphics Quality** selector (`Auto / Lite / Balanced / Ultra`) inside the reorganized Audio / Graphics settings panel.
+  - Once real PC & Android FPS/RAM metrics from `v2.8.0-beta.2` are confirmed, unify `HDR` (`bypassHDR`) and `Low-RAM` into a single **Graphics Quality** selector (`Auto / Lite / Balanced / Ultra`).
+- [ ] **[P2 - Audio UX] Independent Audio Mix Sliders & Ambient Music Options**
+  - Add per-bus volume controls (**Lo-Fi Music**, **Rain / Atmosphere**, **Companion Voice**, **Prop Foley**) and explore optional Lo-Fi mood/channel selection or custom ambient audio track loading.
 
 ---
 
-## Queued Branch 3 — `feat/character-studio-v2` *(Dedicated feature branch)*
+## Milestone 6 — `feat/character-studio-v2` *(Queued · Design Review Required Before Starting)*
 
 - [ ] **[P0 - Architecture] Decouple Image Generation provider/key from active Chat provider + manual expression pack uploads**
-  - **Problem:** Image generation (expression packs and portrait generation) breaks on the APK whenever the active chat provider is not Gemini (e.g., OpenRouter, Groq, Ollama, Claude, or OpenAI-compatible endpoints).
-  - **Planned Fix:**
-    - Decouple the **Image Generation** provider/model/API key configuration from the active **Chat** provider inside `src/ai/providerEngine.js` and `src/character/portraitController.js` so users can chat via any provider while still generating portraits with their configured Gemini (or image-capable) key.
-    - Add **manual multi-file expression pack uploads** in Face Studio (filename-matched by emotion key, mirroring Voice Studio's bulk uploader) so users can bring pre-generated or custom-drawn expression images completely offline.
-
+  - Allow chatting via any OpenAI-compatible/Claude/Ollama/OpenRouter provider while generating portraits with a separately configured Gemini/image-capable key.
+  - Add manual multi-file expression pack uploads in Face Studio (filename-matched by emotion key, mirroring Voice Studio's bulk uploader) for 100% offline custom packs.
 - [ ] **[P1 - Quality] Vision auto-describe on uploaded reference photo & per-character outfits**
-  - **Problem:** Custom character image generation can lose consistency—especially with headgear (hijab, glasses, hats, accessories)—and currently forces Alice's 4 hardcoded outfits (`red`, `cream`, `denim`, `green`) onto every character.
-  - **Planned Fix:**
-    - Run an optional one-time **vision auto-describe step** when a new character's first reference photo is uploaded to extract and lock their real physical traits, headgear/accessories, and their photo's own clothing as default **Outfit 1** inside `characterProfile`.
-    - Make outfit lists (`outfits[]`) per-character inside `characterProfile` instead of globally applying Alice's outfits to custom companions.
+  - Run an optional one-time vision auto-describe pass on first photo upload to preserve headgear (hijab, glasses, hats, accessories) and lock the photo's own clothing as default **Outfit 1**.
+  - Move `outfits[]` per-character inside `characterProfile` instead of globally applying Alice's 4 outfits to custom companions.
+- [ ] **[P2 - Packaging] Optional `.zip` Character Bundle export/import**
+  - Keep text-only JSON backups lean while adding an optional `.zip` companion bundle export/import carrying portraits, custom voices, and profile metadata together.
+
+---
+
+## Milestone 7 — `feat/offline-pomodoro-pwa` *(Queued · Design Review Required Before Starting)*
+
+- [ ] **[P2 - Study Companion] Offline Pomodoro Timer & Study Check-Ins**
+  - Built-in focus/break timer synced with the 3D wall clock, gentle companion check-ins, focus streaks, and cozy break prompts.
+- [ ] **[P2 - Offline-First PWA] Service Worker Caching & WebLLM / Chrome Nano Coexistence**
+  - Full offline PWA installability plus local browser LLM integration wired automatically to `Low-RAM` (`6–8`-slot portrait LRU + `bypassHDR` + `20 FPS` streaming throttle).
+- [ ] **[P2 - Room Polish] Interactive Room Micro-Details**
+  - Optional live laptop-screen study notes/Pomodoro readout, real-clock atmosphere auto-sync refinements, and subtle ambient idle animations.
+
+---
+
+## Milestone 8 — `feat/multi-location-litert` *(Queued · Design Review Required Before Starting)*
+
+- [ ] **[P2 - Multi-Location Worlds] Swappable Enclosed 3D Locations (`locationConfig`)**
+  - *Cozy Café:* Fixed enclosed 3D shell + date/visit-seeded pre-validated floor slots (background tables/props/visitors).
+  - *Outdoors (Park / Courtyard):* Protected foreground clearing + `Hr` GPU-instanced swaying foliage perimeter.
+- [ ] **[P2 - Native On-Device LLM] Android LiteRT-LM Integration**
+  - Native Android `AndroidBridge` hook for on-device LiteRT-LM inference coexisting smoothly with `Low-RAM` VRAM budgets.

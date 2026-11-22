@@ -282,7 +282,7 @@ export class AbyssalFilmicComposer {
     if (!this._isWebGL2) return 0;
     const desired = this._msaaOverride !== null
       ? this._msaaOverride
-      : (this.qualityTier === 2 ? 2 : 4);
+      : (this.qualityTier === 0 ? 4 : 2);
     return Math.min(desired, this._maxHardwareSamples);
   }
 

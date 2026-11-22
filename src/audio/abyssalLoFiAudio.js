@@ -6,9 +6,9 @@
 //  - Warm upright bass root + sparse upper-register pentatonic melody sparkles
 //  - 3 Atmosphere-Adaptive Soundscapes + explicit Rain Toggle ('auto'|'on'|'off')
 //  - v2.7 Affective-State Modulation (valence/arousal/Plutchik -> warmth & tempo)
-//  - 4.5s Synthetic Stereo Convolution Reverb + Camera-Orbit Stereo Panning
-//  - Master DynamicsCompressor Limiter + Dedicated Voice Bus (ducking + 14% reverb)
-//  - Tactile Prop Foley SFX + Non-Stacking Stop/Start Lifecycle Safety
+//  - Warm 0.85s Cozy Dorm Room Stereo Convolution Reverb + Camera-Orbit Stereo Panning
+//  - Independent Music Bus (Lo-Fi Radio) & Rain Bus (Rain Toggle) feeding shared Ducking & Limiter
+//  - Dedicated Voice Bus (ducking + subtle 5–8% dorm room reverb) + Tactile Prop Foley SFX
 // ============================================================================
 
 export const ABYSSAL_CHORD_PROGRESSIONS = {
@@ -50,30 +50,32 @@ export class AbyssalLoFiAudioEngine {
   /**
    * @param {object} [options]
    * @param {AudioContext|null} [options.audioContext=null] Optional shared AudioContext
-   * @param {number} [options.reverbSeconds=4.5] Algorithmic room reverb tail duration in seconds
-   * @param {number} [options.reverbDecay=2.9] Exponential reverb decay curve exponent
+   * @param {number} [options.reverbSeconds=0.85] Cozy dorm room reverb tail duration in seconds (0.7-1.0s)
+   * @param {number} [options.reverbDecay=3.6] Exponential reverb decay curve exponent
    * @param {number} [options.defaultDuckLevel=0.28] Ambient bed gain multiplier while voice clip plays
-   * @param {number} [options.defaultVoiceReverbWet=0.14] Subtle 10-15% room reverb send for voice clips
+   * @param {number} [options.defaultVoiceReverbWet=0.065] Subtle 5-8% dorm room reverb send for voice clips
    */
   constructor(options = {}) {
     const opts = options && typeof options === 'object' ? options : {};
     this._externalCtx = opts.audioContext || null;
-    this.reverbSeconds = Math.max(0.5, Number(opts.reverbSeconds) || 4.5);
-    this.reverbDecay = Math.max(0.5, Number(opts.reverbDecay) || 2.9);
+    this.reverbSeconds = Math.max(0.4, Math.min(2.5, Number(opts.reverbSeconds) || 0.85));
+    this.reverbDecay = Math.max(0.5, Number(opts.reverbDecay) || 3.6);
     this.defaultDuckLevel = Math.max(0.05, Math.min(1.0, Number(opts.defaultDuckLevel) || 0.28));
-    this.defaultVoiceReverbWet = Math.max(0.0, Math.min(1.0, Number(opts.defaultVoiceReverbWet ?? 0.14)));
+    this.defaultVoiceReverbWet = Math.max(0.0, Math.min(1.0, Number(opts.defaultVoiceReverbWet ?? 0.065)));
 
     this.ctx = null;
-    this.master = null;             // Ambient fade-in/out gain (0.0001 <-> 0.82)
+    this.musicMaster = null;        // Independent Lo-Fi music fade-in/out gain (0.0001 <-> 0.82)
+    this.rainMaster = null;         // Independent Rain/nature fade-in/out gain (0.0001 <-> 0.88)
+    this.master = null;             // Backward-compatible alias for musicMaster
     this.duckGain = null;           // Public ducking GainNode for layering playEmotionVoice()
     this.compressor = null;         // Shared master DynamicsCompressorNode -> ctx.destination
-    this.convolver = null;          // Public 4.5s stereo room ConvolverNode
-    this.reverbLp = null;           // Warm 3.4 kHz damping filter after convolver
+    this.convolver = null;          // Cozy ~0.85s stereo dorm room ConvolverNode
+    this.reverbLp = null;           // Warm 2.2 kHz soft-furnishing damping filter after convolver
     this.reverbSend = null;         // Public pre-convolver wet send GainNode (works even if radio is OFF)
     this.ambientReverbSend = null;  // Post-duck ambient reverb send (ducks together with music/rain)
     this.reverbReturn = null;       // Wet reverb return -> compressor
     this.voiceInput = null;         // Optional dry+wet voice bus for playEmotionVoice()
-    this.voiceReverbSend = null;    // Voice-to-Convolver send GainNode (default 0.14)
+    this.voiceReverbSend = null;    // Voice-to-Convolver send GainNode (default 0.065)
 
     this.rainPanner = null;
     this.musicPanner = null;
@@ -81,19 +83,24 @@ export class AbyssalLoFiAudioEngine {
     this.rainGain = null;
     this.vinylGain = null;
 
+    this._rainBuffer = null;        // Cached 6s crossfaded rain PCM buffer (saves mobile RAM on toggles)
+    this._vinylBuffer = null;       // Cached 5s vinyl crackle PCM buffer
     this.rainSource = null;
     this.vinylSource = null;
     this.lfo1 = null;
     this.lfo2 = null;
     this._pendingStopNodes = [];
+    this._pendingRainStopNodes = [];
     this.stopTimer = null;
+    this.rainStopTimer = null;
 
     this.chordTimer = null;
     this.dropletTimer = null;
     this._duckRestoreTimer = null;
     this._duckToken = 0;
     this.chordIdx = 0;
-    this.playing = false;
+    this.playing = false;           // Lo-Fi Radio music active
+    this.rainPlaying = false;       // Decoupled Rain / nature wash active
     this.pausedForVisibility = false;
     this.mode = 'evening';
     this.rainMode = 'auto';         // 'auto' | 'on' | 'off'
@@ -148,7 +155,7 @@ export class AbyssalLoFiAudioEngine {
     return buf;
   }
 
-  _buildCrossfadedNoiseBuffer(seconds = 11.0, fadeSamples = 4096, brownMix = 0.78) {
+  _buildCrossfadedNoiseBuffer(seconds = 6.0, fadeSamples = 4096, brownMix = 0.78) {
     const sr = this.ctx.sampleRate || 44100;
     const len = Math.max(256, Math.floor(sr * seconds));
     const safeFade = Math.min(fadeSamples, Math.floor(len * 0.25));
@@ -178,7 +185,7 @@ export class AbyssalLoFiAudioEngine {
     return buf;
   }
 
-  _buildVinylCrackleBuffer(seconds = 8.0) {
+  _buildVinylCrackleBuffer(seconds = 5.0) {
     const sr = this.ctx.sampleRate || 44100;
     const len = Math.max(256, Math.floor(sr * seconds));
     const buf = this.ctx.createBuffer(1, len, sr);
@@ -209,40 +216,45 @@ export class AbyssalLoFiAudioEngine {
     }
     this.compressor.connect(ctx.destination);
 
-    // 4.5-second warm stereo convolution reverb feeding compressor directly
+    // Cozy ~0.85s stereo dorm room convolution reverb feeding compressor directly
     // (stays active for voice clips & prop foley even when ambient radio is OFF!)
     if (typeof ctx.createConvolver === 'function') {
       this.convolver = ctx.createConvolver();
       this.convolver.buffer = this._buildSyntheticReverbImpulse(this.reverbSeconds, this.reverbDecay);
     } else {
       this.convolver = ctx.createGain();
-      this.convolver.gain.value = 0.45;
+      this.convolver.gain.value = 0.32;
     }
 
     this.reverbLp = ctx.createBiquadFilter();
     this.reverbLp.type = 'lowpass';
-    this.reverbLp.frequency.value = 3400;
+    this.reverbLp.frequency.value = 2200;
 
     this.reverbSend = ctx.createGain();
-    this.reverbSend.gain.value = 0.44;
+    this.reverbSend.gain.value = 0.28;
     this.reverbReturn = ctx.createGain();
-    this.reverbReturn.gain.value = 0.55;
+    this.reverbReturn.gain.value = 0.34;
     this.reverbSend.connect(this.convolver);
     this.convolver.connect(this.reverbLp);
     this.reverbLp.connect(this.reverbReturn);
     this.reverbReturn.connect(this.compressor);
 
-    // Ambient bed chain: rain/music -> master (on/off fade) -> duckGain (voice ducking) -> compressor + ambient reverb
-    this.master = ctx.createGain();
-    this.master.gain.value = 0.0001;
+    // Independent Music & Rain buses feeding shared duckGain (voice ducking) -> compressor + cozy room reverb
+    this.musicMaster = ctx.createGain();
+    this.musicMaster.gain.value = 0.0001;
+    this.master = this.musicMaster;
+
+    this.rainMaster = ctx.createGain();
+    this.rainMaster.gain.value = 0.0001;
 
     this.duckGain = ctx.createGain();
     this.duckGain.gain.value = 1.0;
 
     this.ambientReverbSend = ctx.createGain();
-    this.ambientReverbSend.gain.value = 0.42;
+    this.ambientReverbSend.gain.value = 0.24;
 
-    this.master.connect(this.duckGain);
+    this.musicMaster.connect(this.duckGain);
+    this.rainMaster.connect(this.duckGain);
     this.duckGain.connect(this.compressor);
     this.duckGain.connect(this.ambientReverbSend);
     this.ambientReverbSend.connect(this.convolver);
@@ -260,8 +272,8 @@ export class AbyssalLoFiAudioEngine {
     this.musicPanner = typeof ctx.createStereoPanner === 'function' ? ctx.createStereoPanner() : ctx.createGain();
     if (this.rainPanner.pan) this.rainPanner.pan.value = -0.35;
     if (this.musicPanner.pan) this.musicPanner.pan.value = 0.14;
-    this.rainPanner.connect(this.master);
-    this.musicPanner.connect(this.master);
+    this.rainPanner.connect(this.rainMaster);
+    this.musicPanner.connect(this.musicMaster);
   }
 
   getVoiceBus() {
@@ -356,31 +368,44 @@ export class AbyssalLoFiAudioEngine {
 
   _resolveRainTarget() {
     if (this.rainMode === 'off') {
-      return { freq: 420, gain: 0.0001, droplets: false };
+      return { freq: 420, gain: 0.0001, droplets: false, active: false };
     }
     if (this.rainMode === 'on') {
-      return { freq: 960, gain: 0.165, droplets: true };
+      return { freq: 960, gain: 0.165, droplets: true, active: true };
     }
-    // 'auto' follows room atmosphere
-    if (this.mode === 'evening') return { freq: 940, gain: 0.16, droplets: true };
-    if (this.mode === 'morning') return { freq: 560, gain: 0.055, droplets: false };
-    return { freq: 680, gain: 0.075, droplets: false };
+    // 'auto' follows room atmosphere: raining on Evening even if Lo-Fi Music is OFF;
+    // soft room breeze / morning birds only layer subtly while Music is playing.
+    if (this.mode === 'evening') return { freq: 940, gain: 0.16, droplets: true, active: true };
+    if (this.mode === 'morning') return { freq: 560, gain: 0.055, droplets: false, active: this.playing };
+    return { freq: 680, gain: 0.075, droplets: false, active: this.playing };
   }
 
-  setRainMode(mode = 'auto') {
+  shouldRainAudioPlay() {
+    return this._resolveRainTarget().active;
+  }
+
+  setRainMode(mode = 'auto', { syncAudio = false, allowUnlock = false } = {}) {
     const normalized = mode === true ? 'on' : mode === false ? 'off' : (['auto', 'on', 'off'].includes(mode) ? mode : 'auto');
     this.rainMode = normalized;
-    this._syncAtmosphereAudioParams();
+    if (syncAudio) {
+      this.syncRainAudio({ allowUnlock });
+    } else {
+      this._syncAtmosphereAudioParams();
+    }
     return this.rainMode;
   }
 
-  setRainEnabled(enabled) {
-    return this.setRainMode(enabled ? 'on' : 'off');
+  setRainEnabled(enabled, opts = {}) {
+    return this.setRainMode(enabled ? 'on' : 'off', opts);
   }
 
-  setAtmosphere(mode) {
+  setAtmosphere(mode, { syncRain = false, allowUnlock = false } = {}) {
     this.mode = mode || 'evening';
-    this._syncAtmosphereAudioParams();
+    if (syncRain) {
+      this.syncRainAudio({ allowUnlock });
+    } else {
+      this._syncAtmosphereAudioParams();
+    }
   }
 
   /**
@@ -406,8 +431,8 @@ export class AbyssalLoFiAudioEngine {
     const tempoMs = Math.round(Math.max(3850, Math.min(4800, 4300 - arousal * 280 - anticipation * 180 + sadness * 320)));
     const melodyChance = Math.max(0.45, Math.min(0.92, 0.72 + (joy + trust) * 0.14 - sadness * 0.18));
     const vinylScale = Math.max(0.75, Math.min(1.25, 1.0 + sadness * 0.18 + trust * 0.08 - arousal * 0.12));
-    // Keep voice reverb send tightly inside the natural 10-15% room blend
-    const voiceReverbWet = Math.max(0.10, Math.min(0.15, this.defaultVoiceReverbWet + (sadness + trust * 0.4 - arousal * 0.3) * 0.015));
+    // Keep voice reverb send tightly inside the intimate 5-8% dorm room blend
+    const voiceReverbWet = Math.max(0.05, Math.min(0.08, this.defaultVoiceReverbWet + (sadness + trust * 0.4 - arousal * 0.3) * 0.01));
 
     const prevTempo = this.affectiveProfile.tempoMs;
     this.affectiveProfile = { lpScale, tempoMs, melodyChance, vinylScale, voiceReverbWet };
@@ -425,14 +450,14 @@ export class AbyssalLoFiAudioEngine {
   }
 
   _syncAtmosphereAudioParams() {
-    if (!this.ctx || !this.playing) return;
+    if (!this.ctx) return;
     const now = this.ctx.currentTime;
     const rain = this._resolveRainTarget();
-    if (this.rainFilter && this.rainGain) {
+    if (this.rainPlaying && this.rainFilter && this.rainGain) {
       _smoothParam(this.rainFilter.frequency, rain.freq, now, 0.45);
       _smoothParam(this.rainGain.gain, rain.gain, now, 0.45);
     }
-    if (this.vinylGain) {
+    if (this.playing && this.vinylGain) {
       const baseVinyl = this.mode === 'evening' ? 0.042 : 0.018;
       _smoothParam(this.vinylGain.gain, baseVinyl * this.affectiveProfile.vinylScale, now, 0.5);
     }
@@ -491,46 +516,46 @@ export class AbyssalLoFiAudioEngine {
     this.chordTimer = setInterval(() => this._playBar(), this.affectiveProfile.tempoMs || 4300);
   }
 
-  startAmbient() {
-    if (!this.unlockAndResume() || this.playing) return;
-    // Cancel any pending fade-out stop & immediately dispose fading or leftover sources so loops never stack
-    if (this.stopTimer) {
-      clearTimeout(this.stopTimer);
-      this.stopTimer = null;
+  /**
+   * Starts the independent Rain / Window Atmosphere bus without starting Lo-Fi Music.
+   */
+  startRainAudio() {
+    if (!this.unlockAndResume()) return false;
+    if (this.rainPlaying) {
+      this._syncAtmosphereAudioParams();
+      return true;
     }
-    this._disposeNodes(this._pendingStopNodes);
-    this._pendingStopNodes = [];
-    this._disposeNodes([this.rainSource, this.vinylSource, this.lfo1, this.lfo2]);
+    if (this.rainStopTimer) {
+      clearTimeout(this.rainStopTimer);
+      this.rainStopTimer = null;
+    }
+    this._disposeNodes(this._pendingRainStopNodes);
+    this._pendingRainStopNodes = [];
+    this._disposeNodes([this.rainSource, this.lfo1, this.lfo2]);
     this.rainSource = null;
-    this.vinylSource = null;
     this.lfo1 = null;
     this.lfo2 = null;
-    if (this.chordTimer) {
-      clearInterval(this.chordTimer);
-      this.chordTimer = null;
-    }
     if (this.dropletTimer) {
       clearTimeout(this.dropletTimer);
       this.dropletTimer = null;
     }
 
-    this.playing = true;
+    this.rainPlaying = true;
     this.pausedForVisibility = false;
     const ctx = this.ctx;
     const now = ctx.currentTime;
 
-    // Brief tactile vintage FM static sweep when turning on the radio
-    this.playRadioTune();
+    this.rainMaster.gain.cancelScheduledValues?.(now);
+    this.rainMaster.gain.setValueAtTime?.(Math.max(0.0001, this.rainMaster.gain.value || 0.0001), now);
+    this.rainMaster.gain.linearRampToValueAtTime?.(0.88, now + 0.85);
 
-    this.master.gain.cancelScheduledValues?.(now);
-    this.master.gain.setValueAtTime?.(Math.max(0.0001, this.master.gain.value || 0.0001), now);
-    this.master.gain.linearRampToValueAtTime?.(0.82, now + 1.25);
-
-    // 1. 11s Crossfaded Rain / Room Breeze Wash with Dual Incommensurate LFOs
+    // 6s Crossfaded Rain / Room Breeze Wash with Dual Incommensurate LFOs (cached buffer!)
     const rainTarget = this._resolveRainTarget();
-    const rainBuf = this._buildCrossfadedNoiseBuffer(11.0, 4096, 0.78);
+    if (!this._rainBuffer) {
+      this._rainBuffer = this._buildCrossfadedNoiseBuffer(6.0, 4096, 0.78);
+    }
     this.rainSource = ctx.createBufferSource();
-    this.rainSource.buffer = rainBuf;
+    this.rainSource.buffer = this._rainBuffer;
     this.rainSource.loop = true;
 
     this.rainFilter = ctx.createBiquadFilter();
@@ -562,27 +587,9 @@ export class AbyssalLoFiAudioEngine {
     this.lfo1.start(now);
     this.lfo2.start(now);
 
-    // 2. Subtle Warm Vinyl Dust Crackle
-    this.vinylSource = ctx.createBufferSource();
-    this.vinylSource.buffer = this._buildVinylCrackleBuffer(8.0);
-    this.vinylSource.loop = true;
-    const vHp = ctx.createBiquadFilter();
-    vHp.type = 'highpass';
-    vHp.frequency.value = 1900;
-    this.vinylGain = ctx.createGain();
-    this.vinylGain.gain.value = (this.mode === 'evening' ? 0.042 : 0.018) * this.affectiveProfile.vinylScale;
-    this.vinylSource.connect(vHp);
-    vHp.connect(this.vinylGain);
-    this.vinylGain.connect(this.musicPanner);
-    this.vinylSource.start(now);
-
-    // 3. Rhodes / Felt Electric Piano + Upright Bass + Sparse Melody Scheduler
-    this._playBar();
-    this._restartChordTimer();
-
-    // 4. Stochastic Window Raindrop Glass Taps / Morning Birdsong Whispers
+    // Stochastic Window Raindrop Glass Taps / Morning Birdsong Whispers
     const scheduleNatureDetail = () => {
-      if (!this.playing || !this.ctx) return;
+      if (!this.rainPlaying || !this.ctx) return;
       if (!this.pausedForVisibility && this.ctx.state === 'running') {
         const curRain = this._resolveRainTarget();
         if (curRain.droplets) {
@@ -597,6 +604,120 @@ export class AbyssalLoFiAudioEngine {
       this.dropletTimer = setTimeout(scheduleNatureDetail, nextDelay);
     };
     this.dropletTimer = setTimeout(scheduleNatureDetail, 650);
+    return true;
+  }
+
+  /**
+   * Cleanly fades out and stops ONLY the independent Rain bus (leaves Lo-Fi Music untouched).
+   */
+  stopRainAudio() {
+    if (!this.rainPlaying && !this.rainSource) return;
+    this.rainPlaying = false;
+    if (this.dropletTimer) {
+      clearTimeout(this.dropletTimer);
+      this.dropletTimer = null;
+    }
+    if (this.rainStopTimer) {
+      clearTimeout(this.rainStopTimer);
+      this.rainStopTimer = null;
+    }
+    this._disposeNodes(this._pendingRainStopNodes);
+
+    const nodesToStop = [this.rainSource, this.lfo1, this.lfo2].filter(Boolean);
+    this.rainSource = null;
+    this.lfo1 = null;
+    this.lfo2 = null;
+    this._pendingRainStopNodes = nodesToStop;
+
+    if (this.ctx && this.rainMaster) {
+      const now = this.ctx.currentTime;
+      this.rainMaster.gain.cancelScheduledValues?.(now);
+      this.rainMaster.gain.setValueAtTime?.(Math.max(0.0001, this.rainMaster.gain.value || 0.0001), now);
+      this.rainMaster.gain.linearRampToValueAtTime?.(0.0001, now + 0.45);
+    }
+
+    this.rainStopTimer = setTimeout(() => {
+      this.rainStopTimer = null;
+      this._disposeNodes(nodesToStop);
+      if (this._pendingRainStopNodes === nodesToStop) {
+        this._pendingRainStopNodes = [];
+      }
+    }, 500);
+  }
+
+  /**
+   * Synchronizes the decoupled Rain bus with current rainMode + room atmosphere.
+   * Only creates/resumes AudioContext when allowUnlock is true (user gesture) or ctx already exists.
+   */
+  syncRainAudio({ allowUnlock = false } = {}) {
+    const wantRain = this.shouldRainAudioPlay();
+    if (wantRain) {
+      if (!this.ctx && !allowUnlock) return false;
+      if (allowUnlock) this.unlockAndResume();
+      if (!this.ctx) return false;
+      return this.startRainAudio();
+    }
+    if (this.rainPlaying) {
+      this.stopRainAudio();
+    }
+    return false;
+  }
+
+  /**
+   * Starts the Lo-Fi Radio music bus (Rhodes, bass, vinyl crackle).
+   * Also syncs Rain audio if rainMode/atmosphere wants rain (without forcing rain when rainMode='off').
+   */
+  startAmbient() {
+    if (!this.unlockAndResume() || this.playing) return;
+    // Cancel any pending fade-out stop & immediately dispose fading or leftover music sources so loops never stack
+    if (this.stopTimer) {
+      clearTimeout(this.stopTimer);
+      this.stopTimer = null;
+    }
+    this._disposeNodes(this._pendingStopNodes);
+    this._pendingStopNodes = [];
+    this._disposeNodes([this.vinylSource]);
+    this.vinylSource = null;
+    if (this.chordTimer) {
+      clearInterval(this.chordTimer);
+      this.chordTimer = null;
+    }
+
+    this.playing = true;
+    this.pausedForVisibility = false;
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+
+    // Brief tactile vintage FM static sweep when turning on the radio
+    this.playRadioTune();
+
+    this.musicMaster.gain.cancelScheduledValues?.(now);
+    this.musicMaster.gain.setValueAtTime?.(Math.max(0.0001, this.musicMaster.gain.value || 0.0001), now);
+    this.musicMaster.gain.linearRampToValueAtTime?.(0.82, now + 1.25);
+
+    // 1. Subtle Warm Vinyl Dust Crackle (5s cached buffer)
+    if (!this._vinylBuffer) {
+      this._vinylBuffer = this._buildVinylCrackleBuffer(5.0);
+    }
+    this.vinylSource = ctx.createBufferSource();
+    this.vinylSource.buffer = this._vinylBuffer;
+    this.vinylSource.loop = true;
+    const vHp = ctx.createBiquadFilter();
+    vHp.type = 'highpass';
+    vHp.frequency.value = 1900;
+    this.vinylGain = ctx.createGain();
+    this.vinylGain.gain.value = (this.mode === 'evening' ? 0.042 : 0.018) * this.affectiveProfile.vinylScale;
+    this.vinylSource.connect(vHp);
+    vHp.connect(this.vinylGain);
+    this.vinylGain.connect(this.musicPanner);
+    this.vinylSource.start(now);
+
+    // 2. Rhodes / Felt Electric Piano + Upright Bass + Sparse Melody Scheduler
+    this._playBar();
+    this._restartChordTimer();
+
+    // 3. Layer independent Rain/nature bed only if rainMode/atmosphere calls for it
+    this.syncRainAudio({ allowUnlock: true });
   }
 
   _playRhodesVoice(freq, startTime, duration, peakGain = 0.036, isMelody = false) {
@@ -712,17 +833,25 @@ export class AbyssalLoFiAudioEngine {
     osc.stop(now + 0.20);
   }
 
-  stopAmbient() {
-    if (!this.playing && !this.rainSource && !this.vinylSource) return;
+  /**
+   * Stops ONLY the Lo-Fi Music radio bus (Rhodes + bass + vinyl).
+   * Decoupled Rain audio remains independent (unless rainMode='auto' in a dry daytime mode).
+   */
+  stopAmbient({ stopRain = false } = {}) {
+    if (stopRain) {
+      this.stopRainAudio();
+    }
+    if (!this.playing && !this.vinylSource) {
+      if (!stopRain && !this.shouldRainAudioPlay() && this.rainPlaying) {
+        this.stopRainAudio();
+      }
+      return;
+    }
     this.playing = false;
-    this.pausedForVisibility = false;
+    if (!this.rainPlaying) this.pausedForVisibility = false;
     if (this.chordTimer) {
       clearInterval(this.chordTimer);
       this.chordTimer = null;
-    }
-    if (this.dropletTimer) {
-      clearTimeout(this.dropletTimer);
-      this.dropletTimer = null;
     }
     if (this.stopTimer) {
       clearTimeout(this.stopTimer);
@@ -730,18 +859,15 @@ export class AbyssalLoFiAudioEngine {
     }
     this._disposeNodes(this._pendingStopNodes);
 
-    const nodesToStop = [this.rainSource, this.vinylSource, this.lfo1, this.lfo2].filter(Boolean);
-    this.rainSource = null;
+    const nodesToStop = [this.vinylSource].filter(Boolean);
     this.vinylSource = null;
-    this.lfo1 = null;
-    this.lfo2 = null;
     this._pendingStopNodes = nodesToStop;
 
-    if (this.ctx && this.master) {
+    if (this.ctx && this.musicMaster) {
       const now = this.ctx.currentTime;
-      this.master.gain.cancelScheduledValues?.(now);
-      this.master.gain.setValueAtTime?.(Math.max(0.0001, this.master.gain.value || 0.0001), now);
-      this.master.gain.linearRampToValueAtTime?.(0.0001, now + 0.45);
+      this.musicMaster.gain.cancelScheduledValues?.(now);
+      this.musicMaster.gain.setValueAtTime?.(Math.max(0.0001, this.musicMaster.gain.value || 0.0001), now);
+      this.musicMaster.gain.linearRampToValueAtTime?.(0.0001, now + 0.45);
     }
 
     this.stopTimer = setTimeout(() => {
@@ -751,10 +877,15 @@ export class AbyssalLoFiAudioEngine {
         this._pendingStopNodes = [];
       }
     }, 500);
+
+    // If rainMode='auto' was only providing soft daytime breeze under music, fade it out cleanly too
+    if (!stopRain && !this.shouldRainAudioPlay() && this.rainPlaying) {
+      this.stopRainAudio();
+    }
   }
 
   suspendForBackground() {
-    if (!this.ctx || !this.playing || this.pausedForVisibility) return;
+    if (!this.ctx || (!this.playing && !this.rainPlaying) || this.pausedForVisibility) return;
     this.pausedForVisibility = true;
     if (this.chordTimer) {
       clearInterval(this.chordTimer);
@@ -766,12 +897,12 @@ export class AbyssalLoFiAudioEngine {
   }
 
   resumeFromBackground() {
-    if (!this.ctx || !this.playing || !this.pausedForVisibility) return;
+    if (!this.ctx || (!this.playing && !this.rainPlaying) || !this.pausedForVisibility) return;
     this.pausedForVisibility = false;
     if (this.ctx.state === 'suspended' && typeof this.ctx.resume === 'function') {
       this.ctx.resume().catch(() => {});
     }
-    if (!this.chordTimer) {
+    if (this.playing && !this.chordTimer) {
       this._restartChordTimer();
     }
   }

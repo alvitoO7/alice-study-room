@@ -108,17 +108,19 @@ export function updateEngineControlsUI() {
 
 export function cycleRainMode() {
   markActiveInteraction();
+  // Unlock AudioContext synchronously on user tap so Rain audio starts immediately even when Music is OFF
+  audioEngine.unlockAndResume();
   const order = ['auto', 'on', 'off'];
   const idx = order.indexOf(state.rainMode || 'auto');
   const next = order[(idx + 1) % order.length];
-  setRainMode(next);
+  setRainMode(next, { allowUnlock: true });
   audioEngine.playClick(next === 'off' ? 480 : 720);
   updateEngineControlsUI();
   saveSessionState();
   const msgs = {
-    auto: '🌧️ Rain set to Auto (follows atmosphere)',
-    on: '🌧️ Window Rain & Audio forced ON',
-    off: '☀️ Window Rain & Audio OFF',
+    auto: '🌧️ Rain set to Auto (follows time of day)',
+    on: '🌧️ Rain Audio & Overcast Weather ON',
+    off: '☀️ Rain Audio & Window Rain OFF',
   };
   showToast(msgs[next]);
 }
@@ -248,7 +250,7 @@ export function toggleAmbientAudio() {
     roomState.textContent = 'PLAY';
     setRadioLightVisuals(true);
     spawnEmotionParticles('note', 5, new THREE.Vector3(-1.18, 1.35, -1.98));
-    showToast('📻 Rhodes Lo-Fi & Rain playing');
+    showToast('📻 Rhodes Lo-Fi Music playing');
   } else {
     audioEngine.stopAmbient();
     topBtn.classList.add('eq-paused');
@@ -256,7 +258,7 @@ export function toggleAmbientAudio() {
     roomBtn.classList.remove('active');
     roomState.textContent = 'OFF';
     setRadioLightVisuals(false);
-    showToast('🔇 Lo-Fi Radio paused');
+    showToast('🔇 Lo-Fi Music paused');
   }
 }
 
@@ -355,7 +357,7 @@ export function applyAtmosphereMode(mode, options = false) {
     b.classList.toggle('text-amber-100/80', !active);
   });
 
-  const { defaultLamp, defaultFairy } = applySceneAtmosphereLighting(mode);
+  const { defaultLamp, defaultFairy } = applySceneAtmosphereLighting(mode, { allowAudioUnlock: !silent });
 
   // Preserve user's explicit lamp & fairy light toggles when switching atmosphere modes
   if (resetLights || !state.userToggledLamp) state.lampOn = defaultLamp;
@@ -407,6 +409,7 @@ export function setActiveSheet(sheetName) {
   } else {
     document.body?.classList?.remove('kb-open');
     if (next === 'face') {
+      renderPlutchikWheelSVG();
       updateVoiceControlsUI();
       renderVoiceStudioUI();
     }
@@ -646,7 +649,18 @@ export function updateExpressionSelectionUI() {
     lbl.classList.toggle('text-rose-200', on);
     lbl.classList.toggle('text-amber-100/70', !on);
   });
-  renderPlutchikWheelSVG();
+  if (state.activeSheet === 'face') {
+    renderPlutchikWheelSVG();
+  }
+}
+
+let _exprUiRenderTimer = null;
+export function scheduleExpressionUIRender(delayMs = 120) {
+  if (_exprUiRenderTimer) clearTimeout(_exprUiRenderTimer);
+  _exprUiRenderTimer = setTimeout(() => {
+    _exprUiRenderTimer = null;
+    renderAllExpressionUIs();
+  }, Math.max(16, Number(delayMs) || 120));
 }
 
 export function renderAllExpressionUIs() {

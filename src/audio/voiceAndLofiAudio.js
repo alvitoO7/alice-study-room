@@ -3,15 +3,15 @@ import { state, appHooks } from '../character/statePersistence.js';
 import { AbyssalLoFiAudioEngine } from './abyssalLoFiAudio.js';
 
 // =========================================================================
-// 6. ABYSSAL v3 LO-FI & VOICE ENGINE (Rhodes + 4.5s Reverb + Ducking + 13 Clips)
+// 6. ABYSSAL v3 LO-FI & VOICE ENGINE (Rhodes + 0.85s Dorm Reverb + Ducking + 13 Clips)
 // =========================================================================
 export class MobileCozyAudio extends AbyssalLoFiAudioEngine {
   constructor(options = {}) {
     super({
-      reverbSeconds: 4.5,
-      reverbDecay: 2.9,
+      reverbSeconds: 0.85,
+      reverbDecay: 3.6,
       defaultDuckLevel: 0.28,
-      defaultVoiceReverbWet: 0.14, // Natural 10–15% shared room reverb send for voice clips
+      defaultVoiceReverbWet: 0.065, // Subtle 5–8% cozy dorm room reverb send for voice clips
       ...options,
     });
     this.activeVoiceSource = null;
@@ -82,11 +82,11 @@ export class MobileCozyAudio extends AbyssalLoFiAudioEngine {
         if (src.playbackRate) src.playbackRate.value = rate;
 
         const durationSec = Math.min(5.0, Math.max(0.25, (buf.duration || 1.2) / rate));
-        const reverbWet = Math.max(0.10, Math.min(0.15, this.affectiveProfile?.voiceReverbWet ?? this.defaultVoiceReverbWet));
+        const reverbWet = Math.max(0.05, Math.min(0.08, this.affectiveProfile?.voiceReverbWet ?? this.defaultVoiceReverbWet));
         const link = this.connectVoiceSource(src, {
           dryGain: vol,
           reverbWet,
-          autoDuck: this.playing,
+          autoDuck: Boolean(this.playing || this.rainPlaying),
           duckLevel: this.defaultDuckLevel,
           durationSec,
           attackSec: 0.07,
@@ -115,7 +115,9 @@ export class MobileCozyAudio extends AbyssalLoFiAudioEngine {
         a.volume = vol;
         a.playbackRate = rate;
         this.activeVoiceHtmlAudio = a;
-        const releaseDuck = this.playing ? this.duckForVoice(3.0, { level: this.defaultDuckLevel }) : () => {};
+        const releaseDuck = (this.playing || this.rainPlaying)
+          ? this.duckForVoice(3.0, { level: this.defaultDuckLevel })
+          : () => {};
         a.onended = () => {
           if (this.activeVoiceHtmlAudio === a) this.activeVoiceHtmlAudio = null;
           releaseDuck();
