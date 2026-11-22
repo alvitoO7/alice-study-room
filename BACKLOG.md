@@ -37,23 +37,26 @@
   - **Planned Fix:**
     - Replace the single all-or-nothing reset gap with a customizable Reset checklist allowing any combination of: **Chat History**, **Long-Term Memories**, **Mood/Affective State**, **Room/Schedule State**, **Custom Portraits/Voices**, or **All Data**, plus clear scope selection (**Current Character** vs. **All Characters / Everything**).
 
-- [ ] **[P2 - Build DX] Versioned build output filenames**
-  - **Problem:** `dist/AliceStudyRoom-v2.apk` and `dist/alice_s_study_room_mobile_2_5d_edition.html` overwrite the same filename on every build, making downloaded builds on phone/desktop hard to tell apart.
-  - **Planned Fix:**
-    - Include the version / versionCode in built output filenames (e.g., `AliceStudyRoom-v2.7.1-beta-vc16.apk` and `alice_study_room_v2.7.1-beta.html`), while updating tests/build scripts cleanly.
+- [x] **[P2 - Build DX] Versioned build output filenames** *(Done in `feat/abyssal-v3-engine` / `v2.8.0-beta`)*
+  - **Fix:** `scripts/build-apk.sh` and `scripts/build-singlefile.mjs` now read `versionName` / `versionCode` from `android/AndroidManifest.xml` and emit versioned filenames (`dist/AliceStudyRoom-v2.8.0-beta-vc17.apk` and `dist/alice_study_room_v2.8.0-beta.html`).
 
 ---
 
 ## Queued Branch 2 — `refactor/settings-ia` *(Do AFTER Checkpoint C so new graphics/audio settings are included)*
 
 - [ ] **[P2 - UX] Reorganize UI controls & settings modals into logical categories**
-  - **Problem:** As Face Studio, Voice Studio, AI Settings, Memory, Mood Inspector, and upcoming Checkpoint C graphics/audio controls grow, settings are scattered across separate sheets and modals.
+  - **Problem:** As Face Studio, Voice Studio, AI Settings, Memory, Mood Inspector, and Checkpoint C graphics/audio controls grow, settings are scattered across separate sheets and modals.
   - **Planned Fix:**
     - Consolidate and group controls and settings modals into four clean, logical categories once Checkpoint C lands:
       1. **Character** (Companion switcher, 1-photo upload, outfits, 37-mood wheel, voice clips)
       2. **AI / APIs** (Chat provider/profiles, decoupled Image Generation provider, Prompt Mode, Deep Appraisal)
       3. **Audio / Graphics** (Lo-Fi/Rhodes/Rain/Reverb/Voice mix, 3D quality, DPR/FPS/HDR controls, 2.5D cutout tuning)
       4. **Memory / Backup** (Long-term memories, collapsible Mood State Inspector & archetypes, native Export/Import, Reset)
+
+- [ ] **[P2 - Graphics UX] Unify `HDR` and `Low-RAM` toggles into an intent-based Graphics Quality preset**
+  - **Problem:** Checkpoint C keeps separate compact `HDR` (`bypassHDR`) and `Low-RAM` toggles in Room Controls so we can independently measure real PC and Android WebView FPS/VRAM behavior first.
+  - **Planned Fix:**
+    - Once real-device PC & phone benchmarks are gathered on `v2.8.0-beta`, unify `HDR` and `Low-RAM` into a single user-friendly **Graphics Quality** selector (`Auto / Lite / Balanced / Ultra`) inside the reorganized Audio / Graphics settings panel.
 
 ---
 

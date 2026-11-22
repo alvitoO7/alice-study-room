@@ -70,6 +70,7 @@ import {
   syncLayoutOrientationClass,
   transitionCamera,
   rebuildAliceGeometry,
+  resizeStudyRoom,
   startAnimationLoop,
   stopAnimationLoop,
 } from '../scene/studyRoomV2.js';
@@ -78,6 +79,9 @@ import {
   toggleFairy,
   triggerMugAction,
   toggleAmbientAudio,
+  cycleRainMode,
+  toggleHdrMode,
+  toggleLowRamMode,
   handleInteractableTap,
   applyAtmosphereMode,
   setActiveSheet,
@@ -511,6 +515,9 @@ export function bindEvents() {
   document.getElementById('room-toggle-fairy').addEventListener('click', toggleFairy);
   document.getElementById('room-action-mug').addEventListener('click', triggerMugAction);
   document.getElementById('room-toggle-radio').addEventListener('click', toggleAmbientAudio);
+  document.getElementById('room-toggle-rain')?.addEventListener('click', cycleRainMode);
+  document.getElementById('room-toggle-hdr')?.addEventListener('click', toggleHdrMode);
+  document.getElementById('room-toggle-lowram')?.addEventListener('click', toggleLowRamMode);
   document.querySelectorAll('.cam-btn').forEach((b) => b.addEventListener('click', () => {
     audioEngine.playClick(680);
     transitionCamera(b.dataset.cam, false);
@@ -1260,16 +1267,12 @@ export function bindEvents() {
     }
   });
 
-  // Responsive Resize & Orientation Change
+  // Responsive Resize & Orientation Change (preserves 2.2 MP pixel cap + Filmic composer FBO sizing)
   const handleViewportResize = () => {
     markActiveInteraction();
     syncLayoutOrientationClass();
     applyChatExpandedUI();
-    const { camera: activeCamera, renderer: activeRenderer } = getSceneHandles();
-    activeCamera.aspect = window.innerWidth / Math.max(1, window.innerHeight);
-    activeCamera.updateProjectionMatrix();
-    activeRenderer.setSize(window.innerWidth, window.innerHeight);
-    activeRenderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+    resizeStudyRoom();
     transitionCamera(state.cameraPreset, false);
   };
   window.addEventListener('resize', handleViewportResize);

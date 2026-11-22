@@ -1,66 +1,170 @@
+// ============================================================================
+// Alice's Study Room — Abyssal v3 Engine Host (Single-Mesh 2.5D + HDR + 60 FPS)
+// - Integrates enclosed 3D PBR architecture + 10/10 GLSL Window Sky & Rain-on-Glass
+// - Single-Mesh 2.5D Portrait Shader (zero depth warping, 1:1 shoulder-locked fit)
+// - Single-MSAA WebGL2 HDR Composer + Dual-Kawase Bloom + bypassHDR / Low-RAM mode
+// - Closed-loop 60 FPS AbyssalSurvivalController (2.2 MP cap, 18.5 ms DPR step-down)
+// - Preserves universal side-by-side landscape framing, 3D Wall Clock/Calendar,
+//   characterId isolation, and dual-mode (HDR & Direct) 9:16 selfie capture!
+// ============================================================================
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { formatClockDisplay, getScheduleItemForDate } from '../character/aliceCatalog.js';
 import {
   state,
   appHooks,
   markActiveInteraction,
+  portraitCacheManager,
   isPortraitViewport,
   isSideBySideLandscape,
   isCompactLandscape,
   getLandscapeSheetWidthPx,
 } from '../character/statePersistence.js';
 import { createStarterPortrait } from '../character/portraitPipeline.js';
-import {
-  createWoodTexture,
-  createNotebookTexture,
-  createLaptopTexture,
-  createPosterTexture,
-  createWallClockDialTexture,
-  wallCalendarTexture,
-  updateWallCalendarTexture,
-  createGlowTex,
-  createSunShaftTexture,
-  createShadowTex,
-  createParticleSymbolTex,
-  skyTexture,
-  updateWindowSky,
-} from './proceduralTextures.js';
+import { audioEngine } from '../audio/voiceAndLofiAudio.js';
+import { AbyssalFilmicComposer } from '../engine/postProcessing.js';
+import { AbyssalSurvivalController, expDamp } from '../engine/watchdog.js';
+import { createCurvedPortraitGeometry, createAlice25DMaterial } from '../shaders/alice25DShader.js';
+import { createGpuMugSteam, createGpuDustMotes, EmotionParticlePool } from '../shaders/atmosphereShaders.js';
+import { buildStudyRoomArchitecture } from './studyRoomArchitecture.js';
 
-// =========================================================================
-// 8. THREE.JS SCENE, RESPONSIVE MOBILE FRAMING & 2.5D ALICE BILLBOARD
-// =========================================================================
-export const container = document.getElementById('canvas-container');
-let scene, camera, renderer, controls;
+export const container = typeof document !== 'undefined' ? document.getElementById('canvas-container') : null;
 export const interactables = [];
 export const raycaster = new THREE.Raycaster();
 
-let ambientLight, hemiLight, sunLight, deskSpotLight, deskBulbMesh, deskLampGlowSprite;
-let laptopScreenLight, windowFillLight, radioDialMat, radioGlowLight;
-let fairyBulbs = [];
-let fairyLightPoint, sunShaftMesh, dustMotes;
-let steamParticles = [];
-let emotionParticles = [];
+let scene, camera, renderer, composer, survival, controls;
+let arch = null;
+let gpuSteam = null;
+let gpuDust = null;
+let emotionPool = null;
+let steamBoost = 0;
 
-// Physical 3D Paired Wall Clock & Wall Calendar Station
-let wallTimeStationGroup, wallClockGroup, wallClockHourPivot, wallClockMinutePivot, wallClockSecondPivot;
-let wallCalendarGroup;
-
-export function updateWallClockHands(now = new Date()) {
-  if (!wallClockHourPivot || !wallClockMinutePivot || !wallClockSecondPivot) return;
-  const secs = now.getSeconds() + (state.reducedMotion ? 0 : now.getMilliseconds() / 1000);
-  const mins = now.getMinutes() + secs / 60;
-  const hrs = (now.getHours() % 12) + mins / 60;
-  // Clockwise rotation around +Z is negative Z-angle
-  wallClockSecondPivot.rotation.z = -(secs / 60) * Math.PI * 2;
-  wallClockMinutePivot.rotation.z = -(mins / 60) * Math.PI * 2;
-  wallClockHourPivot.rotation.z = -(hrs / 12) * Math.PI * 2;
-}
-
-// 2.5D Alice Dual-Layer Crossfade Billboard
+// 2.5D Single-Mesh Alice Portrait handles
 let alicePivotGroup, aliceMotionGroup;
-let alicePortraitMesh, alicePortraitMat;
-let alicePrevMesh, alicePrevMat;
+let alicePortraitMesh, aliceUniforms, aliceMat;
 let aliceRimHalo;
+
+// Legacy-compatible getter shims for portraitController disposal guards
+const alicePortraitMatShim = { get map() { return aliceUniforms?.uTexCurr?.value || null; } };
+const alicePrevMatShim = { get map() { return aliceUniforms?.uTexPrev?.value || null; } };
+
+export const MODE_PRESETS = {
+  evening: {
+    weights: new THREE.Vector3(1, 0, 0),
+    rain: 1.0,
+    bgHex: 0x100c14,
+    fogHex: 0x130e18,
+    fogDensity: 0.055,
+    ambHex: 0x524568,
+    ambInt: 0.56,
+    hemiSky: 0x746aa0,
+    hemiGround: 0x2e211e,
+    hemiInt: 0.54,
+    sunHex: 0x8ea8ff,
+    sunInt: 0.58,
+    winHex: 0x5066b8,
+    winInt: 0.72,
+    laptopInt: 0.44,
+    shaftHex: 0x7a98f5,
+    shaftOp: 0.032,
+    dustOp: 0.16,
+    dustHex: 0xd8e2ff,
+    exposure: 1.08,
+    bloom: 0.30,
+    vignette: 0.13,
+    defaultLamp: true,
+    defaultFairy: true,
+  },
+  morning: {
+    weights: new THREE.Vector3(0, 1, 0),
+    rain: 0.0,
+    bgHex: 0xa4cceb,
+    fogHex: 0xd8e6f0,
+    fogDensity: 0.022,
+    ambHex: 0xdce8f8,
+    ambInt: 0.90,
+    hemiSky: 0xfff8ee,
+    hemiGround: 0x8f7762,
+    hemiInt: 0.94,
+    sunHex: 0xfff0d4,
+    sunInt: 2.15,
+    winHex: 0xcbe6ff,
+    winInt: 1.40,
+    laptopInt: 0.16,
+    shaftHex: 0xfff0cf,
+    shaftOp: 0.072,
+    dustOp: 0.36,
+    dustHex: 0xfff6dd,
+    exposure: 1.02,
+    bloom: 0.18,
+    vignette: 0.07,
+    defaultLamp: false,
+    defaultFairy: false,
+  },
+  weekend: {
+    weights: new THREE.Vector3(0, 0, 1),
+    rain: 0.0,
+    bgHex: 0x3b262d,
+    fogHex: 0x4f352f,
+    fogDensity: 0.032,
+    ambHex: 0xdda27e,
+    ambInt: 0.76,
+    hemiSky: 0xffd2a4,
+    hemiGround: 0x573b2f,
+    hemiInt: 0.84,
+    sunHex: 0xffb366,
+    sunInt: 2.05,
+    winHex: 0xffb876,
+    winInt: 1.32,
+    laptopInt: 0.24,
+    shaftHex: 0xffc680,
+    shaftOp: 0.095,
+    dustOp: 0.58,
+    dustHex: 0xffdfa6,
+    exposure: 1.06,
+    bloom: 0.25,
+    vignette: 0.10,
+    defaultLamp: true,
+    defaultFairy: true,
+  },
+};
+
+const liveAtm = {
+  weights: new THREE.Vector3(1, 0, 0),
+  rain: 1.0,
+  lampStrength: 1.0,
+  fairyStrength: 1.0,
+  radioGlow: 0.0,
+  exposure: 1.08,
+  bloom: 0.30,
+  vignette: 0.13,
+  bgColor: new THREE.Color(0x100c14),
+  fogColor: new THREE.Color(0x130e18),
+  fogDensity: 0.055,
+  shaftColor: new THREE.Color(0x7a98f5),
+  shaftOp: 0.048,
+  dustColor: new THREE.Color(0xd8e2ff),
+  dustOp: 0.16,
+};
+
+const targetAtm = {
+  mode: 'evening',
+  lampTarget: 1.0,
+  fairyTarget: 1.0,
+  radioTarget: 0.0,
+};
+
+const _tBg = new THREE.Color();
+const _tFog = new THREE.Color();
+const _tAmb = new THREE.Color();
+const _tHemiSky = new THREE.Color();
+const _tHemiGnd = new THREE.Color();
+const _tSun = new THREE.Color();
+const _tWin = new THREE.Color();
+const _tShaft = new THREE.Color();
+const _tDust = new THREE.Color();
+const _aliceAmb = new THREE.Color();
+const _aliceWin = new THREE.Color();
 
 export const camAnim = {
   active: false,
@@ -73,6 +177,77 @@ export const camAnim = {
   progress: 1,
 };
 
+export const KINETICS_PRESETS = Object.freeze({
+  rage: Object.freeze({ breathRate: 3.6, breathAmp: 0.016, swayAmp: 0.008, droopY: 0.0, shake: 0.015, haloHex: 0xff4c58, particle: 'sparkle', hop: 0.02 }),
+  anger: Object.freeze({ breathRate: 3.6, breathAmp: 0.016, swayAmp: 0.008, droopY: 0.0, shake: 0.009, haloHex: 0xff4c58, particle: 'sparkle', hop: 0.02 }),
+  annoyed: Object.freeze({ breathRate: 2.3, breathAmp: 0.011, swayAmp: 0.022, droopY: -0.006, shake: 0.003, haloHex: 0xc278ff, particle: 'sparkle', hop: 0.015 }),
+  terror: Object.freeze({ breathRate: 4.0, breathAmp: 0.015, swayAmp: 0.006, droopY: -0.012, shake: 0.017, haloHex: 0x4de0d0, particle: 'sparkle', hop: 0.045 }),
+  fear: Object.freeze({ breathRate: 4.0, breathAmp: 0.015, swayAmp: 0.006, droopY: -0.012, shake: 0.010, haloHex: 0x4de0d0, particle: 'sparkle', hop: 0.045 }),
+  apprehension: Object.freeze({ breathRate: 4.0, breathAmp: 0.015, swayAmp: 0.006, droopY: -0.012, shake: 0.004, haloHex: 0x4de0d0, particle: 'sparkle', hop: 0.045 }),
+  excited: Object.freeze({ breathRate: 2.8, breathAmp: 0.015, swayAmp: 0.020, droopY: 0.012, shake: 0, haloHex: 0xffd266, particle: 'heart', hop: 0.055 }),
+  surprised: Object.freeze({ breathRate: 2.8, breathAmp: 0.015, swayAmp: 0.020, droopY: 0.012, shake: 0, haloHex: 0xffd266, particle: 'sparkle', hop: 0.055 }),
+  grief: Object.freeze({ breathRate: 1.25, breathAmp: 0.013, swayAmp: 0.007, droopY: -0.026, shake: 0.005, haloHex: 0x6c9ef0, particle: 'sparkle', hop: 0.008 }),
+  sad: Object.freeze({ breathRate: 1.25, breathAmp: 0.013, swayAmp: 0.007, droopY: -0.026, shake: 0, haloHex: 0x6c9ef0, particle: 'sparkle', hop: 0.008 }),
+  happy: Object.freeze({ breathRate: 2.2, breathAmp: 0.012, swayAmp: 0.028, droopY: 0.006, shake: 0, haloHex: 0xff85a8, particle: 'heart', hop: 0.042 }),
+  pensive: Object.freeze({ breathRate: 1.4, breathAmp: 0.009, swayAmp: 0.024, droopY: -0.014, shake: 0, haloHex: 0xb6a4dc, particle: 'sparkle', hop: 0.012 }),
+  default: Object.freeze({ breathRate: 2.0, breathAmp: 0.010, swayAmp: 0.015, droopY: 0, shake: 0, haloHex: 0xffc688, particle: 'sparkle', hop: 0.032 }),
+});
+
+export const KINETICS_BY_EXPR = Object.freeze({
+  rage: KINETICS_PRESETS.rage,
+  anger: KINETICS_PRESETS.anger,
+  aggressiveness: KINETICS_PRESETS.anger,
+  loathing: KINETICS_PRESETS.anger,
+  annoyance: KINETICS_PRESETS.annoyed,
+  disgust: KINETICS_PRESETS.annoyed,
+  contempt: KINETICS_PRESETS.annoyed,
+  terror: KINETICS_PRESETS.terror,
+  fear: KINETICS_PRESETS.fear,
+  apprehension: KINETICS_PRESETS.apprehension,
+  ecstasy: KINETICS_PRESETS.excited,
+  excited: KINETICS_PRESETS.excited,
+  surprise: KINETICS_PRESETS.surprised,
+  amazement: KINETICS_PRESETS.surprised,
+  awe: KINETICS_PRESETS.surprised,
+  grief: KINETICS_PRESETS.grief,
+  sadness: KINETICS_PRESETS.sad,
+  disappointment: KINETICS_PRESETS.sad,
+  remorse: KINETICS_PRESETS.sad,
+  love: KINETICS_PRESETS.happy,
+  admiration: KINETICS_PRESETS.happy,
+  joy: KINETICS_PRESETS.happy,
+  happy: KINETICS_PRESETS.happy,
+  optimism: KINETICS_PRESETS.happy,
+  boredom: KINETICS_PRESETS.pensive,
+  distraction: KINETICS_PRESETS.pensive,
+  pensiveness: KINETICS_PRESETS.pensive,
+  thinking: KINETICS_PRESETS.pensive,
+  submission: KINETICS_PRESETS.pensive,
+});
+
+export function getEmotionKinetics(exprKey) {
+  return KINETICS_BY_EXPR[exprKey || state.expression] || KINETICS_PRESETS.default;
+}
+
+function registerInteractable(obj, id) {
+  obj.traverse((c) => { if (c.isMesh) c.userData.interactableId = id; });
+  interactables.push(obj);
+}
+
+export function updateWallClockHands(now = new Date()) {
+  if (!arch?.wallClockHourPivot || !arch?.wallClockMinutePivot || !arch?.wallClockSecondPivot) return;
+  const secs = now.getSeconds() + (state.reducedMotion ? 0 : now.getMilliseconds() / 1000);
+  const mins = now.getMinutes() + secs / 60;
+  const hrs = (now.getHours() % 12) + mins / 60;
+  arch.wallClockSecondPivot.rotation.z = -(secs / 60) * Math.PI * 2;
+  arch.wallClockMinutePivot.rotation.z = -(mins / 60) * Math.PI * 2;
+  arch.wallClockHourPivot.rotation.z = -(hrs / 12) * Math.PI * 2;
+}
+
+export function updateWallCalendarTexture(now = new Date(), force = false) {
+  arch?.liveCalendar?.update?.(now, force);
+}
+
 export function syncLayoutOrientationClass() {
   const sideBySide = isSideBySideLandscape();
   const compactLandscape = isCompactLandscape();
@@ -82,15 +257,15 @@ export function syncLayoutOrientationClass() {
     document.body.classList.toggle('sheet-open', Boolean(state.activeSheet));
     document.body.classList.toggle(
       'chat-expanded-open',
-      sideBySide && state.activeSheet === 'chat' && Boolean(state.chatExpanded)
+      sideBySide && state.activeSheet === 'chat' && Boolean(state.chatExpanded),
     );
   }
   return sideBySide;
 }
 
 /**
- * Computes responsive camera pose for portrait mobile (9:16) and side-by-side
- * landscape (PC desktop, tablet landscape, and compact mobile landscape).
+ * Computes responsive camera pose for portrait mobile (9:16) and universal
+ * side-by-side landscape (PC desktop, tablet landscape, and compact mobile landscape).
  */
 export function getResponsiveCameraPreset(presetName, sheetOpen = !!state.activeSheet) {
   const mobile = isPortraitViewport();
@@ -132,7 +307,6 @@ export function getResponsiveCameraPreset(presetName, sheetOpen = !!state.active
         fov: compact ? 46 : 45,
       };
     }
-    // Default: 'desk' in landscape (PC, tablet, or mobile)
     const fov = compact ? 44 : 42;
     const zPos = compact ? 1.82 : 1.76;
     const shiftX = computeShiftX(zPos + 0.22, fov, 0.88);
@@ -167,7 +341,6 @@ export function getResponsiveCameraPreset(presetName, sheetOpen = !!state.active
       fov: mobile ? 50 : 45,
     };
   }
-  // Default: 'desk'
   return {
     pos: new THREE.Vector3(0.04, mobile ? 1.42 : 1.38, (mobile ? 2.18 : 1.76) + sheetBackZ),
     target: new THREE.Vector3(0.0, (mobile ? 1.15 : 1.16) + sheetShiftY, -0.22),
@@ -178,6 +351,7 @@ export function getResponsiveCameraPreset(presetName, sheetOpen = !!state.active
 export function transitionCamera(presetName = state.cameraPreset, immediate = false) {
   markActiveInteraction();
   state.cameraPreset = presetName;
+  if (!camera || !controls) return;
   const p = getResponsiveCameraPreset(presetName, !!state.activeSheet);
 
   if (immediate || state.reducedMotion) {
@@ -205,29 +379,216 @@ export function transitionCamera(presetName = state.cameraPreset, immediate = fa
   });
 }
 
+function _resolveTargetRain(modePreset) {
+  if (state.rainMode === 'on') return 1.0;
+  if (state.rainMode === 'off') return 0.0;
+  return modePreset.rain;
+}
+
+function _syncDirectOutputShaders() {
+  if (!composer || !arch || !aliceUniforms) return;
+  const direct = composer.isBypassingHDR() ? 1.0 : 0.0;
+  arch.windowSky.uniforms.uDirectOutput.value = direct;
+  aliceUniforms.uDirectOutput.value = direct;
+  arch.windowSky.uniforms.uExposure.value = liveAtm.exposure;
+  aliceUniforms.uExposure.value = liveAtm.exposure;
+}
+
+function _bakeStaticShadows() {
+  if (!renderer) return;
+  renderer.shadowMap.needsUpdate = true;
+  survival?.markShadowBaked?.();
+}
+
+function _applySmoothedAtmosphere(t, blendDt) {
+  if (!scene || !arch || !aliceUniforms || !composer) return;
+  const m = MODE_PRESETS[targetAtm.mode] || MODE_PRESETS.evening;
+  const rate = blendDt >= 1.0 ? 100 : 4.2;
+  const rainGoal = _resolveTargetRain(m);
+
+  liveAtm.weights.x = expDamp(liveAtm.weights.x, m.weights.x, rate, blendDt);
+  liveAtm.weights.y = expDamp(liveAtm.weights.y, m.weights.y, rate, blendDt);
+  liveAtm.weights.z = expDamp(liveAtm.weights.z, m.weights.z, rate, blendDt);
+  liveAtm.rain = expDamp(liveAtm.rain, rainGoal, rate, blendDt);
+  liveAtm.lampStrength = expDamp(liveAtm.lampStrength, targetAtm.lampTarget, rate * 1.6, blendDt);
+  liveAtm.fairyStrength = expDamp(liveAtm.fairyStrength, targetAtm.fairyTarget, rate * 1.6, blendDt);
+  liveAtm.radioGlow = expDamp(liveAtm.radioGlow, targetAtm.radioTarget, rate * 1.4, blendDt);
+
+  const alpha = blendDt >= 1.0 ? 1.0 : (1 - Math.exp(-blendDt * rate));
+  liveAtm.bgColor.lerp(_tBg.setHex(m.bgHex), alpha);
+  liveAtm.fogColor.lerp(_tFog.setHex(m.fogHex), alpha);
+  liveAtm.fogDensity = expDamp(liveAtm.fogDensity, m.fogDensity, rate, blendDt);
+  scene.background.copy(liveAtm.bgColor);
+  scene.fog.color.copy(liveAtm.fogColor);
+  scene.fog.density = liveAtm.fogDensity;
+
+  arch.ambientLight.color.lerp(_tAmb.setHex(m.ambHex), alpha);
+  arch.ambientLight.intensity = expDamp(arch.ambientLight.intensity, m.ambInt, rate, blendDt);
+  arch.hemiLight.color.lerp(_tHemiSky.setHex(m.hemiSky), alpha);
+  arch.hemiLight.groundColor.lerp(_tHemiGnd.setHex(m.hemiGround), alpha);
+  arch.hemiLight.intensity = expDamp(arch.hemiLight.intensity, m.hemiInt, rate, blendDt);
+  arch.sunLight.color.lerp(_tSun.setHex(m.sunHex), alpha);
+  arch.sunLight.intensity = expDamp(arch.sunLight.intensity, m.sunInt, rate, blendDt);
+  arch.windowFillLight.color.lerp(_tWin.setHex(m.winHex), alpha);
+  arch.windowFillLight.intensity = expDamp(arch.windowFillLight.intensity, m.winInt, rate, blendDt);
+  arch.laptopScreenLight.intensity = expDamp(arch.laptopScreenLight.intensity, m.laptopInt, rate, blendDt);
+
+  // Desk lamp + shade glow
+  const lampScale = liveAtm.weights.x * 1.0 + liveAtm.weights.y * 0.35 + liveAtm.weights.z * 0.55;
+  arch.deskLampSpotLight.intensity = 4.6 * lampScale * liveAtm.lampStrength;
+  arch.deskLampBounce.intensity = 1.35 * lampScale * liveAtm.lampStrength;
+  arch.deskBulbMat.emissiveIntensity = 0.08 + 3.4 * liveAtm.lampStrength;
+  arch.shadeInnerMat.emissiveIntensity = 0.04 + 0.90 * liveAtm.lampStrength;
+  arch.deskLampGlowSprite.visible = liveAtm.lampStrength > 0.02;
+  arch.deskLampGlowSprite.material.opacity = 0.55 * liveAtm.lampStrength * (0.55 + 0.45 * liveAtm.weights.x);
+
+  // Fairy lights + twinkle
+  const fairyScale = liveAtm.weights.x * 1.0 + liveAtm.weights.y * 0.28 + liveAtm.weights.z * 0.65;
+  arch.fairyLightPoint.intensity = 1.22 * fairyScale * liveAtm.fairyStrength;
+  arch.fairyBulbs.forEach((b) => {
+    const tw = state.reducedMotion ? 1.0 : (0.76 + 0.24 * Math.sin(t * 2.3 + b.phase));
+    b.mat.emissiveIntensity = 0.05 + (2.7 * fairyScale * tw) * liveAtm.fairyStrength;
+    b.halo.visible = liveAtm.fairyStrength > 0.02;
+    b.halo.material.opacity = 0.58 * fairyScale * tw * liveAtm.fairyStrength;
+  });
+
+  // Vintage Radio pulsing dial
+  const rPulse = state.reducedMotion ? 1.0 : (0.84 + 0.16 * Math.sin(t * 3.1));
+  arch.radioDialMat.emissiveIntensity = 0.28 + liveAtm.radioGlow * 1.95 * rPulse;
+  arch.radioGlowLight.intensity = liveAtm.radioGlow * 1.28 * rPulse;
+
+  // 10/10 Window Sky + Rain-on-Glass uniforms
+  arch.windowSky.uniforms.uTime.value = state.reducedMotion ? 0 : t;
+  arch.windowSky.uniforms.uModeWeights.value.copy(liveAtm.weights);
+  arch.windowSky.uniforms.uLampStrength.value = liveAtm.lampStrength;
+  arch.windowSky.uniforms.uRainStrength.value = liveAtm.rain;
+
+  // Volumetric Sun Shafts + Dust Motes
+  liveAtm.shaftColor.lerp(_tShaft.setHex(m.shaftHex), alpha);
+  liveAtm.shaftOp = expDamp(liveAtm.shaftOp, m.shaftOp, rate, blendDt);
+  arch.sunShafts.uniforms.uTime.value = state.reducedMotion ? 0 : t;
+  arch.sunShafts.uniforms.uColor.value.copy(liveAtm.shaftColor);
+  arch.sunShafts.uniforms.uOpacity.value = liveAtm.shaftOp;
+
+  liveAtm.dustColor.lerp(_tDust.setHex(m.dustHex), alpha);
+  liveAtm.dustOp = expDamp(liveAtm.dustOp, m.dustOp, rate, blendDt);
+  if (gpuDust) {
+    gpuDust.uniforms.uTime.value = state.reducedMotion ? 0 : t;
+    gpuDust.uniforms.uColor.value.copy(liveAtm.dustColor);
+    gpuDust.uniforms.uOpacity.value = liveAtm.dustOp;
+    gpuDust.uniforms.uPixelRatio.value = renderer.getPixelRatio();
+  }
+
+  // Single-Mesh 2.5D Alice Positional Environmental Relighting
+  const eveW = liveAtm.weights.x;
+  const mornW = liveAtm.weights.y;
+  const wkW = liveAtm.weights.z;
+  const eveDarkFactor = 0.48 + 0.34 * liveAtm.lampStrength + 0.16 * liveAtm.fairyStrength;
+  _aliceAmb.setRGB(
+    eveW * (0.76 * eveDarkFactor) + mornW * 0.94 + wkW * 0.88,
+    eveW * (0.68 * eveDarkFactor) + mornW * 0.95 + wkW * 0.77,
+    eveW * (0.70 * eveDarkFactor + (1 - liveAtm.lampStrength) * 0.14) + mornW * 0.98 + wkW * 0.68,
+  );
+  _aliceWin.setRGB(
+    eveW * 0.48 + mornW * 0.92 + wkW * 1.15,
+    eveW * 0.62 + mornW * 0.98 + wkW * 0.78,
+    eveW * 1.05 + mornW * 1.08 + wkW * 0.52,
+  );
+  aliceUniforms.uAmbientColor.value.copy(_aliceAmb);
+  aliceUniforms.uWindowColor.value.copy(_aliceWin);
+  aliceUniforms.uLampStrength.value = liveAtm.lampStrength * (eveW * 1.0 + mornW * 0.25 + wkW * 0.50);
+  aliceUniforms.uFairyStrength.value = liveAtm.fairyStrength * (eveW * 1.0 + mornW * 0.15 + wkW * 0.45);
+  aliceUniforms.uWindowStrength.value = eveW * 0.45 + mornW * 0.85 + wkW * 0.95;
+  aliceUniforms.uLaptopStrength.value = eveW * 0.72 + mornW * 0.15 + wkW * 0.28;
+
+  if (aliceRimHalo) {
+    const haloHex = eveW > 0.5
+      ? (liveAtm.lampStrength > 0.5 ? 0xffb86c : liveAtm.fairyStrength > 0.5 ? 0xffd088 : 0x7a96d6)
+      : (mornW > 0.5 ? 0xdbeeff : 0xffbd75);
+    aliceRimHalo.material.color.setHex(haloHex);
+    aliceRimHalo.material.opacity = eveW * (0.14 + 0.10 * liveAtm.lampStrength) + mornW * 0.14 + wkW * 0.22;
+  }
+
+  liveAtm.exposure = expDamp(liveAtm.exposure, m.exposure, rate, blendDt);
+  liveAtm.bloom = expDamp(liveAtm.bloom, m.bloom, rate, blendDt);
+  liveAtm.vignette = expDamp(liveAtm.vignette, m.vignette, rate, blendDt);
+  composer.setAtmosphereGrade({
+    bloomStrength: liveAtm.bloom,
+    exposure: liveAtm.exposure,
+    vignette: liveAtm.vignette,
+  });
+  _syncDirectOutputShaders();
+}
+
+export function syncLightAndAtmosphereTargets(immediate = false) {
+  targetAtm.mode = state.mode || 'evening';
+  targetAtm.lampTarget = state.lampOn ? 1.0 : 0.0;
+  targetAtm.fairyTarget = state.fairyOn ? 1.0 : 0.0;
+  targetAtm.radioTarget = state.audioPlaying ? 1.0 : 0.0;
+
+  if (immediate) {
+    const m = MODE_PRESETS[targetAtm.mode] || MODE_PRESETS.evening;
+    liveAtm.weights.copy(m.weights);
+    liveAtm.rain = _resolveTargetRain(m);
+    liveAtm.lampStrength = targetAtm.lampTarget;
+    liveAtm.fairyStrength = targetAtm.fairyTarget;
+    liveAtm.radioGlow = targetAtm.radioTarget;
+    liveAtm.exposure = m.exposure;
+    liveAtm.bloom = m.bloom;
+    liveAtm.vignette = m.vignette;
+    liveAtm.bgColor.setHex(m.bgHex);
+    liveAtm.fogColor.setHex(m.fogHex);
+    liveAtm.fogDensity = m.fogDensity;
+    liveAtm.shaftColor.setHex(m.shaftHex);
+    liveAtm.shaftOp = m.shaftOp;
+    liveAtm.dustColor.setHex(m.dustHex);
+    liveAtm.dustOp = m.dustOp;
+    _applySmoothedAtmosphere(0, 1.0);
+  }
+  _bakeStaticShadows();
+}
+
 export function initThree() {
+  interactables.length = 0;
   scene = new THREE.Scene();
   scene.background = new THREE.Color(0x100c14);
-  scene.fog = new THREE.FogExp2(0x130e17, 0.08);
+  scene.fog = new THREE.FogExp2(0x130e18, 0.055);
 
-  camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.08, 28);
+  camera = new THREE.PerspectiveCamera(50, window.innerWidth / Math.max(1, window.innerHeight), 0.08, 30);
 
+  const initialLowRam = Boolean(state.lowRamMode);
+  const initialBypassHDR = Boolean(state.bypassHDR || initialLowRam);
+
+  survival = new AbyssalSurvivalController({
+    lowRamMode: initialLowRam,
+    viewportWidth: window.innerWidth,
+    viewportHeight: window.innerHeight,
+  });
+
+  // Single hardware MSAA fix: when offscreen 4x MSAA HDR FBO is active, keep outer WebGLRenderer antialias: false!
   renderer = new THREE.WebGLRenderer({
-    antialias: true,
+    antialias: initialBypassHDR,
     preserveDrawingBuffer: false,
     powerPreference: 'high-performance',
   });
+  const bootDpr = survival.recomputeForViewport(window.innerWidth, window.innerHeight);
   renderer.setSize(window.innerWidth, window.innerHeight);
-  // Cap DPR at 1.75 for crisp mobile visuals without overheating / GPU OOM
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+  renderer.setPixelRatio(bootDpr);
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  // All shadow-casting props (desktop, mug) and sunLight position are static — bake shadow map once
   renderer.shadowMap.autoUpdate = false;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.12;
-  renderer.outputColorSpace = THREE.SRGBColorSpace;
   container.appendChild(renderer.domElement);
+
+  composer = new AbyssalFilmicComposer(renderer, {
+    qualityTier: survival.qualityTier,
+    bypassHDR: initialBypassHDR,
+    lowRamMode: initialLowRam,
+  });
+  // Sync state if GPU automatically fell back to bypassHDR (WebGL1 / missing HalfFloat RT)
+  if (composer.isBypassingHDR()) {
+    state.bypassHDR = true;
+  }
+  portraitCacheManager.setLowRamMode(initialLowRam, []);
 
   controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
@@ -249,602 +610,116 @@ export function initThree() {
   });
   controls.addEventListener('change', markActiveInteraction);
 
-  setupLights();
-  buildRoomEnvironment();
-  buildDeskAndProps();
-  buildAlice25DBillboard();
-  buildAtmosphericParticles();
-
-  renderer.shadowMap.needsUpdate = true;
-
-  transitionCamera(state.cameraPreset || 'desk', true);
-  appHooks.applyAtmosphereMode?.(state.mode || 'evening', { silent: true, resetLights: false });
-}
-
-export function setupLights() {
-  ambientLight = new THREE.AmbientLight(0x4a3d5c, 0.58);
-  scene.add(ambientLight);
-
-  hemiLight = new THREE.HemisphereLight(0x6b6090, 0x2a1f1d, 0.54);
-  scene.add(hemiLight);
-
-  sunLight = new THREE.DirectionalLight(0x90a8ff, 0.65);
-  sunLight.position.set(-2.4, 2.5, -3.2);
-  sunLight.target.position.set(0.2, 0.8, 0.1);
-  sunLight.castShadow = true;
-  sunLight.shadow.mapSize.width = 1024;
-  sunLight.shadow.mapSize.height = 1024;
-  sunLight.shadow.camera.near = 0.5;
-  sunLight.shadow.camera.far = 10;
-  sunLight.shadow.camera.left = -3;
-  sunLight.shadow.camera.right = 3;
-  sunLight.shadow.camera.top = 3;
-  sunLight.shadow.camera.bottom = -2;
-  sunLight.shadow.bias = -0.001;
-  scene.add(sunLight);
-  scene.add(sunLight.target);
-
-  windowFillLight = new THREE.PointLight(0x4c5ca8, 0.65, 5.5);
-  windowFillLight.position.set(-1.75, 1.75, -2.1);
-  scene.add(windowFillLight);
-
-  // Warm desk lamp light (no 6-pass cubemap shadow on mobile GPUs)
-  deskSpotLight = new THREE.PointLight(0xffb463, 2.85, 4.6, 1.4);
-  deskSpotLight.position.set(-0.56, 1.24, 0.22);
-  scene.add(deskSpotLight);
-
-  laptopScreenLight = new THREE.PointLight(0x9cb8ff, 0.48, 1.8);
-  laptopScreenLight.position.set(-0.38, 0.96, 0.34);
-  scene.add(laptopScreenLight);
-
-  fairyLightPoint = new THREE.PointLight(0xffc978, 1.15, 4.2, 1.6);
-  fairyLightPoint.position.set(1.0, 2.15, -2.25);
-  scene.add(fairyLightPoint);
-}
-
-export function registerInteractable(obj, id) {
-  obj.traverse((c) => { if (c.isMesh) c.userData.interactableId = id; });
-  interactables.push(obj);
-}
-
-export function buildRoomEnvironment() {
-  const floorTex = createWoodTexture('#5c4130', '#3a261a', 5, 5);
-  const wallMat = new THREE.MeshStandardMaterial({ color: 0xd9cfc4, roughness: 0.92 });
-  const trimMat = new THREE.MeshStandardMaterial({ color: 0x4b3527, roughness: 0.72 });
-
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(6.6, 6.4), new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.78 }));
-  floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true;
-  scene.add(floor);
-
-  const rug = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.015, 2.2), new THREE.MeshStandardMaterial({ color: 0x8f776a, roughness: 0.96 }));
-  rug.position.set(0.3, 0.008, -0.45); rug.receiveShadow = true;
-  scene.add(rug);
-
-  const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(6.6, 6.4), new THREE.MeshStandardMaterial({ color: 0xe2dbd2, roughness: 0.95 }));
-  ceiling.rotation.x = Math.PI / 2; ceiling.position.y = 3.2;
-  scene.add(ceiling);
-
-  // Back wall segments around window
-  const bw1 = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 3.2), wallMat); bw1.position.set(1.2, 1.6, -2.7); bw1.receiveShadow = true; scene.add(bw1);
-  const bw2 = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 3.2), wallMat); bw2.position.set(-2.95, 1.6, -2.7); scene.add(bw2);
-  const bw3 = new THREE.Mesh(new THREE.PlaneGeometry(1.65, 0.92), wallMat); bw3.position.set(-1.72, 2.76, -2.7); scene.add(bw3);
-  const bw4 = new THREE.Mesh(new THREE.PlaneGeometry(1.65, 1.0), wallMat); bw4.position.set(-1.72, 0.5, -2.7); bw4.receiveShadow = true; scene.add(bw4);
-
-  const lw = new THREE.Mesh(new THREE.PlaneGeometry(6.4, 3.2), wallMat); lw.rotation.y = Math.PI / 2; lw.position.set(-3.2, 1.6, 0.4); scene.add(lw);
-  const rw = new THREE.Mesh(new THREE.PlaneGeometry(6.4, 3.2), wallMat); rw.rotation.y = -Math.PI / 2; rw.position.set(3.2, 1.6, 0.4); scene.add(rw);
-
-  // Window Sky Backdrop & Frame
-  const sky = new THREE.Mesh(new THREE.PlaneGeometry(1.85, 1.55), new THREE.MeshBasicMaterial({ map: skyTexture }));
-  sky.position.set(-1.72, 1.65, -2.84);
-  scene.add(sky);
-
-  const wg = new THREE.Group(); wg.position.set(-1.72, 1.65, -2.69);
-  const tf = new THREE.Mesh(new THREE.BoxGeometry(1.74, 0.07, 0.14), trimMat); tf.position.y = 0.68;
-  const bf = new THREE.Mesh(new THREE.BoxGeometry(1.82, 0.08, 0.22), trimMat); bf.position.set(0, -0.68, 0.04);
-  const lf = new THREE.Mesh(new THREE.BoxGeometry(0.07, 1.38, 0.14), trimMat); lf.position.x = -0.83;
-  const rf = new THREE.Mesh(new THREE.BoxGeometry(0.07, 1.38, 0.14), trimMat); rf.position.x = 0.83;
-  const mv = new THREE.Mesh(new THREE.BoxGeometry(0.035, 1.32, 0.05), trimMat);
-  const mh = new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.035, 0.05), trimMat); mh.position.y = 0.12;
-  wg.add(tf, bf, lf, rf, mv, mh);
-  scene.add(wg);
-
-  sunShaftMesh = new THREE.Mesh(
-    new THREE.PlaneGeometry(1.75, 2.75),
-    new THREE.MeshBasicMaterial({
-      map: createSunShaftTexture(),
-      color: 0xffe4b5,
-      transparent: true,
-      opacity: 0,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-      blending: THREE.AdditiveBlending,
-    })
-  );
-  sunShaftMesh.position.set(-1.35, 1.30, -1.72);
-  sunShaftMesh.rotation.set(-0.55, 0.52, -0.22);
-  scene.add(sunShaftMesh);
-
-  // Cozy Bed Edge in Background
-  const bed = new THREE.Group(); bed.position.set(1.85, 0, -1.78);
-  const bedWood = new THREE.MeshStandardMaterial({ map: createWoodTexture('#725038', '#4d3422', 2, 2), roughness: 0.72 });
-  const bBase = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.28, 1.9), bedWood); bBase.position.y = 0.2; bed.add(bBase);
-  const bHead = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.82, 0.09), bedWood); bHead.position.set(0, 0.58, -0.92); bed.add(bHead);
-  const mattr = new THREE.Mesh(new THREE.BoxGeometry(1.48, 0.22, 1.82), new THREE.MeshStandardMaterial({ color: 0xeae1d5, roughness: 0.92 })); mattr.position.y = 0.43; bed.add(mattr);
-  const duvet = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.16, 1.34), new THREE.MeshStandardMaterial({ color: 0x9c8879, roughness: 0.94 })); duvet.position.set(0, 0.52, 0.26); bed.add(duvet);
-  [-0.36, 0.36].forEach((px) => {
-    const pil = new THREE.Mesh(new THREE.SphereGeometry(0.28, 16, 12), new THREE.MeshStandardMaterial({ color: 0xf4ede3, roughness: 0.92 }));
-    pil.scale.set(1.2, 0.45, 0.76); pil.position.set(px, 0.62, -0.62); bed.add(pil);
-  });
-  scene.add(bed);
-
-  // Bookshelf + Plant + Interactive Lo-Fi Radio
-  const shelf = new THREE.Group(); shelf.position.set(-1.35, 0, -2.05); shelf.rotation.y = 0.22;
-  const shelfMat = new THREE.MeshStandardMaterial({ map: createWoodTexture('#7b573d', '#543825', 2, 2), roughness: 0.72 });
-  [-0.44, 0.44].forEach((sx) => {
-    const s = new THREE.Mesh(new THREE.BoxGeometry(0.05, 1.1, 0.34), shelfMat); s.position.set(sx, 0.55, 0); shelf.add(s);
-  });
-  [0.08, 0.44, 0.78, 1.08].forEach((sy) => {
-    const p = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.04, 0.35), shelfMat); p.position.set(0, sy, 0); shelf.add(p);
-  });
-  const bColors = [0x9e323c, 0x3b6352, 0x485f85, 0xd49a5a, 0x7a4e68, 0xd9cbb8];
-  [0.46, 0.80].forEach((sy, r) => {
-    let bx = -0.35;
-    for (let i = 0; i < 7; i++) {
-      const bw = 0.04 + (i % 2) * 0.014;
-      const bh = 0.21 + ((i * 17 + r * 9) % 6) * 0.012;
-      const bk = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, 0.22), new THREE.MeshStandardMaterial({ color: bColors[(i + r * 2) % bColors.length], roughness: 0.78 }));
-      bk.position.set(bx + bw / 2, sy + bh / 2, 0.02); shelf.add(bk); bx += bw + 0.01;
-    }
+  // Build enclosed 3D PBR room architecture, lights, window sky shader & sculpted props
+  arch = buildStudyRoomArchitecture({
+    scene,
+    registerInteractable,
+    formatClockDisplay,
+    getScheduleItemForDate,
+    clockBrandLabel: 'ALICE • STUDIO',
   });
 
-  const radio = new THREE.Group(); radio.position.set(0.14, 1.21, 0.02);
-  radio.add(new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.22, 0.18), new THREE.MeshStandardMaterial({ color: 0x5b3b29, roughness: 0.62 })));
-  const grille = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.15, 0.015), new THREE.MeshStandardMaterial({ color: 0xd6c6ad, roughness: 0.9 }));
-  grille.position.set(-0.065, 0, 0.09); radio.add(grille);
-  radioDialMat = new THREE.MeshStandardMaterial({ color: 0xffd28e, emissive: 0xffa042, emissiveIntensity: 0.45, roughness: 0.3 });
-  const dial = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.06, 0.015), radioDialMat);
-  dial.position.set(0.10, 0.04, 0.09); radio.add(dial);
-  radioGlowLight = new THREE.PointLight(0xffaa52, 0.0, 1.2); radioGlowLight.position.set(0.1, 0.04, 0.18); radio.add(radioGlowLight);
-  shelf.add(radio);
-  scene.add(shelf);
-  registerInteractable(radio, 'radio');
-
-  // Framed Wall Posters (classic decor layout, shifted slightly right to frame the Clock & Calendar)
-  [
-    { x: 0.42, y: 2.08, w: 0.42, h: 0.54, v: 1 },
-    { x: 0.96, y: 1.86, w: 0.40, h: 0.52, v: 2 },
-    { x: 1.48, y: 2.00, w: 0.44, h: 0.56, v: 0 },
-  ].forEach((p) => {
-    const fr = new THREE.Mesh(new THREE.BoxGeometry(p.w + 0.04, p.h + 0.04, 0.025), new THREE.MeshStandardMaterial({ color: 0x2a201c, roughness: 0.6 }));
-    fr.position.set(p.x, p.y, -2.675); scene.add(fr);
-    const art = new THREE.Mesh(new THREE.PlaneGeometry(p.w, p.h), new THREE.MeshStandardMaterial({ map: createPosterTexture(p.v), roughness: 0.75 }));
-    art.position.set(p.x, p.y, -2.66); scene.add(art);
-  });
-
-  // Physical 3D Paired Wall Clock & Wall Calendar Station (Upper-Left Wall, spaced away from the window, Combined Interactable)
-  wallTimeStationGroup = new THREE.Group();
-  const clockWoodMat = new THREE.MeshStandardMaterial({ color: 0x4e3324, roughness: 0.55, metalness: 0.08 });
-  const clockBrassMat = new THREE.MeshStandardMaterial({ color: 0xd4a96a, metalness: 0.68, roughness: 0.28 });
-
-  // Compact 3D Wall Clock (spaced away from the window frame at x=-0.85)
-  wallClockGroup = new THREE.Group();
-  wallClockGroup.position.set(-0.52, 2.02, -2.65);
-
-  const clockBody = new THREE.Mesh(new THREE.CylinderGeometry(0.145, 0.152, 0.036, 32), clockWoodMat);
-  clockBody.rotation.x = Math.PI / 2;
-  wallClockGroup.add(clockBody);
-
-  const clockRim = new THREE.Mesh(new THREE.TorusGeometry(0.133, 0.0085, 12, 36), clockBrassMat);
-  clockRim.position.z = 0.017;
-  wallClockGroup.add(clockRim);
-
-  const clockDialTex = createWallClockDialTexture();
-  const clockFace = new THREE.Mesh(
-    new THREE.CircleGeometry(0.128, 36),
-    new THREE.MeshStandardMaterial({
-      map: clockDialTex,
-      emissiveMap: clockDialTex,
-      emissive: new THREE.Color(0xffe8cc),
-      emissiveIntensity: 0.18,
-      roughness: 0.68,
-    })
-  );
-  clockFace.position.z = 0.020;
-  wallClockGroup.add(clockFace);
-
-  // Scaled Hour, Minute & Second Hand Pivots
-  const darkHandMat = new THREE.MeshStandardMaterial({ color: 0x241915, roughness: 0.45, metalness: 0.25 });
-  const secHandMat = new THREE.MeshStandardMaterial({ color: 0xc9384a, emissive: 0x6b1420, emissiveIntensity: 0.25, roughness: 0.35 });
-
-  wallClockHourPivot = new THREE.Group();
-  wallClockHourPivot.position.z = 0.025;
-  const hourHand = new THREE.Mesh(new THREE.BoxGeometry(0.0095, 0.068, 0.004), darkHandMat);
-  hourHand.position.y = 0.026;
-  wallClockHourPivot.add(hourHand);
-  wallClockGroup.add(wallClockHourPivot);
-
-  wallClockMinutePivot = new THREE.Group();
-  wallClockMinutePivot.position.z = 0.029;
-  const minHand = new THREE.Mesh(new THREE.BoxGeometry(0.0072, 0.098, 0.004), darkHandMat);
-  minHand.position.y = 0.039;
-  wallClockMinutePivot.add(minHand);
-  wallClockGroup.add(wallClockMinutePivot);
-
-  wallClockSecondPivot = new THREE.Group();
-  wallClockSecondPivot.position.z = 0.033;
-  const secHand = new THREE.Mesh(new THREE.BoxGeometry(0.0036, 0.115, 0.003), secHandMat);
-  secHand.position.y = 0.040;
-  wallClockSecondPivot.add(secHand);
-  wallClockGroup.add(wallClockSecondPivot);
-
-  const centerPin = new THREE.Mesh(new THREE.CylinderGeometry(0.0085, 0.0085, 0.012, 16), clockBrassMat);
-  centerPin.rotation.x = Math.PI / 2;
-  centerPin.position.z = 0.035;
-  wallClockGroup.add(centerPin);
-
-  updateWallClockHands(new Date());
-  wallTimeStationGroup.add(wallClockGroup);
-
-  // Trim 3D Wall Calendar right beside the Clock (Live Date & Month Grid)
-  wallCalendarGroup = new THREE.Group();
-  wallCalendarGroup.position.set(-0.14, 1.95, -2.65);
-
-  const calWoodMat = new THREE.MeshStandardMaterial({ color: 0x5d3e2c, roughness: 0.6 });
-  const calTopBar = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.024, 0.024), calWoodMat);
-  calTopBar.position.set(0, 0.208, 0.010);
-  wallCalendarGroup.add(calTopBar);
-
-  const calPin = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.016, 12), clockBrassMat);
-  calPin.rotation.x = Math.PI / 2;
-  calPin.position.set(0, 0.252, 0.007);
-  wallCalendarGroup.add(calPin);
-
-  // Subtle hanging cord
-  [-0.062, 0.062].forEach((cx) => {
-    const cord = new THREE.Mesh(new THREE.BoxGeometry(0.0045, 0.076, 0.0045), new THREE.MeshStandardMaterial({ color: 0x8f745c, roughness: 0.9 }));
-    cord.position.set(cx * 0.55, 0.232, 0.004);
-    cord.rotation.z = cx > 0 ? 0.72 : -0.72;
-    wallCalendarGroup.add(cord);
-  });
-
-  // Spiral metal binding rings
-  const ringMat = new THREE.MeshStandardMaterial({ color: 0x2c282b, metalness: 0.72, roughness: 0.32 });
-  for (let i = 0; i < 5; i++) {
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.0115, 0.003, 8, 14), ringMat);
-    ring.rotation.y = Math.PI / 2;
-    ring.position.set(-0.108 + i * 0.054, 0.198, 0.019);
-    wallCalendarGroup.add(ring);
-  }
-
-  // Layered paper calendar board
-  const calBoard = new THREE.Mesh(
-    new THREE.BoxGeometry(0.32, 0.40, 0.017),
-    new THREE.MeshStandardMaterial({ color: 0xeadfce, roughness: 0.88 })
-  );
-  calBoard.position.z = 0.007;
-  wallCalendarGroup.add(calBoard);
-
-  updateWallCalendarTexture(new Date(), true);
-  const calFace = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.308, 0.388),
-    new THREE.MeshStandardMaterial({
-      map: wallCalendarTexture,
-      emissiveMap: wallCalendarTexture,
-      emissive: new THREE.Color(0xffe8d2),
-      emissiveIntensity: 0.16,
-      roughness: 0.82,
-    })
-  );
-  calFace.position.z = 0.016;
-  wallCalendarGroup.add(calFace);
-  wallTimeStationGroup.add(wallCalendarGroup);
-
-  // Single unified tap hitbox spanning BOTH the Clock & Calendar together
-  const stationHitbox = new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.52, 0.16), new THREE.MeshBasicMaterial({ visible: false }));
-  stationHitbox.position.set(-0.33, 1.98, -2.59);
-  wallTimeStationGroup.add(stationHitbox);
-
-  scene.add(wallTimeStationGroup);
-  registerInteractable(wallTimeStationGroup, 'time_calendar');
-
-  // Glowing Wall Fairy Lights (Interactive)
-  const fairy = new THREE.Group();
-  const pts = [];
-  for (let i = 0; i <= 20; i++) {
-    const u = i / 20;
-    pts.push(new THREE.Vector3(-0.6 + u * 3.4, 2.58 - Math.abs(Math.sin(u * Math.PI * 2)) * 0.26 - u * 0.1, -2.64));
-  }
-  const curve = new THREE.CatmullRomCurve3(pts);
-  fairy.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 36, 0.004, 5, false), new THREE.MeshStandardMaterial({ color: 0x2d241e })));
-  const glowTex = createGlowTex('rgba(255, 224, 150, 1)');
-  for (let i = 1; i < 14; i++) {
-    const pt = curve.getPoint(i / 14);
-    const mat = new THREE.MeshStandardMaterial({ color: 0xfff0c8, emissive: 0xffc666, emissiveIntensity: 2.2 });
-    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.022, 10, 10), mat);
-    bulb.position.copy(pt).add(new THREE.Vector3(0, -0.022, 0.01));
-    fairy.add(bulb);
-    const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xffd584, transparent: true, opacity: 0.72, blending: THREE.AdditiveBlending, depthWrite: false }));
-    halo.position.copy(bulb.position); halo.scale.set(0.24, 0.24, 1); fairy.add(halo);
-    fairyBulbs.push({ mat, halo, phase: Math.random() * 6.28 });
-  }
-  const hitbox = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.34, 0.24), new THREE.MeshBasicMaterial({ visible: false }));
-  hitbox.position.set(1.1, 2.48, -2.56); fairy.add(hitbox);
-  scene.add(fairy);
-  registerInteractable(fairy, 'fairy');
-}
-
-export function buildDeskAndProps() {
-  const woodMat = new THREE.MeshStandardMaterial({ map: createWoodTexture('#a37852', '#704d31', 3, 2), roughness: 0.58 });
-  const metalMat = new THREE.MeshStandardMaterial({ color: 0x26242b, metalness: 0.55, roughness: 0.35 });
-
-  const desktop = new THREE.Mesh(new THREE.BoxGeometry(1.92, 0.06, 0.84), woodMat);
-  desktop.position.set(0, 0.75, 0.34); desktop.castShadow = true; desktop.receiveShadow = true;
-  scene.add(desktop);
-
-  [[-0.86, 0.0], [0.86, 0.0], [-0.86, 0.68], [0.86, 0.68]].forEach(([lx, lz]) => {
-    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.72, 0.055), metalMat);
-    leg.position.set(lx, 0.36, lz); scene.add(leg);
-  });
-
-  // Desk Chair behind Alice
-  const chair = new THREE.Group(); chair.position.set(0, 0, -0.50);
-  const cush = new THREE.MeshStandardMaterial({ color: 0x302b36, roughness: 0.88 });
-  const seat = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.08, 0.50), cush); seat.position.y = 0.46; chair.add(seat);
-  const back = new THREE.Mesh(new THREE.BoxGeometry(0.50, 0.62, 0.07), cush); back.position.set(0, 0.82, -0.22); back.rotation.x = -0.08; chair.add(back);
-  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.42, 10), metalMat); stem.position.y = 0.22; chair.add(stem);
-  scene.add(chair);
-
-  const shadowPlane = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.68, 0.56),
-    new THREE.MeshBasicMaterial({ map: createShadowTex(), transparent: true, opacity: 0.5, depthWrite: false })
-  );
-  shadowPlane.rotation.x = -Math.PI / 2; shadowPlane.position.set(0, 0.784, -0.02);
-  scene.add(shadowPlane);
-
-  // Open Laptop (Interactive)
-  const laptop = new THREE.Group(); laptop.position.set(-0.46, 0.782, 0.30); laptop.rotation.y = 0.42;
-  const lMat = new THREE.MeshStandardMaterial({ color: 0x3b3d46, metalness: 0.6, roughness: 0.32 });
-  const base = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.014, 0.25), lMat); base.position.y = 0.007; laptop.add(base);
-  const lid = new THREE.Group(); lid.position.set(0, 0.014, -0.122); lid.rotation.x = -0.34;
-  const lidBack = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.23, 0.01), lMat); lidBack.position.y = 0.115; lid.add(lidBack);
-  const sTex = createLaptopTexture();
-  const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.335, 0.205), new THREE.MeshStandardMaterial({ map: sTex, emissiveMap: sTex, emissive: 0xffffff, emissiveIntensity: 0.9 }));
-  scr.position.set(0, 0.115, 0.006); lid.add(scr);
-  laptop.add(lid);
-  scene.add(laptop);
-  registerInteractable(laptop, 'laptop');
-
-  // Open Notebook + Pastel Highlighters (Interactive)
-  const nb = new THREE.Group(); nb.position.set(0.11, 0.782, 0.38); nb.rotation.y = -0.12;
-  nb.add(new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.008, 0.29), new THREE.MeshStandardMaterial({ color: 0x3d333b })));
-  const pMat = new THREE.MeshStandardMaterial({ map: createNotebookTexture(), roughness: 0.88 });
-  [-0.10, 0.10].forEach((px, i) => {
-    const pg = new THREE.Mesh(new THREE.BoxGeometry(0.195, 0.012, 0.275), pMat);
-    pg.position.set(px, 0.013, 0); pg.rotation.z = i === 0 ? 0.03 : -0.03; nb.add(pg);
-  });
-  [{ c: 0xf7ee88, x: -0.25, z: 0.08, r: 0.45 }, { c: 0xffa8cc, x: -0.21, z: 0.14, r: 0.72 }, { c: 0x9cf0be, x: -0.29, z: 0.02, r: 0.22 }].forEach((h) => {
-    const pen = new THREE.Mesh(new THREE.BoxGeometry(0.115, 0.014, 0.022), new THREE.MeshStandardMaterial({ color: h.c, roughness: 0.45 }));
-    pen.position.set(h.x, 0.012, h.z); pen.rotation.y = h.r; nb.add(pen);
-  });
-  scene.add(nb);
-  registerInteractable(nb, 'notebook');
-
-  // Steaming Ceramic Mug (Interactive)
-  const mug = new THREE.Group(); mug.position.set(0.49, 0.782, 0.34);
-  mug.add(new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.068, 0.008, 16), new THREE.MeshStandardMaterial({ color: 0x805a3b })));
-  const mugMat = new THREE.MeshStandardMaterial({ color: 0x2b2321, roughness: 0.32 });
-  const mBody = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.044, 0.11, 20), mugMat); mBody.position.y = 0.063; mBody.castShadow = true; mug.add(mBody);
-  const liq = new THREE.Mesh(new THREE.CircleGeometry(0.043, 16), new THREE.MeshStandardMaterial({ color: 0x5c2f18, roughness: 0.18 }));
-  liq.rotation.x = -Math.PI / 2; liq.position.y = 0.106; mug.add(liq);
-  const hdl = new THREE.Mesh(new THREE.TorusGeometry(0.032, 0.008, 8, 16, Math.PI), mugMat);
-  hdl.position.set(0.046, 0.065, 0); hdl.rotation.z = -Math.PI / 2; mug.add(hdl);
-  scene.add(mug);
-  registerInteractable(mug, 'mug');
-
-  // Warm Articulated Desk Lamp (Interactive)
-  const lamp = new THREE.Group(); lamp.position.set(-0.75, 0.782, 0.08); lamp.rotation.y = 0.45;
-  const brass = new THREE.MeshStandardMaterial({ color: 0xb88b58, metalness: 0.5, roughness: 0.35 });
-  const matte = new THREE.MeshStandardMaterial({ color: 0x2c262a, roughness: 0.55 });
-  const lb = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.105, 0.028, 18), matte); lb.position.y = 0.014; lamp.add(lb);
-  const la = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.014, 0.34, 8), brass); la.position.set(-0.04, 0.18, 0); la.rotation.z = 0.24; lamp.add(la);
-  const ua = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.012, 0.32, 8), brass); ua.position.set(0.04, 0.44, 0); ua.rotation.z = -0.82; lamp.add(ua);
-  const shade = new THREE.Mesh(new THREE.ConeGeometry(0.115, 0.14, 18, 1, true), new THREE.MeshStandardMaterial({ color: 0x2c262a, side: THREE.DoubleSide }));
-  shade.position.set(0.18, 0.49, 0); shade.rotation.z = 0.45; lamp.add(shade);
-  deskBulbMesh = new THREE.Mesh(new THREE.SphereGeometry(0.036, 12, 12), new THREE.MeshStandardMaterial({ color: 0xfff5db, emissive: 0xffb85c, emissiveIntensity: 3.0 }));
-  deskBulbMesh.position.set(0.19, 0.46, 0); lamp.add(deskBulbMesh);
-  deskLampGlowSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: createGlowTex('rgba(255, 200, 120, 1)'), color: 0xffc06a, transparent: true, opacity: 0.62, blending: THREE.AdditiveBlending, depthWrite: false }));
-  deskLampGlowSprite.position.set(0.20, 0.44, 0); deskLampGlowSprite.scale.set(0.46, 0.46, 1); lamp.add(deskLampGlowSprite);
-  scene.add(lamp);
-  registerInteractable(lamp, 'lamp');
-}
-
-export function createCurvedPortraitGeo(aspect, scale, curveDepth) {
-  const h = 0.94 * scale;
-  const w = h * aspect;
-  const geo = new THREE.PlaneGeometry(w, h, 24, 20);
-  const pos = geo.attributes.position;
-  const depthFactor = aspect > 0.9 ? 0.72 : 1.0;
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i), y = pos.getY(i);
-    const nx = Math.max(-1, Math.min(1, x / (w * 0.5)));
-    pos.setXYZ(i, x, y + h * 0.5, -nx * nx * curveDepth * depthFactor);
-  }
-  geo.computeVertexNormals();
-  return geo;
-}
-
-export function buildAlice25DBillboard() {
+  // Single-Mesh 2.5D Alice Portrait (ZERO Depth Warping!)
   alicePivotGroup = new THREE.Group();
-  alicePivotGroup.position.set(0, 0.72 + state.verticalOffset, -0.25);
+  alicePivotGroup.position.set(0, 0.72 + (state.verticalOffset || 0), -0.25);
   scene.add(alicePivotGroup);
 
   aliceMotionGroup = new THREE.Group();
   alicePivotGroup.add(aliceMotionGroup);
 
-  // Immediately render illustrated Alice starter portrait so she's NEVER invisible!
   const starter = createStarterPortrait(state.outfit, state.expression);
   state.portraitAspect = starter.aspect;
+  const createdMat = createAlice25DMaterial(starter.texture);
+  aliceMat = createdMat.material;
+  aliceUniforms = createdMat.uniforms;
 
-  alicePortraitMat = new THREE.MeshStandardMaterial({
-    map: starter.texture,
-    emissiveMap: starter.texture,
-    emissive: new THREE.Color(0xffcfa2),
-    emissiveIntensity: 0.45,
-    color: new THREE.Color(0xffe4cc),
-    transparent: true,
-    opacity: 1.0,
-    alphaTest: 0.015,
-    roughness: 0.86,
-    side: THREE.DoubleSide,
-    depthWrite: false,
-  });
-
-  alicePrevMat = alicePortraitMat.clone();
-  alicePrevMat.opacity = 0.0;
-
-  const geo = createCurvedPortraitGeo(state.portraitAspect, state.portraitScale, state.curveDepth);
-  alicePrevMesh = new THREE.Mesh(geo.clone(), alicePrevMat);
-  alicePrevMesh.position.z = -0.002;
-  alicePrevMesh.visible = false;
-  alicePrevMesh.renderOrder = 2;
-  aliceMotionGroup.add(alicePrevMesh);
-
-  alicePortraitMesh = new THREE.Mesh(geo, alicePortraitMat);
+  const aliceGeo = createCurvedPortraitGeometry(state.portraitAspect, state.portraitScale || 1.0, state.curveDepth ?? 0.08);
+  alicePortraitMesh = new THREE.Mesh(aliceGeo, aliceMat);
   alicePortraitMesh.renderOrder = 3;
   aliceMotionGroup.add(alicePortraitMesh);
 
   aliceRimHalo = new THREE.Sprite(new THREE.SpriteMaterial({
-    map: createGlowTex('rgba(255, 200, 145, 1)'), color: 0xffc688,
-    transparent: true, opacity: 0.24, blending: THREE.AdditiveBlending, depthWrite: false,
+    map: arch.softGlowTex,
+    color: 0xffc688,
+    transparent: true,
+    opacity: 0.22,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    toneMapped: false,
   }));
   aliceRimHalo.position.set(0, 0.52, -0.10);
-  aliceRimHalo.scale.set(1.05, 1.15, 1);
-  aliceRimHalo.renderOrder = 1;
+  aliceRimHalo.scale.set(1.04, 1.14, 1);
+  aliceRimHalo.renderOrder = 2;
   aliceMotionGroup.add(aliceRimHalo);
-
   registerInteractable(alicePivotGroup, 'alice');
+
+  // Zero-CPU GPU Particles (Mug Steam, Dust Motes, Emotion Pool)
+  gpuSteam = createGpuMugSteam(new THREE.Vector3(0.49, 0.895, 0.34));
+  scene.add(gpuSteam.points);
+
+  gpuDust = createGpuDustMotes(110);
+  scene.add(gpuDust.points);
+
+  emotionPool = new EmotionParticlePool(48);
+  scene.add(emotionPool.points);
+
+  // Dynamic DPR callback from AbyssalSurvivalController (18.5 ms watchdog)
+  survival.onDprChange = (nextDpr) => {
+    resizeStudyRoom(nextDpr);
+  };
+
+  // WebGL context loss/restore guard on canvas
+  renderer.domElement.addEventListener('webglcontextlost', (e) => {
+    e.preventDefault();
+    stopAnimationLoop();
+  }, false);
+  renderer.domElement.addEventListener('webglcontextrestored', () => {
+    _bakeStaticShadows();
+    resizeStudyRoom();
+    startAnimationLoop();
+  }, false);
+
+  updateWallClockHands(new Date());
+  audioEngine.setAtmosphere(state.mode);
+  audioEngine.setRainMode(state.rainMode || 'auto');
+  audioEngine.setAffectiveState(state.affective);
+
+  transitionCamera(state.cameraPreset || 'desk', true);
+  syncLightAndAtmosphereTargets(true);
 }
 
 export function rebuildAliceGeometry() {
-  if (!alicePortraitMesh || !alicePrevMesh) return;
-  const geo = createCurvedPortraitGeo(state.portraitAspect, state.portraitScale, state.curveDepth);
-  alicePortraitMesh.geometry.dispose(); alicePortraitMesh.geometry = geo;
-  alicePrevMesh.geometry.dispose(); alicePrevMesh.geometry = geo.clone();
-  alicePivotGroup.position.y = 0.72 + state.verticalOffset;
+  if (!alicePortraitMesh || !alicePivotGroup) return;
+  const geo = createCurvedPortraitGeometry(state.portraitAspect, state.portraitScale || 1.0, state.curveDepth ?? 0.08);
+  alicePortraitMesh.geometry.dispose();
+  alicePortraitMesh.geometry = geo;
+  alicePivotGroup.position.set(0, 0.72 + (state.verticalOffset || 0), -0.25);
 }
 
 export function applyPortraitTextureToBillboard(tex, aspect, crossfade = true) {
-  if (!alicePortraitMat || !alicePrevMat) return;
-  if (crossfade && alicePortraitMat.map && alicePortraitMat.map !== tex) {
-    alicePrevMat.map = alicePortraitMat.map;
-    alicePrevMat.emissiveMap = alicePortraitMat.emissiveMap;
-    alicePrevMat.opacity = 1.0;
-    alicePrevMat.needsUpdate = true;
-    alicePrevMesh.visible = true;
-
-    alicePortraitMat.opacity = 0.0;
-    state.aliceAnim.crossfade = 0.0;
+  if (!aliceUniforms) return;
+  if (crossfade && aliceUniforms.uTexCurr.value && aliceUniforms.uTexCurr.value !== tex) {
+    aliceUniforms.uTexPrev.value = aliceUniforms.uTexCurr.value;
+    aliceUniforms.uTexCurr.value = tex;
+    aliceUniforms.uMix.value = state.reducedMotion ? 1.0 : 0.0;
+    state.aliceAnim.crossfade = state.reducedMotion ? 1.0 : 0.0;
   } else {
-    alicePrevMesh.visible = false;
-    alicePortraitMat.opacity = 1.0;
+    aliceUniforms.uTexCurr.value = tex;
+    aliceUniforms.uTexPrev.value = tex;
+    aliceUniforms.uMix.value = 1.0;
     state.aliceAnim.crossfade = 1.0;
   }
   state.portraitAspect = THREE.MathUtils.clamp(aspect, 0.45, 1.45);
-  alicePortraitMat.map = tex;
-  alicePortraitMat.emissiveMap = tex;
-  alicePortraitMat.needsUpdate = true;
   rebuildAliceGeometry();
   updateAliceRelighting();
 }
 
-const _relightTint = new THREE.Color();
-const _relightEmTint = new THREE.Color();
-
-export function updateAliceRelighting() {
-  if (!alicePortraitMat) return;
-  let emStr = 0.44, haloHex = 0xffc688, haloOp = 0.22;
-
-  if (state.mode === 'evening') {
-    if (state.lampOn) {
-      _relightTint.setHex(0xffd7b3); _relightEmTint.setHex(0xffc999); emStr = state.fairyOn ? 0.48 : 0.42; haloHex = 0xffb86c; haloOp = 0.26;
-    } else if (state.fairyOn) {
-      _relightTint.setHex(0xc9bedb); _relightEmTint.setHex(0xdcb89e); emStr = 0.36; haloHex = 0xffd088; haloOp = 0.20;
-    } else {
-      _relightTint.setHex(0x9cb0de); _relightEmTint.setHex(0x889ec9); emStr = 0.30; haloHex = 0x7a96d6; haloOp = 0.14;
-    }
-  } else if (state.mode === 'morning') {
-    _relightTint.setHex(state.lampOn ? 0xfff8ee : 0xf2f7ff); _relightEmTint.setHex(0xf5f9ff); emStr = 0.56; haloHex = 0xdbeeff; haloOp = 0.15;
-  } else {
-    _relightTint.setHex(0xffdfc2); _relightEmTint.setHex(0xffcfa3); emStr = state.lampOn ? 0.52 : 0.46; haloHex = 0xffbd75; haloOp = 0.28;
-  }
-
-  if (alicePortraitMat) {
-    alicePortraitMat.color.copy(_relightTint);
-    alicePortraitMat.emissive.copy(_relightEmTint);
-    alicePortraitMat.emissiveIntensity = emStr;
-  }
-  if (alicePrevMat) {
-    alicePrevMat.color.copy(_relightTint);
-    alicePrevMat.emissive.copy(_relightEmTint);
-    alicePrevMat.emissiveIntensity = emStr;
-  }
-  if (aliceRimHalo) {
-    aliceRimHalo.material.color.setHex(haloHex);
-    aliceRimHalo.material.opacity = haloOp;
-  }
+export function getProtectedPortraitTextures() {
+  return [aliceUniforms?.uTexCurr?.value, aliceUniforms?.uTexPrev?.value].filter(Boolean);
 }
 
-// Pre-allocated emotion kinetics table (avoids object allocation every frame)
-export const KINETICS_PRESETS = Object.freeze({
-  rage: Object.freeze({ breathRate: 3.6, breathAmp: 0.018, swayAmp: 0.008, droopY: 0.0, shake: 0.016, haloHex: 0xff4c58, particle: 'sparkle', hop: 0.02 }),
-  anger: Object.freeze({ breathRate: 3.6, breathAmp: 0.018, swayAmp: 0.008, droopY: 0.0, shake: 0.009, haloHex: 0xff4c58, particle: 'sparkle', hop: 0.02 }),
-  annoyed: Object.freeze({ breathRate: 2.3, breathAmp: 0.012, swayAmp: 0.022, droopY: -0.006, shake: 0.003, haloHex: 0xc278ff, particle: 'sparkle', hop: 0.015 }),
-  terror: Object.freeze({ breathRate: 4.0, breathAmp: 0.016, swayAmp: 0.006, droopY: -0.012, shake: 0.018, haloHex: 0x4de0d0, particle: 'sparkle', hop: 0.045 }),
-  fear: Object.freeze({ breathRate: 4.0, breathAmp: 0.016, swayAmp: 0.006, droopY: -0.012, shake: 0.010, haloHex: 0x4de0d0, particle: 'sparkle', hop: 0.045 }),
-  apprehension: Object.freeze({ breathRate: 4.0, breathAmp: 0.016, swayAmp: 0.006, droopY: -0.012, shake: 0.004, haloHex: 0x4de0d0, particle: 'sparkle', hop: 0.045 }),
-  excited: Object.freeze({ breathRate: 2.8, breathAmp: 0.016, swayAmp: 0.020, droopY: 0.012, shake: 0, haloHex: 0xffd266, particle: 'heart', hop: 0.055 }),
-  surprised: Object.freeze({ breathRate: 2.8, breathAmp: 0.016, swayAmp: 0.020, droopY: 0.012, shake: 0, haloHex: 0xffd266, particle: 'sparkle', hop: 0.055 }),
-  grief: Object.freeze({ breathRate: 1.25, breathAmp: 0.014, swayAmp: 0.007, droopY: -0.026, shake: 0.005, haloHex: 0x6c9ef0, particle: 'sparkle', hop: 0.008 }),
-  sad: Object.freeze({ breathRate: 1.25, breathAmp: 0.014, swayAmp: 0.007, droopY: -0.026, shake: 0, haloHex: 0x6c9ef0, particle: 'sparkle', hop: 0.008 }),
-  happy: Object.freeze({ breathRate: 2.2, breathAmp: 0.013, swayAmp: 0.028, droopY: 0.006, shake: 0, haloHex: 0xff85a8, particle: 'heart', hop: 0.042 }),
-  pensive: Object.freeze({ breathRate: 1.4, breathAmp: 0.009, swayAmp: 0.024, droopY: -0.014, shake: 0, haloHex: 0xb6a4dc, particle: 'sparkle', hop: 0.012 }),
-  default: Object.freeze({ breathRate: 2.0, breathAmp: 0.011, swayAmp: 0.015, droopY: 0, shake: 0, haloHex: 0xffc688, particle: 'sparkle', hop: 0.032 }),
-});
-
-export const KINETICS_BY_EXPR = Object.freeze({
-  rage: KINETICS_PRESETS.rage,
-  anger: KINETICS_PRESETS.anger,
-  aggressiveness: KINETICS_PRESETS.anger,
-  loathing: KINETICS_PRESETS.anger,
-  annoyance: KINETICS_PRESETS.annoyed,
-  disgust: KINETICS_PRESETS.annoyed,
-  contempt: KINETICS_PRESETS.annoyed,
-  terror: KINETICS_PRESETS.terror,
-  fear: KINETICS_PRESETS.fear,
-  apprehension: KINETICS_PRESETS.apprehension,
-  ecstasy: KINETICS_PRESETS.excited,
-  excited: KINETICS_PRESETS.excited,
-  surprise: KINETICS_PRESETS.surprised,
-  amazement: KINETICS_PRESETS.surprised,
-  awe: KINETICS_PRESETS.surprised,
-  grief: KINETICS_PRESETS.grief,
-  sadness: KINETICS_PRESETS.sad,
-  disappointment: KINETICS_PRESETS.sad,
-  remorse: KINETICS_PRESETS.sad,
-  love: KINETICS_PRESETS.happy,
-  admiration: KINETICS_PRESETS.happy,
-  joy: KINETICS_PRESETS.happy,
-  happy: KINETICS_PRESETS.happy,
-  optimism: KINETICS_PRESETS.happy,
-  boredom: KINETICS_PRESETS.pensive,
-  distraction: KINETICS_PRESETS.pensive,
-  pensiveness: KINETICS_PRESETS.pensive,
-  thinking: KINETICS_PRESETS.pensive,
-  submission: KINETICS_PRESETS.pensive,
-});
-
-export function getEmotionKinetics(exprKey) {
-  return KINETICS_BY_EXPR[exprKey || state.expression] || KINETICS_PRESETS.default;
+export function updateAliceRelighting() {
+  syncLightAndAtmosphereTargets(false);
 }
 
 export function triggerAliceBounce() {
@@ -855,110 +730,207 @@ export function triggerAliceBounce() {
   }
   if (state.reducedMotion) return;
   state.aliceAnim.bounceTime = 1.0;
-  state.aliceAnim.tiltImpulse = (Math.random() > 0.5 ? 1 : -1) * (kin.hop > 0.04 ? 0.11 : 0.075);
+  state.aliceAnim.tiltImpulse = (Math.random() > 0.5 ? 1 : -1) * (kin.hop > 0.04 ? 0.10 : 0.07);
   state.aliceAnim.glowBoost = 1.0;
   if (kin.shake > 0) state.aliceAnim.shakeTime = 1.0;
   spawnEmotionParticles(kin.particle, kin.hop > 0.04 ? 6 : 4);
 }
 
-// =========================================================================
-// 9. PARTICLES (MUG STEAM, EMOTION SPARKLES/HEARTS, DUST MOTES)
-// =========================================================================
-const emotionTextures = {
-  sparkle: createParticleSymbolTex('✦', '#ffe399'),
-  heart: createParticleSymbolTex('♥', '#ff7b96'),
-  note: createParticleSymbolTex('♪', '#a8d8ff'),
-};
-const _defaultParticleOrigin = new THREE.Vector3(0, 1.48, -0.22);
-let steamGlowTex = null;
-
-export function buildAtmosphericParticles() {
-  steamGlowTex = createGlowTex('rgba(255, 248, 240, 1)');
-  for (let i = 0; i < 10; i++) {
-    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: steamGlowTex, transparent: true, opacity: 0, depthWrite: false }));
-    sp.renderOrder = 4; resetSteam(sp, Math.random());
-    scene.add(sp); steamParticles.push(sp);
-  }
-
-  const cnt = 64;
-  const geo = new THREE.BufferGeometry();
-  const pos = new Float32Array(cnt * 3);
-  for (let i = 0; i < cnt; i++) {
-    pos[i * 3] = (Math.random() - 0.5) * 4.2;
-    pos[i * 3 + 1] = 0.6 + Math.random() * 2.0;
-    pos[i * 3 + 2] = -2.2 + Math.random() * 3.2;
-  }
-  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  dustMotes = new THREE.Points(geo, new THREE.PointsMaterial({
-    size: 0.028, map: createGlowTex('rgba(255, 236, 190, 1)'), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false,
-  }));
-  scene.add(dustMotes);
-}
-
-export function resetSteam(sp, p = 0, boost = false) {
-  sp.userData = {
-    age: p * 2.3, life: 2.1 + Math.random() * 0.8,
-    vx: (Math.random() - 0.5) * 0.016, vy: (boost ? 0.14 : 0.075) + Math.random() * 0.03,
-    vz: (Math.random() - 0.5) * 0.016, baseScale: boost ? 0.14 : 0.09,
-  };
-  sp.position.set(0.49 + (Math.random() - 0.5) * 0.025, 0.90 + p * 0.2, 0.34 + (Math.random() - 0.5) * 0.025);
-}
-
 export function puffExtraSteam() {
   if (state.reducedMotion) return;
   markActiveInteraction();
-  if (!steamGlowTex) steamGlowTex = createGlowTex('rgba(255, 248, 240, 1)');
-  for (let i = 0; i < 7; i++) {
-    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: steamGlowTex, transparent: true, opacity: 0.42, depthWrite: false }));
-    sp.renderOrder = 4; resetSteam(sp, 0, true); sp.userData.temp = true;
-    scene.add(sp); steamParticles.push(sp);
-  }
+  steamBoost = 1.0;
 }
 
-export function spawnEmotionParticles(type = 'sparkle', count = 4, origin = _defaultParticleOrigin) {
-  if (state.reducedMotion) return;
+export function spawnEmotionParticles(type = 'sparkle', count = 5, origin) {
+  if (state.reducedMotion || !emotionPool) return;
   markActiveInteraction();
-  const tex = emotionTextures[type] || emotionTextures.sparkle;
-  for (let i = 0; i < count; i++) {
-    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, opacity: 1, depthWrite: false }));
-    sp.renderOrder = 5;
-    sp.position.set(origin.x + (Math.random() - 0.5) * 0.38, origin.y + (Math.random() - 0.3) * 0.16, origin.z + (Math.random() - 0.5) * 0.14);
-    const s = 0.075 + Math.random() * 0.04; sp.scale.set(s, s, 1);
-    sp.userData = { age: 0, life: 1.35 + Math.random() * 0.5, vx: (Math.random() - 0.5) * 0.13, vy: 0.22 + Math.random() * 0.14, wobble: Math.random() * 6.28 };
-    scene.add(sp); emotionParticles.push(sp);
-  }
+  emotionPool.spawn(type, count, origin || { x: 0, y: 1.48, z: -0.20 });
 }
 
-// =========================================================================
-// 10. INTERACTIVE ROOM ACTIONS, BOTTOM SHEETS & 9:16 SELFIE MODE
-// =========================================================================
 export function updateLampVisuals() {
-  deskSpotLight.intensity = state.lampOn ? (state.mode === 'evening' ? 2.85 : 1.3) : 0;
-  deskBulbMesh.material.emissiveIntensity = state.lampOn ? 3.0 : 0.05;
-  deskLampGlowSprite.visible = state.lampOn;
+  targetAtm.lampTarget = state.lampOn ? 1.0 : 0.0;
+  _bakeStaticShadows();
   const btn = document.getElementById('room-toggle-lamp');
-  btn.classList.toggle('active', state.lampOn);
-  btn.setAttribute('aria-pressed', String(state.lampOn));
-  document.getElementById('room-lamp-state').textContent = state.lampOn ? 'ON' : 'OFF';
+  if (btn) {
+    btn.classList.toggle('active', state.lampOn);
+    btn.setAttribute('aria-pressed', String(state.lampOn));
+  }
+  const lbl = document.getElementById('room-lamp-state');
+  if (lbl) lbl.textContent = state.lampOn ? 'ON' : 'OFF';
 }
 
 export function updateFairyVisuals() {
-  fairyLightPoint.intensity = state.fairyOn ? (state.mode === 'evening' ? 1.15 : 0.35) : 0;
-  fairyBulbs.forEach((b) => {
-    b.mat.emissiveIntensity = state.fairyOn ? 2.2 : 0.05;
-    b.halo.visible = state.fairyOn;
-  });
+  targetAtm.fairyTarget = state.fairyOn ? 1.0 : 0.0;
   const btn = document.getElementById('room-toggle-fairy');
-  btn.classList.toggle('active', state.fairyOn);
-  btn.setAttribute('aria-pressed', String(state.fairyOn));
-  document.getElementById('room-fairy-state').textContent = state.fairyOn ? 'ON' : 'OFF';
+  if (btn) {
+    btn.classList.toggle('active', state.fairyOn);
+    btn.setAttribute('aria-pressed', String(state.fairyOn));
+  }
+  const lbl = document.getElementById('room-fairy-state');
+  if (lbl) lbl.textContent = state.fairyOn ? 'ON' : 'OFF';
+}
+
+export function setRadioLightVisuals(playing) {
+  targetAtm.radioTarget = playing ? 1.0 : 0.0;
+}
+
+export function applySceneAtmosphereLighting(mode) {
+  const m = MODE_PRESETS[mode] || MODE_PRESETS.evening;
+  targetAtm.mode = mode || 'evening';
+  audioEngine.setAtmosphere(targetAtm.mode);
+  _bakeStaticShadows();
+  return { defaultLamp: m.defaultLamp, defaultFairy: m.defaultFairy };
+}
+
+export function setRainMode(mode = 'auto') {
+  const next = ['auto', 'on', 'off'].includes(mode) ? mode : 'auto';
+  state.rainMode = next;
+  audioEngine.setRainMode(next);
+  markActiveInteraction();
+  return next;
+}
+
+export function setBypassHDR(enabled) {
+  const requested = Boolean(enabled);
+  if (composer) {
+    const actual = composer.setBypassHDR(requested);
+    state.bypassHDR = actual;
+    _syncDirectOutputShaders();
+    markActiveInteraction();
+    return { bypassHDR: actual, hdrSupported: composer.hdrSupported };
+  }
+  state.bypassHDR = requested;
+  return { bypassHDR: requested, hdrSupported: true };
+}
+
+export function setLowRamMode(enabled, { lowRamVramSlots } = {}) {
+  const next = Boolean(enabled);
+  state.lowRamMode = next;
+  if (composer) {
+    state.bypassHDR = composer.setLowRamMode(next);
+    _syncDirectOutputShaders();
+  } else {
+    state.bypassHDR = next;
+  }
+  if (survival) {
+    const nextDpr = survival.setLowRamMode(next, { width: window.innerWidth, height: window.innerHeight });
+    resizeStudyRoom(nextDpr);
+  }
+  const evicted = portraitCacheManager.setLowRamMode(next, getProtectedPortraitTextures(), lowRamVramSlots);
+  markActiveInteraction();
+  return { lowRamMode: next, bypassHDR: state.bypassHDR, evicted, capacity: portraitCacheManager.getCapacity() };
+}
+
+export function syncAffectiveToSceneAndAudio(affective = state.affective) {
+  audioEngine.setAffectiveState(affective);
+}
+
+export function resizeStudyRoom(dpr) {
+  if (!camera || !renderer || !composer) return;
+  const w = Math.max(1, window.innerWidth);
+  const h = Math.max(1, window.innerHeight);
+  const safeDpr = survival?.clampDprForViewport
+    ? survival.clampDprForViewport(dpr, w, h)
+    : (Number.isFinite(dpr) ? dpr : 1.0);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  renderer.setPixelRatio(safeDpr);
+  renderer.setSize(w, h);
+  composer.setSize(w * safeDpr, h * safeDpr);
+}
+
+/**
+ * Pure, testable 9:16 Selfie Capture working cleanly in BOTH Filmic HDR (bypassHDR: false)
+ * and Fast Direct / Low-RAM (bypassHDR: true) modes without leaving blank pixels or stuck DPR.
+ */
+export function capture916SelfieFromComposer({
+  renderer: r,
+  composer: comp,
+  scene: sc,
+  camera: cam,
+  syncDirectOutput = null,
+  lowRamMode = false,
+  width = (typeof window !== 'undefined' ? window.innerWidth : 1080),
+  height = (typeof window !== 'undefined' ? window.innerHeight : 1920),
+}) {
+  const w = Math.max(1, width);
+  const h = Math.max(1, height);
+  const prevDpr = typeof r.getPixelRatio === 'function' ? r.getPixelRatio() : 1.0;
+  const safeAreaCap = Math.sqrt(3_200_000 / Math.max(1, w * h));
+  const captureDpr = lowRamMode
+    ? prevDpr
+    : Math.max(prevDpr, Math.min(2.0, 1.75, safeAreaCap));
+  const didResize = Math.abs(captureDpr - prevDpr) > 0.05;
+
+  try {
+    if (didResize) {
+      r.setPixelRatio(captureDpr);
+      r.setSize(w, h, false);
+      comp.setSize(w * captureDpr, h * captureDpr);
+    }
+    syncDirectOutput?.();
+    comp.render(sc, cam);
+
+    const src = r.domElement;
+    const srcW = Math.max(1, src.width || Math.round(w * captureDpr));
+    const srcH = Math.max(1, src.height || Math.round(h * captureDpr));
+    const targetAspect = 9 / 16;
+    const srcAspect = srcW / srcH;
+
+    let cw, ch, cx, cy;
+    if (srcAspect > targetAspect) {
+      ch = srcH;
+      cw = Math.round(ch * targetAspect);
+      cx = Math.round((srcW - cw) / 2);
+      cy = 0;
+    } else {
+      cw = srcW;
+      ch = Math.round(cw / targetAspect);
+      cx = 0;
+      cy = Math.round((srcH - ch) / 2);
+    }
+
+    const out = document.createElement('canvas');
+    out.width = 1080;
+    out.height = 1920;
+    const ctx = out.getContext('2d');
+    ctx.drawImage(src, cx, cy, cw, ch, 0, 0, 1080, 1920);
+
+    const vig = ctx.createRadialGradient(540, 960, 420, 540, 960, 1180);
+    vig.addColorStop(0, 'rgba(0,0,0,0)');
+    vig.addColorStop(1, 'rgba(12,6,10,0.22)');
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, 1080, 1920);
+
+    return out.toDataURL('image/png');
+  } finally {
+    if (didResize) {
+      r.setPixelRatio(prevDpr);
+      r.setSize(w, h, false);
+      comp.setSize(w * prevDpr, h * prevDpr);
+    }
+  }
+}
+
+export function capture916SelfieDataUrl() {
+  if (!renderer || !composer || !scene || !camera) return '';
+  return capture916SelfieFromComposer({
+    renderer,
+    composer,
+    scene,
+    camera,
+    syncDirectOutput: _syncDirectOutputShaders,
+    lowRamMode: Boolean(state.lowRamMode),
+    width: window.innerWidth,
+    height: window.innerHeight,
+  });
 }
 
 // =========================================================================
-// 14. BATTERY-AWARE ANIMATION LOOP (VISIBILITY PAUSE + IDLE THROTTLING)
+// ANIMATION LOOP (Visibility Pause + Closed-Loop 60 FPS Dynamic DPR Watchdog)
 // =========================================================================
 const clock = new THREE.Clock();
-let lastSkyTick = 0;
 let rafId = null;
 let lastRenderMs = 0;
 
@@ -988,24 +960,20 @@ export function animate(nowMs = performance.now()) {
     || state.aliceAnim.crossfade < 1.0
     || state.aliceAnim.bounceTime > 0
     || state.aliceAnim.shakeTime > 0
-    || emotionParticles.length > 0
     || (nowMs - state.lastInteractionTime < 2000);
 
-  // Throttle idle redraws (reduced motion -> ~4fps when idle, mobile portrait -> ~30fps when idle, full 60fps when interacting)
-  if (!isActive) {
-    const minInterval = state.reducedMotion ? 250 : (isPortraitViewport() ? 32 : 0);
-    if (minInterval > 0 && (nowMs - lastRenderMs) < minInterval) {
-      return;
-    }
+  if (!isActive && state.reducedMotion) {
+    if ((nowMs - lastRenderMs) < 250) return;
   }
+  const frameDeltaMs = lastRenderMs > 0 ? Math.max(4, nowMs - lastRenderMs) : 16.67;
   lastRenderMs = nowMs;
 
   const dt = Math.min(clock.getDelta(), 0.05);
   const t = clock.getElapsedTime();
 
-  // 1. Smooth Camera Preset / Bottom-Sheet Framing Lerp
+  // 1. Camera Preset Lerp
   if (camAnim.active) {
-    camAnim.progress = Math.min(1, camAnim.progress + dt * 2.4);
+    camAnim.progress = Math.min(1, camAnim.progress + dt * 2.5);
     const ease = 1 - Math.pow(1 - camAnim.progress, 3);
     camera.position.lerpVectors(camAnim.startPos, camAnim.endPos, ease);
     controls.target.lerpVectors(camAnim.startTarget, camAnim.endTarget, ease);
@@ -1013,23 +981,28 @@ export function animate(nowMs = performance.now()) {
     camera.updateProjectionMatrix();
     if (camAnim.progress >= 1) camAnim.active = false;
   }
-
   controls.update();
 
-  // 2. Dual-Layer Expression Crossfade (~350ms, instant under reduced motion)
-  if (state.aliceAnim.crossfade < 1.0 && alicePortraitMat && alicePrevMat) {
-    state.aliceAnim.crossfade = state.reducedMotion
-      ? 1.0
-      : Math.min(1.0, state.aliceAnim.crossfade + dt * 2.9);
-    const cf = state.aliceAnim.crossfade;
-    const s = cf * cf * (3 - 2 * cf);
-    alicePortraitMat.opacity = s;
-    alicePrevMat.opacity = 1.0 - s;
-    if (cf >= 1.0) alicePrevMesh.visible = false;
+  // Update stereo audio panning gently as user orbits around the room
+  if (audioEngine?.playing) {
+    const az = Math.atan2(camera.position.x, Math.max(0.2, camera.position.z + 0.25));
+    audioEngine.updateSpatialCamera(az);
   }
 
-  // 3. 2.5D Alice Cylindrical Y-Axis Billboarding, Breathing & Spring Bounce
-  if (alicePivotGroup && aliceMotionGroup) {
+  // 2. Smooth atmosphere, lights, 10/10 Window Sky & Rain-on-Glass
+  _applySmoothedAtmosphere(t, dt);
+
+  // 3. Single-Mesh GPU Expression Crossfade (~150ms crisp transition)
+  if (state.aliceAnim.crossfade < 1.0 && aliceUniforms) {
+    state.aliceAnim.crossfade = state.reducedMotion ? 1.0 : Math.min(1.0, state.aliceAnim.crossfade + dt * 6.8);
+    aliceUniforms.uMix.value = state.aliceAnim.crossfade;
+    if (state.aliceAnim.crossfade >= 1.0) {
+      aliceUniforms.uTexPrev.value = aliceUniforms.uTexCurr.value;
+    }
+  }
+
+  // 4. 2.5D Alice Cylindrical Y-Axis Billboarding, Breathing & Spring Bounce
+  if (alicePivotGroup && aliceMotionGroup && aliceUniforms) {
     const dx = camera.position.x - alicePivotGroup.position.x;
     const dz = camera.position.z - alicePivotGroup.position.z;
     const camAngleY = Math.atan2(dx, dz);
@@ -1039,171 +1012,100 @@ export function animate(nowMs = performance.now()) {
       : THREE.MathUtils.clamp(camAngleY * 0.30, -0.34, 0.34) + (state.reducedMotion ? 0 : state.pointer.x * 0.03);
 
     const diff = Math.atan2(Math.sin(targetY - alicePivotGroup.rotation.y), Math.cos(targetY - alicePivotGroup.rotation.y));
-    alicePivotGroup.rotation.y += diff * (state.reducedMotion ? 1 : Math.min(1, dt * 6.8));
+    alicePivotGroup.rotation.y += diff * (state.reducedMotion ? 1 : (1 - Math.exp(-dt * 7.5)));
 
+    const kin = getEmotionKinetics(state.expression);
     if (state.reducedMotion) {
-      aliceMotionGroup.scale.set(1.0, 1.0, 1.0);
+      aliceUniforms.uBreathAmp.value = 0;
+      aliceMotionGroup.scale.set(1, 1, 1);
       aliceMotionGroup.position.set(0, 0, 0);
       aliceMotionGroup.rotation.z = 0;
       state.aliceAnim.bounceTime = 0;
       state.aliceAnim.shakeTime = 0;
+      state.aliceAnim.glowBoost = 0;
     } else {
-      const kin = getEmotionKinetics(state.expression);
-      const breath = Math.sin(t * kin.breathRate);
-      let sy = 1.0 + breath * kin.breathAmp;
-      let sx = 1.0 - breath * (kin.breathAmp * 0.36);
+      aliceUniforms.uBreathPhase.value = t * kin.breathRate;
+      aliceUniforms.uBreathAmp.value = kin.breathAmp;
+
+      let sy = 1.0 + Math.sin(t * kin.breathRate) * (kin.breathAmp * 0.45);
+      let sx = 1.0 - Math.sin(t * kin.breathRate) * (kin.breathAmp * 0.16);
       let py = kin.droopY;
       let px = 0.0;
       let rz = Math.sin(t * 0.95) * kin.swayAmp;
 
       if (state.aliceAnim.bounceTime > 0) {
-        state.aliceAnim.bounceTime = Math.max(0, state.aliceAnim.bounceTime - dt * 1.75);
+        state.aliceAnim.bounceTime = Math.max(0, state.aliceAnim.bounceTime - dt * 1.85);
         const env = Math.sin(state.aliceAnim.bounceTime * Math.PI);
         const hop = Math.sin(state.aliceAnim.bounceTime * Math.PI * 2) * env;
         py += Math.max(0, hop) * kin.hop;
-        sy += env * 0.032;
-        sx += env * 0.018;
+        sy += env * 0.028;
+        sx += env * 0.015;
         rz += state.aliceAnim.tiltImpulse * env;
       }
-
       if (state.aliceAnim.shakeTime > 0 || kin.shake >= 0.010) {
-        state.aliceAnim.shakeTime = Math.max(0, state.aliceAnim.shakeTime - dt * 1.2);
+        state.aliceAnim.shakeTime = Math.max(0, state.aliceAnim.shakeTime - dt * 1.25);
         const amp = kin.shake * (0.45 + 0.55 * state.aliceAnim.shakeTime);
         px = Math.sin(t * 42.0) * amp;
         rz += Math.cos(t * 36.0) * amp * 1.4;
       }
-
       aliceMotionGroup.scale.set(sx, sy, 1.0);
-      aliceMotionGroup.position.x = THREE.MathUtils.lerp(aliceMotionGroup.position.x, px, dt * 18);
-      aliceMotionGroup.position.y = THREE.MathUtils.lerp(aliceMotionGroup.position.y, py, dt * 10);
-      aliceMotionGroup.rotation.z = THREE.MathUtils.lerp(aliceMotionGroup.rotation.z, rz, dt * 8);
-    }
+      aliceMotionGroup.position.x = expDamp(aliceMotionGroup.position.x, px, 18, dt);
+      aliceMotionGroup.position.y = expDamp(aliceMotionGroup.position.y, py, 10, dt);
+      aliceMotionGroup.rotation.z = expDamp(aliceMotionGroup.rotation.z, rz, 8, dt);
 
-    if (state.aliceAnim.glowBoost > 0) {
-      state.aliceAnim.glowBoost = state.reducedMotion ? 0 : Math.max(0, state.aliceAnim.glowBoost - dt * 1.15);
-      if (aliceRimHalo) aliceRimHalo.scale.setScalar(1.06 + state.aliceAnim.glowBoost * 0.24);
-    }
-  }
-
-  // 4. Fairy Lights Twinkle & Radio Glow
-  if (state.fairyOn && !state.reducedMotion) {
-    fairyBulbs.forEach((b) => {
-      const tw = 0.72 + 0.28 * Math.sin(t * 2.3 + b.phase);
-      b.mat.emissiveIntensity = (state.mode === 'evening' ? 2.3 : 1.0) * tw;
-      b.halo.material.opacity = (state.mode === 'evening' ? 0.72 : 0.3) * tw;
-    });
-  }
-  if (state.audioPlaying && radioGlowLight && !state.reducedMotion) {
-    radioGlowLight.intensity = 1.05 + Math.sin(t * 3.1) * 0.28;
-  }
-
-  // 5. Rising Mug Steam
-  if (!state.reducedMotion) {
-    for (let i = steamParticles.length - 1; i >= 0; i--) {
-      const sp = steamParticles[i];
-      const ud = sp.userData;
-      ud.age += dt;
-      if (ud.age >= ud.life) {
-        if (ud.temp) {
-          scene.remove(sp); sp.material.dispose(); steamParticles.splice(i, 1);
-          continue;
-        }
-        resetSteam(sp, 0, false);
+      if (state.aliceAnim.glowBoost > 0) {
+        state.aliceAnim.glowBoost = Math.max(0, state.aliceAnim.glowBoost - dt * 1.25);
+        aliceUniforms.uGlowBoost.value = state.aliceAnim.glowBoost;
+        aliceRimHalo.scale.setScalar(1.05 + state.aliceAnim.glowBoost * 0.22);
+      } else {
+        aliceUniforms.uGlowBoost.value = 0;
       }
-      const p = ud.age / ud.life;
-      sp.position.x += ud.vx * dt + Math.sin(t * 2.1 + i) * 0.0004;
-      sp.position.y += ud.vy * dt;
-      sp.position.z += ud.vz * dt;
-      const sc = ud.baseScale * (0.65 + p * 1.4);
-      sp.scale.set(sc, sc, 1);
-      sp.material.opacity = Math.sin(p * Math.PI) * (ud.temp ? 0.42 : 0.24);
+
+      if (arch?.pothosFoliage) {
+        arch.pothosFoliage.rotation.z = Math.sin(t * 1.15) * 0.028;
+        arch.pothosFoliage.rotation.x = Math.cos(t * 0.85) * 0.018;
+      }
     }
   }
 
-  // 6. Floating Sparkles / Hearts / Music Notes
-  for (let i = emotionParticles.length - 1; i >= 0; i--) {
-    const sp = emotionParticles[i];
-    const ud = sp.userData;
-    ud.age += dt;
-    if (ud.age >= ud.life) {
-      scene.remove(sp); sp.material.dispose(); emotionParticles.splice(i, 1);
-      continue;
-    }
-    const p = ud.age / ud.life;
-    sp.position.y += ud.vy * dt;
-    sp.position.x += (ud.vx + Math.sin(t * 5 + ud.wobble) * 0.075) * dt;
-    sp.material.opacity = 1 - Math.pow(p, 1.8);
+  // 5. Stateless GPU Mug Steam + Emotion Particle Pool
+  steamBoost = Math.max(0, steamBoost - dt * 0.62);
+  if (gpuSteam) {
+    gpuSteam.uniforms.uTime.value = state.reducedMotion ? 0 : t;
+    gpuSteam.uniforms.uBoost.value = steamBoost;
+    gpuSteam.uniforms.uPixelRatio.value = renderer.getPixelRatio();
   }
+  emotionPool?.update(t, renderer.getPixelRatio());
 
-  // 7. Dust Motes, Window Sky & Live 3D Wall Clock Hands
+  // 6. Live 3D Wall Clock Hands & 3D Overlays
   updateWallClockHands(new Date());
-  if (!state.reducedMotion) {
-    if (dustMotes && dustMotes.material.opacity > 0.01) dustMotes.rotation.y = t * 0.02;
-    if (t - lastSkyTick > 0.08) { lastSkyTick = t; updateWindowSky(t); }
-  }
-
-  // 8. 3D-Tracked Overlays
   appHooks.update3DOverlays?.();
 
-  renderer.render(scene, camera);
+  // 7. Single-MSAA Filmic HDR Composite (or Direct bypassHDR) + 60 FPS Watchdog Tick
+  composer.render(scene, camera);
+  survival?.tick(frameDeltaMs / 1000, {
+    sceneDrawCalls: composer.lastSceneDrawCalls,
+    msaaSamples: composer.isBypassingHDR() ? 0 : composer.msaaSamples,
+    cacheSize: portraitCacheManager.getVramCount(),
+    cacheMax: portraitCacheManager.getCapacity(),
+    bypassHDR: composer.isBypassingHDR(),
+  });
 }
+
 export function getSceneHandles() {
   return {
     scene,
     camera,
     renderer,
+    composer,
+    survival,
     controls,
     raycaster,
     interactables,
     alicePivotGroup,
-    alicePortraitMat,
-    alicePrevMat,
+    alicePortraitMat: alicePortraitMatShim,
+    alicePrevMat: alicePrevMatShim,
+    aliceUniforms,
+    windowSkyUniforms: arch?.windowSky?.uniforms || null,
   };
-}
-
-export function setRadioLightVisuals(playing) {
-  if (radioGlowLight) radioGlowLight.intensity = playing ? 1.25 : 0;
-  if (radioDialMat) radioDialMat.emissiveIntensity = playing ? 2.0 : 0.45;
-}
-
-export function applySceneAtmosphereLighting(mode) {
-  let defaultLamp = true;
-  let defaultFairy = true;
-
-  if (mode === 'evening') {
-    scene.background.setHex(0x100c14);
-    scene.fog.color.setHex(0x130e17); scene.fog.density = 0.08;
-    ambientLight.color.setHex(0x4a3d5c); ambientLight.intensity = 0.58;
-    hemiLight.color.setHex(0x6b6090); hemiLight.groundColor.setHex(0x2a1f1d); hemiLight.intensity = 0.54;
-    sunLight.color.setHex(0x88a4ff); sunLight.intensity = 0.55;
-    windowFillLight.color.setHex(0x4d60ad); windowFillLight.intensity = 0.65;
-    laptopScreenLight.intensity = 0.52;
-    sunShaftMesh.material.opacity = 0;
-    if (dustMotes) dustMotes.material.opacity = 0.14;
-    defaultLamp = true; defaultFairy = true;
-  } else if (mode === 'morning') {
-    scene.background.setHex(0x9ec8eb);
-    scene.fog.color.setHex(0xd4e2ec); scene.fog.density = 0.032;
-    ambientLight.color.setHex(0xdce8f8); ambientLight.intensity = 0.92;
-    hemiLight.color.setHex(0xfff8ee); hemiLight.groundColor.setHex(0x876f5c); hemiLight.intensity = 0.95;
-    sunLight.color.setHex(0xfff1d6); sunLight.intensity = 2.1;
-    windowFillLight.color.setHex(0xcbe6ff); windowFillLight.intensity = 1.45;
-    laptopScreenLight.intensity = 0.18;
-    sunShaftMesh.material.color.setHex(0xfff2d6); sunShaftMesh.material.opacity = 0.095;
-    if (dustMotes) dustMotes.material.opacity = 0.35;
-    defaultLamp = false; defaultFairy = false;
-  } else {
-    scene.background.setHex(0x36242b);
-    scene.fog.color.setHex(0x4a322d); scene.fog.density = 0.045;
-    ambientLight.color.setHex(0xd99e7c); ambientLight.intensity = 0.78;
-    hemiLight.color.setHex(0xffd2a6); hemiLight.groundColor.setHex(0x52392d); hemiLight.intensity = 0.85;
-    sunLight.color.setHex(0xffb56b); sunLight.intensity = 2.0;
-    windowFillLight.color.setHex(0xffb878); windowFillLight.intensity = 1.35;
-    laptopScreenLight.intensity = 0.28;
-    sunShaftMesh.material.color.setHex(0xffc987); sunShaftMesh.material.opacity = 0.13;
-    if (dustMotes) dustMotes.material.opacity = 0.62;
-    defaultLamp = true; defaultFairy = true;
-  }
-
-  return { defaultLamp, defaultFairy };
 }

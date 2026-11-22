@@ -15,6 +15,11 @@ import {
   normalizeAffectiveState,
   getBaselineForProfile,
 } from '../affective/affectiveEngine.js';
+import {
+  PortraitCacheManager,
+  VRAM_CACHE_CAPACITY,
+  LOCAL_LLM_VRAM_CACHE_CAPACITY,
+} from '../engine/portraitCacheManager.js';
 
 // Runtime UI/scene hook registry wired by src/main.js to keep module dependencies strictly acyclic
 export const appHooks = {};
@@ -46,6 +51,9 @@ export function createDefaultSessionSlice() {
     fairyOn: true,
     userToggledLamp: false,
     userToggledFairy: false,
+    rainMode: 'auto',
+    bypassHDR: false,
+    lowRamMode: false,
     trackingMode: 'follow',
     cutoutAlgo: 'chroma',
     tolerance: 48,
@@ -98,6 +106,9 @@ export const state = {
   lastAutoSlotId: '',            // Tracks last auto-applied `${tab}:${dayIdx}` slot
   voiceEnabled: true,            // Short emotion voice cue reactions
   voiceVolume: 0.85,             // 0.1..1.0 voice cue loudness
+  rainMode: 'auto',              // 'auto' | 'on' | 'off' (controls GLSL Window Rain + Lo-Fi Rain wash)
+  bypassHDR: false,              // Direct ACES+sRGB rendering (disposes offscreen HDR FBOs)
+  lowRamMode: false,             // Local-LLM / low-RAM mode (implies bypassHDR + 6-slot portrait LRU)
 
   referencePhoto: null,          // { id, name, base64, mimeType, dataUrl, imgElement, isDefault }
   refUseMode: 'ai',              // 'ai' | 'direct'
@@ -263,6 +274,9 @@ export function buildSessionPayload() {
     fairyOn: Boolean(state.fairyOn),
     userToggledLamp: Boolean(state.userToggledLamp),
     userToggledFairy: Boolean(state.userToggledFairy),
+    rainMode: ['auto', 'on', 'off'].includes(state.rainMode) ? state.rainMode : 'auto',
+    bypassHDR: Boolean(state.bypassHDR),
+    lowRamMode: Boolean(state.lowRamMode),
     trackingMode: state.trackingMode,
     cutoutAlgo: state.cutoutAlgo,
     tolerance: Number(state.tolerance),
@@ -339,6 +353,7 @@ export function saveMemoriesToStorage() {
 }
 
 export function saveAffectiveState() {
+  appHooks.onAffectiveStateChanged?.(state.affective);
   return saveAllCharactersToStorage();
 }
 
@@ -525,6 +540,9 @@ export function applySessionData(sess) {
   if (typeof sess.fairyOn === 'boolean') state.fairyOn = sess.fairyOn;
   if (typeof sess.userToggledLamp === 'boolean') state.userToggledLamp = sess.userToggledLamp;
   if (typeof sess.userToggledFairy === 'boolean') state.userToggledFairy = sess.userToggledFairy;
+  if (['auto', 'on', 'off'].includes(sess.rainMode)) state.rainMode = sess.rainMode;
+  if (typeof sess.bypassHDR === 'boolean') state.bypassHDR = sess.bypassHDR;
+  if (typeof sess.lowRamMode === 'boolean') state.lowRamMode = sess.lowRamMode;
   if (sess.trackingMode === 'follow' || sess.trackingMode === 'parallax') state.trackingMode = sess.trackingMode;
   if (sess.cutoutAlgo === 'chroma' || sess.cutoutAlgo === 'feather') state.cutoutAlgo = sess.cutoutAlgo;
   if (Number.isFinite(sess.tolerance)) state.tolerance = Math.min(95, Math.max(14, sess.tolerance));
@@ -976,8 +994,36 @@ export function importBackupJson(rawText) {
   };
 }
 
-// Caches with WebGL texture disposal tracking
-export const expressionCache = new Map(); // key -> { rawImage, chromaHint, texture, thumbUrl, aspect, isAI }
+// Resizable LRU GPU texture cache (18 default / 6 low-RAM) protecting active crossfade textures
+export const portraitCacheManager = new PortraitCacheManager({
+  maxVramSlots: VRAM_CACHE_CAPACITY,
+  lowRamVramSlots: LOCAL_LLM_VRAM_CACHE_CAPACITY,
+});
+
+function _getProtectedTextures() {
+  return appHooks.getProtectedPortraitTextures?.() || [];
+}
+
+// Map-compatible facade backed by PortraitCacheManager so all callers get bounded GPU VRAM LRU eviction
+export const expressionCache = {
+  get size() { return portraitCacheManager.getVramCount(); },
+  has(key) { return portraitCacheManager.has(key); },
+  get(key) { return portraitCacheManager.get(key) || undefined; },
+  set(key, entry) {
+    portraitCacheManager.set(key, entry, _getProtectedTextures());
+    return this;
+  },
+  delete(key) { return portraitCacheManager.delete(key, _getProtectedTextures()); },
+  clear(opts) { portraitCacheManager.clear(_getProtectedTextures(), opts); },
+  getThumb(key) { return portraitCacheManager.getThumb(key); },
+  setCapacity(cap) { return portraitCacheManager.setCapacity(cap, _getProtectedTextures()); },
+  setLowRamMode(enabled, override) { return portraitCacheManager.setLowRamMode(enabled, _getProtectedTextures(), override); },
+  getStats() { return portraitCacheManager.getStats(); },
+  values() { return portraitCacheManager.vramMap.values(); },
+  keys() { return portraitCacheManager.vramMap.keys(); },
+  entries() { return portraitCacheManager.vramMap.entries(); },
+  [Symbol.iterator]() { return portraitCacheManager.vramMap[Symbol.iterator](); },
+};
 export const starterCache = new Map();    // `${outfit}::${expr}` -> { texture, thumbUrl, aspect }
 export function getCacheKey(
   outfit = state.outfit,

@@ -5,7 +5,9 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ANDROID_DIR="$ROOT_DIR/android"
 BUILD_DIR="$ANDROID_DIR/build"
 DIST_DIR="$ROOT_DIR/dist"
-OUT_APK="$DIST_DIR/AliceStudyRoom-v2.apk"
+VERSION_CODE="$(python3 -c 'import re, sys; t = open(sys.argv[1]).read(); print(re.search(r"android:versionCode=\"(\d+)\"", t).group(1))' "$ANDROID_DIR/AndroidManifest.xml")"
+VERSION_NAME="$(python3 -c 'import re, sys; t = open(sys.argv[1]).read(); print(re.search(r"android:versionName=\"([^\"]+)\"", t).group(1))' "$ANDROID_DIR/AndroidManifest.xml")"
+OUT_APK="$DIST_DIR/AliceStudyRoom-v${VERSION_NAME}-vc${VERSION_CODE}.apk"
 
 SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/tmp/android-sdk}}"
 ANDROID_JAR="$(ls -1 "$SDK_ROOT"/platforms/android-*/android.jar 2>/dev/null | sort -V | tail -n 1 || true)"
@@ -25,6 +27,7 @@ D8="$BT_DIR/d8"
 ZIPALIGN="$BT_DIR/zipalign"
 APKSIGNER="$BT_DIR/apksigner"
 
+echo "==> Building AliceStudyRoom v${VERSION_NAME} (versionCode ${VERSION_CODE})"
 echo "==> Using Android platform: $ANDROID_JAR"
 echo "==> Using build-tools:      $BT_DIR"
 
@@ -65,8 +68,8 @@ echo "==> Linking APK skeleton with aapt2..."
   --java "$BUILD_DIR/gen" \
   --min-sdk-version 24 \
   --target-sdk-version 34 \
-  --version-code 16 \
-  --version-name 2.7.1-beta \
+  --version-code "$VERSION_CODE" \
+  --version-name "$VERSION_NAME" \
   -o "$BUILD_DIR/unaligned.apk" \
   "$BUILD_DIR/res.zip"
 

@@ -23,10 +23,13 @@ import {
   transitionCamera,
   rebuildAliceGeometry,
   applyPortraitTextureToBillboard,
+  getProtectedPortraitTextures,
+  syncAffectiveToSceneAndAudio,
   startAnimationLoop,
 } from './scene/studyRoomV2.js';
 import {
   applyAtmosphereMode,
+  updateEngineControlsUI,
   setPortraitLoading,
   updateMoodBadgeUI,
   updateExpressionSelectionUI,
@@ -77,6 +80,8 @@ function refreshUIAfterCharacterOrBackupChange({ announceGreeting = false } = {}
   applyChatExpandedUI();
   updateVoiceControlsUI();
   renderVoiceStudioUI();
+  updateEngineControlsUI();
+  syncAffectiveToSceneAndAudio(state.affective);
   updateClockUI();
   updateOutfitUI(state.outfit);
   updateReferenceUI();
@@ -94,6 +99,8 @@ function refreshUIAfterCharacterOrBackupChange({ announceGreeting = false } = {}
 // Wire cross-layer UI/scene hooks once at startup so the module graph stays strictly acyclic
 Object.assign(appHooks, {
   applyAtmosphereMode,
+  getProtectedPortraitTextures,
+  onAffectiveStateChanged: (aff) => syncAffectiveToSceneAndAudio(aff),
   update3DOverlays,
   setPortraitLoading,
   updateMoodBadgeUI,
@@ -145,6 +152,8 @@ export async function bootApp() {
     setStudioTab(state.studioTab || 'face');
     updateVoiceControlsUI();
     renderVoiceStudioUI();
+    updateEngineControlsUI();
+    syncAffectiveToSceneAndAudio(state.affective);
     rebuildAliceGeometry();
     updateReferenceUI();
     updateCharacterIdentityUI();

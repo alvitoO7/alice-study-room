@@ -53,14 +53,11 @@ import {
   invalidateVoiceBufferForKey,
 } from '../audio/voiceAndLofiAudio.js';
 import {
-  updateWallCalendarTexture,
-  updateWindowSky,
-} from '../scene/proceduralTextures.js';
-import {
   getSceneHandles,
   setRadioLightVisuals,
   applySceneAtmosphereLighting,
   updateWallClockHands,
+  updateWallCalendarTexture,
   syncLayoutOrientationClass,
   transitionCamera,
   updateAliceRelighting,
@@ -69,15 +66,99 @@ import {
   spawnEmotionParticles,
   updateLampVisuals,
   updateFairyVisuals,
+  setRainMode,
+  setBypassHDR,
+  setLowRamMode,
+  capture916SelfieDataUrl,
 } from '../scene/studyRoomV2.js';
 
 let lastTimeStationTapMs = 0;
+
+export function updateEngineControlsUI() {
+  const rainBtn = document.getElementById('room-toggle-rain');
+  const rainLbl = document.getElementById('room-rain-state');
+  const rainMode = state.rainMode || 'auto';
+  if (rainBtn) {
+    rainBtn.classList.toggle('active', rainMode !== 'off');
+    rainBtn.classList.toggle('bg-white/[0.04]', rainMode === 'off');
+    rainBtn.setAttribute('aria-pressed', String(rainMode !== 'off'));
+  }
+  if (rainLbl) rainLbl.textContent = rainMode.toUpperCase();
+
+  const hdrOn = !state.bypassHDR;
+  const hdrBtn = document.getElementById('room-toggle-hdr');
+  const hdrLbl = document.getElementById('room-hdr-state');
+  if (hdrBtn) {
+    hdrBtn.classList.toggle('active', hdrOn);
+    hdrBtn.classList.toggle('bg-white/[0.04]', !hdrOn);
+    hdrBtn.setAttribute('aria-pressed', String(hdrOn));
+  }
+  if (hdrLbl) hdrLbl.textContent = hdrOn ? 'ON' : 'DIRECT';
+
+  const lowRam = Boolean(state.lowRamMode);
+  const lrBtn = document.getElementById('room-toggle-lowram');
+  const lrLbl = document.getElementById('room-lowram-state');
+  if (lrBtn) {
+    lrBtn.classList.toggle('active', lowRam);
+    lrBtn.classList.toggle('bg-white/[0.04]', !lowRam);
+    lrBtn.setAttribute('aria-pressed', String(lowRam));
+  }
+  if (lrLbl) lrLbl.textContent = lowRam ? 'ON' : 'OFF';
+}
+
+export function cycleRainMode() {
+  markActiveInteraction();
+  const order = ['auto', 'on', 'off'];
+  const idx = order.indexOf(state.rainMode || 'auto');
+  const next = order[(idx + 1) % order.length];
+  setRainMode(next);
+  audioEngine.playClick(next === 'off' ? 480 : 720);
+  updateEngineControlsUI();
+  saveSessionState();
+  const msgs = {
+    auto: '🌧️ Rain set to Auto (follows atmosphere)',
+    on: '🌧️ Window Rain & Audio forced ON',
+    off: '☀️ Window Rain & Audio OFF',
+  };
+  showToast(msgs[next]);
+}
+
+export function toggleHdrMode() {
+  markActiveInteraction();
+  const wantBypass = !state.bypassHDR;
+  if (!wantBypass && state.lowRamMode) {
+    setLowRamMode(false);
+  }
+  const { bypassHDR, hdrSupported } = setBypassHDR(wantBypass);
+  audioEngine.playClick(bypassHDR ? 520 : 780);
+  updateEngineControlsUI();
+  saveSessionState();
+  if (!hdrSupported && !wantBypass) {
+    showToast('⚠️ GPU lacks WebGL2 HalfFloat HDR — staying in Fast Direct mode');
+  } else {
+    showToast(bypassHDR ? '⚡ Fast Direct rendering (HDR FBOs freed)' : '✨ Filmic HDR + Karis Bloom ON');
+  }
+}
+
+export function toggleLowRamMode() {
+  markActiveInteraction();
+  const next = !state.lowRamMode;
+  const res = setLowRamMode(next);
+  audioEngine.playClick(next ? 560 : 760);
+  updateEngineControlsUI();
+  saveSessionState();
+  showToast(
+    next
+      ? `⚡ Low-RAM Mode ON (Direct render · ${res.capacity}-slot portrait LRU)`
+      : `✨ Standard Mode ON (${res.capacity}-slot portrait LRU)`
+  );
+}
 
 export function toggleLamp() {
   markActiveInteraction();
   state.lampOn = !state.lampOn;
   state.userToggledLamp = true;
-  audioEngine.playClick(state.lampOn ? 740 : 480);
+  audioEngine.playLampSwitch(state.lampOn);
   updateLampVisuals();
   updateAliceRelighting();
   showToast(state.lampOn ? '💡 Desk lamp ON' : '🌑 Desk lamp OFF');
@@ -132,7 +213,7 @@ export function toggleFairy() {
 
 export function triggerMugAction() {
   markActiveInteraction();
-  audioEngine.playClick(620);
+  audioEngine.playMugClink();
   puffExtraSteam();
   applyRoomAffectiveEvent(state.affective, getActiveCharacterProfile(), 'mug_tap');
   saveAffectiveState();
@@ -157,6 +238,9 @@ export function toggleAmbientAudio() {
   roomBtn.setAttribute('aria-pressed', String(state.audioPlaying));
 
   if (state.audioPlaying) {
+    audioEngine.setAtmosphere(state.mode);
+    audioEngine.setRainMode(state.rainMode || 'auto');
+    audioEngine.setAffectiveState(state.affective);
     audioEngine.startAmbient();
     topBtn.classList.remove('eq-paused');
     topBtn.classList.add('active');
@@ -164,7 +248,7 @@ export function toggleAmbientAudio() {
     roomState.textContent = 'PLAY';
     setRadioLightVisuals(true);
     spawnEmotionParticles('note', 5, new THREE.Vector3(-1.18, 1.35, -1.98));
-    showToast('📻 Rain & Lo-Fi chords playing');
+    showToast('📻 Rhodes Lo-Fi & Rain playing');
   } else {
     audioEngine.stopAmbient();
     topBtn.classList.add('eq-paused');
@@ -249,7 +333,7 @@ export function handleInteractableTap(id) {
     if (state.voiceEnabled) {
       audioEngine.playEmotionVoice(mood);
     } else {
-      audioEngine.playChime();
+      audioEngine.playClockChime();
     }
   }
 }
@@ -280,7 +364,6 @@ export function applyAtmosphereMode(mode, options = false) {
   updateLampVisuals();
   updateFairyVisuals();
   updateAliceRelighting();
-  updateWindowSky(performance.now() * 0.001);
 
   if (!silent) {
     const mood = mapExprForMode(mode === 'morning' ? 'happy' : 'warm');
@@ -375,31 +458,8 @@ export function capture916Selfie() {
   flash.style.opacity = '0.92';
   setTimeout(() => { flash.style.opacity = '0'; }, 85);
 
-  const { scene, camera, renderer } = getSceneHandles();
-  renderer.render(scene, camera);
-  const src = renderer.domElement;
-  const targetAspect = 9 / 16;
-  const srcAspect = src.width / src.height;
-
-  let cw, ch, cx, cy;
-  if (srcAspect > targetAspect) {
-    ch = src.height; cw = Math.round(ch * targetAspect); cx = Math.round((src.width - cw) / 2); cy = 0;
-  } else {
-    cw = src.width; ch = Math.round(cw / targetAspect); cx = 0; cy = Math.round((src.height - ch) / 2);
-  }
-
-  const out = document.createElement('canvas');
-  out.width = 1080; out.height = 1920;
-  const ctx = out.getContext('2d');
-  ctx.drawImage(src, cx, cy, cw, ch, 0, 0, 1080, 1920);
-
-  const vig = ctx.createRadialGradient(540, 960, 420, 540, 960, 1180);
-  vig.addColorStop(0, 'rgba(0,0,0,0)');
-  vig.addColorStop(1, 'rgba(12,6,10,0.28)');
-  ctx.fillStyle = vig;
-  ctx.fillRect(0, 0, 1080, 1920);
-
-  const pngUrl = out.toDataURL('image/png');
+  const pngUrl = capture916SelfieDataUrl();
+  if (!pngUrl) return;
   const ts = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
   document.getElementById('selfie-preview-img').src = pngUrl;
   const dl = document.getElementById('btn-download-selfie');
@@ -636,12 +696,13 @@ export function renderAllExpressionUIs() {
 
   allActive.forEach((expr) => {
     const key = getCacheKey(state.outfit, expr.key);
-    const cached = expressionCache.get(key);
+    const inCache = expressionCache.has(key);
+    const cachedThumb = expressionCache.getThumb?.(key) || null;
     const prebuilt = hasPrebuiltRedPortrait(state.outfit, expr.key);
-    const isReady = Boolean(cached || prebuilt);
+    const isReady = Boolean(inCache || prebuilt);
     const isGen = state.generatingSlots.has(key);
     const isActive = state.expression === expr.key;
-    const thumbSrc = cached?.thumbUrl || (prebuilt ? getPrebuiltPortraitUrl(state.outfit, expr.key) : customFallbackThumb);
+    const thumbSrc = cachedThumb || (prebuilt ? getPrebuiltPortraitUrl(state.outfit, expr.key) : customFallbackThumb);
 
     const pill = document.createElement('button');
     pill.type = 'button';
@@ -680,13 +741,14 @@ export function renderAllExpressionUIs() {
 
   gridList.forEach((expr) => {
     const key = getCacheKey(state.outfit, expr.key);
-    const cached = expressionCache.get(key);
+    const inCache = expressionCache.has(key);
+    const cachedThumb = expressionCache.getThumb?.(key) || null;
     const prebuilt = hasPrebuiltRedPortrait(state.outfit, expr.key);
-    const isReady = Boolean(cached || prebuilt);
+    const isReady = Boolean(inCache || prebuilt);
     const isGen = state.generatingSlots.has(key);
     const isFailed = state.failedSlots.has(key);
     const isActive = state.expression === expr.key;
-    const thumbSrc = cached?.thumbUrl || (prebuilt ? getPrebuiltPortraitUrl(state.outfit, expr.key) : customFallbackThumb);
+    const thumbSrc = cachedThumb || (prebuilt ? getPrebuiltPortraitUrl(state.outfit, expr.key) : customFallbackThumb);
 
     const slotWrap = document.createElement('div');
     slotWrap.className = 'flex flex-col items-center gap-1';
