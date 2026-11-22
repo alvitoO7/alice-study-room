@@ -1,33 +1,52 @@
 # Project Backlog & Real-Device Testing Queue (`BACKLOG.md`)
 
-> Tracked issues and planned improvements discovered during real-device APK and web testing on `v2.7.0-beta` (`Android versionCode 15`).
+> Tracked issues and planned improvements discovered during real-device APK and web testing on `v2.7.x`.
 > See [`CONTEXT.md`](./CONTEXT.md) for standing workflow rules, architecture constraints, and the overall Checkpoint roadmap.
 
 ---
 
-## Queued Branch 1 — `fix/v2.7-mobile-ux` *(Next quick fix before Checkpoint C)*
+## Completed — `fix/v2.7-mobile-ux` *(Merged to `main` in `v2.7.1-beta` / `versionCode 16`)*
 
-- **[P0 - Data] Android WebView JSON backup export & clipboard truncation**
-  - **Problem:** Mobile JSON backup export (`<a download>` blob link) fails to save a file on Android WebView, and the Copy/Paste JSON fallback gets truncated by Android's clipboard size limit (`TransactionTooLargeException` / silent truncation on large backups).
-  - **Planned Fix:**
-    - Add a native `AndroidBridge` file export path (e.g., `MediaStore` Downloads / Storage Access Framework `ACTION_CREATE_DOCUMENT`) so tapping Export saves a `.json` file reliably on Android.
-    - Offer a compact JSON export option (excluding heavy base64 blobs / keeping text memories, profiles, affective state, and chat history lean) so clipboard Copy/Paste stays well below Android's clipboard cap.
+- [x] **[P0 - Data] Android WebView JSON backup export & clipboard truncation** *(Done)*
+  - **Fix:** Added native `AndroidBridge.saveBackupJson()` in `MainActivity.java` saving full text-only JSON directly to `Downloads/AliceStudyRoom/<filename>.json` via `MediaStore.Downloads` (API 29+) / external Downloads fallback; added minified `buildCompactBackupJson()` omitting redundant v1 mirrors & `chatHistory` (rebuilt cleanly on import) with a `~90 KB` clipboard-cap warning toast.
 
-- **[P1 - Mobile UI] Long chat messages & expanded chat view clipped at bottom**
-  - **Problem:** Long chat messages and the expanded chat view get clipped at the bottom on mobile screens and cannot be seen or scrolled cleanly.
-  - **Planned Fix:**
-    - Audit `#sheet-chat`, `#chat-messages`, safe-area bottom insets, flex `min-h-0` / `overflow-y-auto`, and `visualViewport` resize heights so both normal and expanded chat scroll cleanly all the way to the latest message without bottom clipping.
+- [x] **[P1 - Mobile UI] Long chat messages & expanded chat view clipped at bottom** *(Done)*
+  - **Fix:** Added `min-h-0` + `pb-4` on `#chat-messages` (compiled into `public/vendor/tailwind.css`), safe `max-height` clamping + `computePortraitChatSheetLayout()` handling both `visualViewport` overlay keyboards and Android `adjustResize`, `kb-open` bottom-nav tuck-away CSS, `min-w-0` + `overflow-wrap: anywhere` on bubbles, and double-pass `scrollChatToBottom()`.
 
-- **[P1 - AI Compatibility] Tolerant emotion-tag parsing for non-major OpenAI-compatible APIs**
-  - **Problem:** Non-major OpenAI-compatible endpoints (e.g., `pawan.krd`) frequently omit emotion tags, return plain prose, or format `[emotion]` / JSON fields improperly.
+- [x] **[P1 - AI Compatibility] Tolerant emotion-tag parsing for non-major OpenAI-compatible APIs** *(Done)*
+  - **Fix:** Fixed `normalizeExpressionCandidate()` so unknown mood words return `null` instead of silently collapsing to `'warm'`, expanded LLM mood synonyms, added `extractAndStripEmotionTag()` (`[tag]`, `**[tag]**`, `(tag)`, `<tag>`, `Emotion: tag`, trailing `[tag]`, stripping unrecognized raw tags cleanly), added `inferExpressionFromOnlineReply()` backed by `v2.7.0`'s bilingual VAD/GEW lexicon + Plutchik engine, and broadened OpenAI-compatible `response_format` retry to cover HTTP `422` and empty `200` responses.
+
+---
+
+## Queued Branch 1 — `fix/memory-and-reset-ux` *(Quality-of-life & memory accuracy fixes — can run next or alongside Checkpoint C)*
+
+- [ ] **[P1 - Memory Accuracy] Auto-memory misses explicit facts like user's name & saves vague behavioral notes**
+  - **Problem:** Auto-memory sometimes misses obvious explicit identity facts (such as the user's name, even on Gemini) while saving vague meta/behavioral notes like `"user issued a challenge"`.
   - **Planned Fix:**
-    - Broaden tolerant parsing in `src/affective/chatMoodEngine.js` (handle markdown wrappers, `(emotion)`, `Emotion: ...`, inline/trailing tags, partial JSON) and automatically fall back to `v2.7.0`'s local bilingual affective lexicon + Plutchik engine whenever a reply lacks a valid emotion tag—without marking a valid online reply as offline fallback.
+    - Investigate why `new_memories` missed explicit identity facts in `src/affective/chatMoodEngine.js` and `src/ui/modalsAndChatUI.js`.
+    - Tighten the `MEMORY RULE` prompt to explicitly prioritize concrete enduring facts (name, nickname, preferences, studies/work, goals, pets) over fleeting conversational actions or challenges.
+    - Add a lightweight local bilingual EN/ID safety-net detector for explicit self-introductions (`"my name is ..."`, `"call me ..."`, `"nama aku ..."`, `"panggil aku ..."`) when auto-memory is active.
+
+- [ ] **[P2 - Offline Memory] Optional toggle to save offline chats into chat history & memory**
+  - **Problem:** Offline replies are strictly excluded from persisted `chatLog`, `chatHistory`, and `memories` by default (`v2.4.0` safety rule), even though `v2.7`'s composable offline engine now produces genuinely helpful conversations.
+  - **Planned Fix:**
+    - Add an optional toggle **"Allow offline chats to save to chat history & memory"** (disabled by default to preserve `v2.4.0`'s safe default while allowing users to opt in).
+
+- [ ] **[P2 - Reset UX] Granular customizable Reset checklist**
+  - **Problem:** `Reset All Data` is currently all-or-nothing, making it risky to clear only chat history, memories, mood state, or custom assets.
+  - **Planned Fix:**
+    - Replace the single all-or-nothing reset gap with a customizable Reset checklist allowing any combination of: **Chat History**, **Long-Term Memories**, **Mood/Affective State**, **Room/Schedule State**, **Custom Portraits/Voices**, or **All Data**, plus clear scope selection (**Current Character** vs. **All Characters / Everything**).
+
+- [ ] **[P2 - Build DX] Versioned build output filenames**
+  - **Problem:** `dist/AliceStudyRoom-v2.apk` and `dist/alice_s_study_room_mobile_2_5d_edition.html` overwrite the same filename on every build, making downloaded builds on phone/desktop hard to tell apart.
+  - **Planned Fix:**
+    - Include the version / versionCode in built output filenames (e.g., `AliceStudyRoom-v2.7.1-beta-vc16.apk` and `alice_study_room_v2.7.1-beta.html`), while updating tests/build scripts cleanly.
 
 ---
 
 ## Queued Branch 2 — `refactor/settings-ia` *(Do AFTER Checkpoint C so new graphics/audio settings are included)*
 
-- **[P2 - UX] Reorganize UI controls & settings modals into logical categories**
+- [ ] **[P2 - UX] Reorganize UI controls & settings modals into logical categories**
   - **Problem:** As Face Studio, Voice Studio, AI Settings, Memory, Mood Inspector, and upcoming Checkpoint C graphics/audio controls grow, settings are scattered across separate sheets and modals.
   - **Planned Fix:**
     - Consolidate and group controls and settings modals into four clean, logical categories once Checkpoint C lands:
@@ -40,13 +59,13 @@
 
 ## Queued Branch 3 — `feat/character-studio-v2` *(Dedicated feature branch)*
 
-- **[P0 - Architecture] Decouple Image Generation provider/key from active Chat provider + manual expression pack uploads**
+- [ ] **[P0 - Architecture] Decouple Image Generation provider/key from active Chat provider + manual expression pack uploads**
   - **Problem:** Image generation (expression packs and portrait generation) breaks on the APK whenever the active chat provider is not Gemini (e.g., OpenRouter, Groq, Ollama, Claude, or OpenAI-compatible endpoints).
   - **Planned Fix:**
     - Decouple the **Image Generation** provider/model/API key configuration from the active **Chat** provider inside `src/ai/providerEngine.js` and `src/character/portraitController.js` so users can chat via any provider while still generating portraits with their configured Gemini (or image-capable) key.
     - Add **manual multi-file expression pack uploads** in Face Studio (filename-matched by emotion key, mirroring Voice Studio's bulk uploader) so users can bring pre-generated or custom-drawn expression images completely offline.
 
-- **[P1 - Quality] Vision auto-describe on uploaded reference photo & per-character outfits**
+- [ ] **[P1 - Quality] Vision auto-describe on uploaded reference photo & per-character outfits**
   - **Problem:** Custom character image generation can lose consistency—especially with headgear (hijab, glasses, hats, accessories)—and currently forces Alice's 4 hardcoded outfits (`red`, `cream`, `denim`, `green`) onto every character.
   - **Planned Fix:**
     - Run an optional one-time **vision auto-describe step** when a new character's first reference photo is uploaded to extract and lock their real physical traits, headgear/accessories, and their photo's own clothing as default **Outfit 1** inside `characterProfile`.
