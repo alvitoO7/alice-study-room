@@ -31,7 +31,7 @@
 2. **Keep Source Files Modular (< ~1,500 lines):** Treat single-file `.html` strictly as a **build output** (`scripts/build-singlefile.mjs`), not the authoring format. Keep source modules clean and single-purpose (`src/affective/`, `src/scene/`, `src/shaders/`, `src/audio/`, `src/ai/`, `src/character/`).
 3. **Separate Content/Config From Engine Code:** Never hardcode character-specific names, physical descriptions, outfits, or storage keys into engine code. Keep all character traits, prompts, schedules, personality archetypes, and storage namespaces inside a swappable `characterProfile` (`characterId`-namespaced persistence, default `"alice"`), and rooms inside `locationConfig`.
 4. **Run Tiny Spikes Before Full Remakes:** Before rewriting a large subsystem to test a risky visual, shader, or performance idea, build a small isolated test (~100–200 lines) to validate it empirically on real desktop and mobile hardware first.
-5. **Keep This File Alive:** After shipping any milestone or discovering a new hardware/UX lesson, update `CONTEXT.md` (and `PROJECT_HISTORY_AND_CHANGELOG.md`) before closing the task.
+5. **Keep This File Alive & Tag Every Milestone (Beat 4):** After shipping or merging any milestone into `main`, update `CONTEXT.md` (and `BACKLOG.md` / `PROJECT_HISTORY_AND_CHANGELOG.md`), create & push an annotated Git version tag (e.g., `git tag -a v2.8.0 -m "..." && git push --tags`), and optionally attach the versioned APK/HTML to a GitHub Release before deleting the finished feature branch.
 
 ---
 
