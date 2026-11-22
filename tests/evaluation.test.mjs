@@ -5,6 +5,11 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import { createAppServer } from '../server.mjs';
+import {
+  bundleEntryModule,
+  bundleModuleFiles,
+  collectModuleGraph,
+} from '../scripts/bundle-modules.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, '..');
@@ -13,11 +18,29 @@ const distHtmlPath = path.join(rootDir, 'dist', 'alice_s_study_room_mobile_2_5d_
 
 const publicHtml = fs.readFileSync(publicHtmlPath, 'utf8');
 const distHtml = fs.readFileSync(distHtmlPath, 'utf8');
+const { code: fullBundledSource, graph: appModuleGraph } = bundleEntryModule(
+  path.join(rootDir, 'src', 'main.js'),
+  { rootDir, includeExternalImports: true, verifySyntax: true }
+);
+const publicAppSource = `${publicHtml}\n${fullBundledSource}`;
+
+const PURE_LOGIC_MODULES = [
+  path.join(rootDir, 'src', 'character', 'aliceCatalog.js'),
+  path.join(rootDir, 'src', 'character', 'statePersistence.js'),
+  path.join(rootDir, 'src', 'character', 'portraitPipeline.js'),
+  path.join(rootDir, 'src', 'ai', 'providerEngine.js'),
+  path.join(rootDir, 'src', 'audio', 'voiceAndLofiAudio.js'),
+  path.join(rootDir, 'src', 'affective', 'chatMoodEngine.js'),
+];
+const { code: pureLogicBundle } = bundleModuleFiles(PURE_LOGIC_MODULES, {
+  rootDir,
+  includeExternalImports: false,
+  verifySyntax: true,
+});
 
 /**
- * Extracts and evaluates the pure logic functions and MobileCozyAudio class
- * directly from public/index.html in an isolated VM context so tests run
- * against the real production code rather than duplicated copies.
+ * Evaluates the real modular pure logic files from src/ directly in an isolated
+ * VM context so tests run against production ES modules rather than duplicated copies.
  */
 function loadRealAppHelpers({
   apiProxy = '/api/gemini',
@@ -28,25 +51,6 @@ function loadRealAppHelpers({
   innerWidth = 390,
   innerHeight = 844,
 } = {}) {
-  const modMatch = publicHtml.match(/<script type="module">([\s\S]*?)<\/script>/);
-  assert.ok(modMatch, 'module script not found');
-  let code = modMatch[1];
-
-  // Strip ESM imports and the DOM-dependent boot/renderer tail; expose helpers for testing
-  code = code
-    .replace(/import\s+\*\s+as\s+THREE\s+from\s+'three';/, '')
-    .replace(/import\s+\{\s*OrbitControls\s*\}\s+from\s+'three\/addons\/controls\/OrbitControls\.js';/, '');
-
-  // Cut out everything from `// 7. PROCEDURAL ROOM TEXTURES` to `// 12. REACTIVE LIVE CHAT`
-  // and from `async function sendChatMessage` to end of script, keeping sections 1, 2, 5, 6, and chat pure helpers.
-  const idx7 = code.indexOf('// 7. PROCEDURAL ROOM TEXTURES');
-  const idx12 = code.indexOf('function inferMood(');
-  const idxSend = code.indexOf('async function sendChatMessage(');
-  assert.ok(idx7 > 0 && idx12 > idx7 && idxSend > idx12, 'expected section markers');
-
-  const sliceA = code.slice(0, idx7);
-  const sliceB = code.slice(idx12, idxSend);
-
   const mockThree = {
     Vector2: class { constructor(x = 0, y = 0) { this.x = x; this.y = y; } },
   };
@@ -103,8 +107,7 @@ function loadRealAppHelpers({
   };
 
   const wrapped = `
-    ${sliceA}
-    ${sliceB}
+    ${pureLogicBundle}
     globalThis.__EXPORTS__ = {
       state,
       SCHEDULE_DATA,
@@ -166,12 +169,12 @@ function loadRealAppHelpers({
     };
   `;
 
-  vm.runInNewContext(wrapped, sandbox, { filename: 'public/index.html' });
+  vm.runInNewContext(wrapped, sandbox, { filename: 'src/bundled-pure-logic.js' });
   return { exports: sandbox.__EXPORTS__, sandbox, storageMap, nativePrefsMap };
 }
 
 test('Static HTML, performance & accessibility audit (multi-file & single-file)', () => {
-  for (const [name, html] of [['public/index.html', publicHtml], ['dist single-file', distHtml]]) {
+  for (const [name, html] of [['public/index.html + src/', publicAppSource], ['dist single-file', distHtml]]) {
     assert.ok(!/user-scalable=no/i.test(html), `${name}: must allow pinch-zoom`);
     assert.ok(!/maximum-scale=1/i.test(html), `${name}: must not lock maximum-scale`);
     assert.equal((html.match(/text-\[(?:8|9|10|11)px\]/g) || []).length, 0, `${name}: no sub-12px font classes`);
@@ -310,29 +313,29 @@ test('getCurrentScheduleSlot maps Date dynamically instead of hardcoding Thursda
 });
 
 test('enterSelfieMode uses Plutchik mapping & restores pre-selfie camera, atmosphere preserves manual light toggles, pack skips cached slots', () => {
-  // Verify the real source code paths directly in public/index.html
+  // Verify the real modular source code paths directly
   assert.ok(
-    publicHtml.includes("selectExpression(mapExprForMode('happy'), { generateIfMissing: false, silent: true });"),
+    publicAppSource.includes("selectExpression(mapExprForMode('happy'), { generateIfMissing: false, silent: true });"),
     'enterSelfieMode must map happy for Plutchik mode'
   );
   assert.ok(
-    publicHtml.includes("transitionCamera(state.preSelfieCameraPreset || 'desk', false);"),
+    publicAppSource.includes("transitionCamera(state.preSelfieCameraPreset || 'desk', false);"),
     'exitSelfieMode must restore previous camera preset'
   );
   assert.ok(
-    publicHtml.includes('if (resetLights || !state.userToggledLamp) state.lampOn = defaultLamp;'),
+    publicAppSource.includes('if (resetLights || !state.userToggledLamp) state.lampOn = defaultLamp;'),
     'applyAtmosphereMode must preserve manual lamp override'
   );
   assert.ok(
-    publicHtml.includes('if (resetLights || !state.userToggledFairy) state.fairyOn = defaultFairy;'),
+    publicAppSource.includes('if (resetLights || !state.userToggledFairy) state.fairyOn = defaultFairy;'),
     'applyAtmosphereMode must preserve manual fairy light override'
   );
   assert.ok(
-    publicHtml.includes('!expressionCache.has(cKey) && !hasPrebuiltRedPortrait(outfitKey, expr.key)'),
+    publicAppSource.includes('!expressionCache.has(cKey) && !hasPrebuiltRedPortrait(outfitKey, expr.key)'),
     'generateFiveExpressionPack must skip already cached and prebuilt portraits'
   );
   assert.ok(
-    publicHtml.includes('Pack failed: 0/${total} generated'),
+    publicAppSource.includes('Pack failed: 0/${total} generated'),
     'generateFiveExpressionPack must report failures accurately instead of claiming success'
   );
 });
@@ -932,11 +935,11 @@ test('Offline replies are excluded from memory, chatHistory, and persisted chatL
 
   // 1. Source verification: sendChatMessage guards memory + chatLog + chatHistory behind !parsed.isFallback
   assert.ok(
-    publicHtml.includes('if (!parsed.isFallback)'),
+    publicAppSource.includes('if (!parsed.isFallback)'),
     'sendChatMessage must guard persistence behind !parsed.isFallback'
   );
   assert.ok(
-    !publicHtml.includes('parsed.isFallback ? extractOfflineMemories(trimmed)'),
+    !publicAppSource.includes('parsed.isFallback ? extractOfflineMemories(trimmed)'),
     'sendChatMessage must not extract memories when reply is an offline fallback'
   );
 
@@ -1050,8 +1053,8 @@ test('Physical 3D Wall Clock & Calendar, date/time speech, automated weekly sche
   assert.equal(wrap2.exports.state.lastAutoSlotId, 'weekend:6');
 
   // Physical 3D paired Wall Clock & Calendar station + feathered sunbeam + UI integrity checks
-  assert.ok(publicHtml.includes("registerInteractable(wallTimeStationGroup, 'time_calendar')"), 'paired 3D clock & calendar registered as unified interactable');
-  assert.ok(publicHtml.includes('map: createSunShaftTexture()'), 'sunShaftMesh uses feathered gradient texture with no harsh rectangular edge');
+  assert.ok(publicAppSource.includes("registerInteractable(wallTimeStationGroup, 'time_calendar')"), 'paired 3D clock & calendar registered as unified interactable');
+  assert.ok(publicAppSource.includes('map: createSunShaftTexture()'), 'sunShaftMesh uses feathered gradient texture with no harsh rectangular edge');
   assert.ok(!publicHtml.includes('id="btn-top-clock"'), 'top HUD stays uncrowded without overlapping clock pill');
   assert.ok(publicHtml.includes('id="autoschedule-toggle-track" class="toggle-track on shrink-0" aria-hidden="true"><span class="toggle-thumb"></span></span>'), 'auto-schedule toggle switch includes thumb knob');
   assert.ok(publicHtml.includes('id="memory-toggle-track" class="toggle-track on shrink-0" aria-hidden="true"><span class="toggle-thumb"></span></span>'), 'memory toggle switch includes thumb knob');
@@ -1190,7 +1193,7 @@ test('Portrait framing normalizer locks shoulder height onto wide 1:1 canvas wit
   assert.ok(closeTf.normCrownY >= 0.039, 'close-up crown does not clip top');
   assert.ok(wideTf.normCrownY >= 0.039, 'wide crown does not clip top');
 
-  assert.ok(publicHtml.includes("aspectRatio: '1:1'"), 'AI expression portrait generation uses wide 1:1 framing');
+  assert.ok(publicAppSource.includes("aspectRatio: '1:1'"), 'AI expression portrait generation uses wide 1:1 framing');
 
   for (const fname of ['happy.webp', 'cream_happy.webp', 'denim_happy.webp', 'green_happy.webp']) {
     const fpath = path.join(rootDir, 'public', 'assets', 'portraits', fname);
@@ -1232,7 +1235,7 @@ test('Side-by-side landscape layout detection (PC, tablet & mobile), CSS rules, 
   assert.ok(publicHtml.includes('body.landscape-side .bottom-sheet'), 'general landscape side-by-side panel CSS present');
   assert.ok(publicHtml.includes('body.landscape-side.sheet-open #bottom-nav'), 'general landscape centered left bottom nav CSS present');
   assert.ok(publicHtml.includes('body.landscape-mobile .bottom-sheet'), 'compact mobile landscape panel CSS present');
-  assert.ok(publicHtml.includes('function syncLayoutOrientationClass()'), 'orientation class synchronizer present');
+  assert.ok(publicAppSource.includes('function syncLayoutOrientationClass()'), 'orientation class synchronizer present');
 
   const srv = createAppServer({ apiKey: '' });
   await new Promise((resolve) => srv.listen(0, '127.0.0.1', resolve));
@@ -1332,6 +1335,67 @@ test('Memory/Session JSON Export & Import backup and Native Gemini Canvas-only H
     assert.ok(html.includes('id="btn-copy-memory-json"'), `${name}: Copy JSON button present`);
     assert.ok(html.includes('id="btn-import-memory-text"'), `${name}: Load Pasted button present`);
     assert.ok(html.includes('id="ai-canvas-runtime-banner"'), `${name}: Gemini Canvas runtime banner present`);
+  }
+});
+
+test('Modular ES architecture: <1,500-line cap, acyclic graph, /src/ HTTP serving, and APK/single-file bundling', async () => {
+  // 1. public/index.html loads src/main.js and stays under the 1,500-line ceiling
+  assert.ok(
+    publicHtml.includes('<script type="module" src="./src/main.js"></script>'),
+    'public/index.html loads modular entry point ./src/main.js'
+  );
+  const indexLineCount = publicHtml.split('\n').length;
+  assert.ok(indexLineCount < 1500, `public/index.html should stay < 1,500 lines (got ${indexLineCount})`);
+
+  // 2. Module graph is strictly acyclic and every src/**/*.js module stays < 1,500 lines
+  const graph = collectModuleGraph(path.join(rootDir, 'src', 'main.js'), rootDir);
+  assert.ok(graph.order.length >= 12, `Expected modular split (>= 12 modules), found ${graph.order.length}`);
+  for (const absPath of graph.order) {
+    const rel = path.relative(rootDir, absPath);
+    const lines = fs.readFileSync(absPath, 'utf8').split('\n').length;
+    assert.ok(lines < 1500, `${rel} exceeds 1,500-line cap (${lines} lines)`);
+  }
+
+  // 3. Single-file HTML bundles modules inline without referencing external ./src/main.js
+  assert.ok(
+    !distHtml.includes('src="./src/main.js"'),
+    'dist single-file HTML must inline all ES modules instead of loading ./src/main.js'
+  );
+  assert.ok(
+    distHtml.includes('// --- Module: src/main.js ---'),
+    'dist single-file HTML contains bundled src/main.js'
+  );
+
+  // 4. server.mjs serves /src/**/*.js with application/javascript and blocks traversal & non-JS files
+  const srv = createAppServer({ apiKey: '' });
+  await new Promise((resolve) => srv.listen(0, '127.0.0.1', resolve));
+  try {
+    const { port } = srv.address();
+    const base = `http://127.0.0.1:${port}`;
+
+    const mainRes = await fetch(`${base}/src/main.js`);
+    assert.equal(mainRes.status, 200);
+    assert.match(mainRes.headers.get('content-type'), /application\/javascript/);
+    assert.match(await mainRes.text(), /export async function bootApp/);
+
+    const catRes = await fetch(`${base}/src/character/aliceCatalog.js`);
+    assert.equal(catRes.status, 200);
+    assert.match(catRes.headers.get('content-type'), /application\/javascript/);
+
+    const cssRes = await fetch(`${base}/src/input.css`);
+    assert.equal(cssRes.status, 403, 'non-JS files under /src/ must be blocked');
+
+    const travRes = await fetch(`${base}/src/%2e%2e/server.mjs`);
+    assert.ok(travRes.status === 403 || travRes.status === 404, 'path traversal under /src/ must be blocked');
+  } finally {
+    await new Promise((resolve) => srv.close(resolve));
+  }
+
+  // 5. Built APK bundles all modular src/**/*.js files under assets/www/src/
+  const apkAscii = fs.readFileSync(path.join(rootDir, 'dist', 'AliceStudyRoom-v2.apk')).toString('latin1');
+  for (const absPath of appModuleGraph.order) {
+    const rel = path.relative(rootDir, absPath).split(path.sep).join('/');
+    assert.ok(apkAscii.includes(`assets/www/${rel}`), `APK missing ES module: assets/www/${rel}`);
   }
 });
 

@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_PUBLIC_DIR = path.join(__dirname, 'public');
+const DEFAULT_SRC_DIR = path.join(__dirname, 'src');
 
 export const ALLOWED_MODELS = new Set([
   'gemini-3-flash-preview',
@@ -89,10 +90,12 @@ function readRequestBody(req, maxBytes = MAX_BODY_BYTES) {
 export function createAppServer({
   apiKey = process.env.GEMINI_API_KEY || '',
   publicDir = DEFAULT_PUBLIC_DIR,
+  srcDir = DEFAULT_SRC_DIR,
   upstreamFetch = globalThis.fetch,
   timeoutMs = 35000,
 } = {}) {
   const resolvedPublic = path.resolve(publicDir);
+  const resolvedSrc = path.resolve(srcDir);
 
   return http.createServer(async (req, res) => {
     try {
@@ -173,19 +176,36 @@ export function createAppServer({
         }
       }
 
-      // 3. Static file server for public/
+      // 3. Static file server for /src/*.js ES modules and public/
       if (req.method !== 'GET' && req.method !== 'HEAD') {
         res.writeHead(405, { 'Content-Type': 'text/plain; charset=utf-8' });
         res.end('Method Not Allowed');
         return;
       }
 
-      const relPath = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '');
-      const fullPath = path.resolve(resolvedPublic, relPath);
-      if (!fullPath.startsWith(resolvedPublic + path.sep) && fullPath !== resolvedPublic) {
-        res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
-        res.end('Forbidden');
-        return;
+      let fullPath;
+      if (pathname.startsWith('/src/')) {
+        const srcRel = pathname.slice('/src/'.length);
+        fullPath = path.resolve(resolvedSrc, srcRel);
+        if (!fullPath.startsWith(resolvedSrc + path.sep)) {
+          res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+          res.end('Forbidden');
+          return;
+        }
+        const srcExt = path.extname(fullPath).toLowerCase();
+        if (srcExt !== '.js' && srcExt !== '.mjs') {
+          res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+          res.end('Forbidden');
+          return;
+        }
+      } else {
+        const relPath = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '');
+        fullPath = path.resolve(resolvedPublic, relPath);
+        if (!fullPath.startsWith(resolvedPublic + path.sep) && fullPath !== resolvedPublic) {
+          res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+          res.end('Forbidden');
+          return;
+        }
       }
 
       let stat;

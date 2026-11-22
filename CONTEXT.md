@@ -7,11 +7,11 @@
 
 ## 1. Current Baseline & Canonical Repository
 
-- **Canonical Repo:** `alice-study-room` (`main` branch is the single source of truth)
-- **Current Release:** `v2.6.2` (`Android versionCode 14`) · **Automated Tests:** `tests/evaluation.test.mjs` (`20/20` passing)
+- **Canonical Repo:** `alice-study-room` (`main` branch is the single source of truth; Checkpoint A staged on `refactor/modularize-v2.6`)
+- **Current Release:** `v2.6.2` (`Android versionCode 14`) · **Automated Tests:** `tests/evaluation.test.mjs` (`21/21` passing)
 - **Deliverables:**
-  - Native Android APK: `dist/AliceStudyRoom-v2.apk` (zero-CDN local bundle + `AndroidBridge` for `SharedPreferences`, CORS-free `httpPostJsonAsync`, `MediaStore` selfie saving, multi-file image/audio/JSON picker)
-  - Portable Gemini Canvas / Web Single-File HTML: `dist/alice_s_study_room_mobile_2_5d_edition.html` (`build-singlefile.mjs`, `data-canvas-only="true"`)
+  - Native Android APK: `dist/AliceStudyRoom-v2.apk` (zero-CDN local bundle including `assets/www/src/**/*.js` + `AndroidBridge` for `SharedPreferences`, CORS-free `httpPostJsonAsync`, `MediaStore` selfie saving, multi-file image/audio/JSON picker)
+  - Portable Gemini Canvas / Web Single-File HTML: `dist/alice_s_study_room_mobile_2_5d_edition.html` (`scripts/build-singlefile.mjs` + `scripts/bundle-modules.mjs`, `data-canvas-only="true"`)
 - **Already Shipped in `v2.6.2` (Do Not Regress):**
   - 148 prebuilt WebP portraits (`4 outfits × 37 expressions`: keys `red`, `cream`, `denim`, `green`)
   - Shoulder-locked `1:1` (`640×640`) landmark portrait normalization (`measurePortraitLandmarks`)
@@ -64,7 +64,7 @@
 
 ## 4. Active Convergence Roadmap
 
-1. **Checkpoint A — Modularize `v2.6.2`:** Split `public/index.html` into clean ES modules while preserving `20/20` tests, `build-apk.sh`, and `build-singlefile.mjs`.
+1. **Checkpoint A — Modularize `v2.6.2` (Completed on `refactor/modularize-v2.6`):** Split `public/index.html` (`9,396` → `1,447` lines) into 13 strictly acyclic ES modules under `src/` (every file `< 1,500` lines), added zero-dep `scripts/bundle-modules.mjs`, updated `server.mjs`, `scripts/build-apk.sh`, `scripts/build-singlefile.mjs`, and `tests/evaluation.test.mjs` (`21/21` passing).
 2. **Checkpoint B — `v2.7.0` Unified 37-Mood Affective & Offline Core:** Always-on 37-expression pool (Core 5 as Signature Desk Poses), persistent `characterId`-namespaced VAD/GEW + 8-axis Plutchik decay engine, bilingual EN+ID lexicon, composable offline replies, compact `~180`-token `[tag]` mode for small local models, collapsible *"Inspect Mood State"* panel in `#memory-modal`, and 1-photo custom character prompt fix.
 3. **Checkpoint C — Integrate Validated Abyssal `v3` Modules:** Port `PortraitCacheManager` LRU, GLSL Window Sky/Rain shader, Zero-Warp Single-Mesh 2.5D shader, `Et` PBR enclosed room, desktop 60 FPS fill-rate + HDR-bypass fixes, and Rhodes/Reverb/Foley audio wired to the `v2.7.0` affective vector.
 4. **Checkpoint D — Expansion:** Offline Pomodoro & Check-Ins → Offline-First PWA (Service Worker + Chrome Nano / WebLLM) → Multi-Location Worlds (Café + Outdoors) → Native Android LiteRT-LM.

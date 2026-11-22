@@ -1,0 +1,323 @@
+// =========================================================================
+// 1. EXPRESSIONS, OUTFITS, ATMOSPHERES & 3-PART WEEKLY SCHEDULE
+// =========================================================================
+export const EXPRESSIONS = [
+  {
+    key: 'warm',
+    label: 'Warm',
+    emoji: '😊',
+    prompt: 'gentle, reassuring natural closed-lip or soft warm smile looking directly into the camera lens, relaxed natural shoulders, calm comforting eye contact',
+  },
+  {
+    key: 'happy',
+    label: 'Happy',
+    emoji: '✌️',
+    prompt: 'bright cheerful happy smile with crinkled joyful eyes, raising one hand cheerfully near her cheek in a cute peace sign (V-sign), upbeat warm energy',
+  },
+  {
+    key: 'cozy',
+    label: 'Cozy',
+    emoji: '☕',
+    prompt: 'relaxed serene cozy smile, gently cradling a matte dark ceramic mug with both hands close to her chest as if warming up during a peaceful evening break',
+  },
+  {
+    key: 'thinking',
+    label: 'Thinking',
+    emoji: '🤔',
+    prompt: 'cute thoughtful curious study expression, tilting her head gently with her chin or cheek resting softly against one hand, warm focused gaze toward the camera',
+  },
+  {
+    key: 'excited',
+    label: 'Excited',
+    emoji: '✨',
+    prompt: 'wide happy toothy grin with sparkling bright crimson eyes and lively expressive warmth, giving a cheerful little wave with one hand',
+  },
+];
+export const PLUTCHIK_PETALS = [
+  { id: 'joy', name: 'Joy', angle: -90, colors: { mild: '#fdf29c', primary: '#f7de48', intense: '#e8c200' } },
+  { id: 'trust', name: 'Trust', angle: -45, colors: { mild: '#bfe8b6', primary: '#84cc82', intense: '#52b262' } },
+  { id: 'fear', name: 'Fear', angle: 0, colors: { mild: '#b8e3dd', primary: '#63bfb4', intense: '#239e8f' } },
+  { id: 'surprise', name: 'Surprise', angle: 45, colors: { mild: '#bce8fa', primary: '#6ec4f0', intense: '#2998db' } },
+  { id: 'sadness', name: 'Sadness', angle: 90, colors: { mild: '#a7c0e8', primary: '#6c8ec9', intense: '#426ab5' } },
+  { id: 'disgust', name: 'Disgust', angle: 135, colors: { mild: '#c8b4dc', primary: '#a186c4', intense: '#7e63ab' } },
+  { id: 'anger', name: 'Anger', angle: 180, colors: { mild: '#f4a9af', primary: '#eb767c', intense: '#df5056' } },
+  { id: 'anticipation', name: 'Anticipation', angle: 225, colors: { mild: '#f6bf93', primary: '#f09457', intense: '#e6732c' } },
+];
+
+export const PLUTCHIK_EXPRESSIONS = [
+  // Joy petal (Yellow)
+  { key: 'serenity', label: 'Serenity', emoji: '😌', petal: 'joy', tier: 'mild', color: '#fdf29c', faceStyle: 'serene', particle: 'sparkle', prompt: 'peaceful tranquil serene expression, soft relaxed eyes and gentle faint closed-lip smile, completely calm and grounded posture' },
+  { key: 'joy', label: 'Joy', emoji: '😊', petal: 'joy', tier: 'primary', color: '#f7de48', faceStyle: 'happy', particle: 'heart', prompt: 'bright radiant joyful smile with happy crinkled eyes, warm upbeat cheerful expression looking into the camera' },
+  { key: 'ecstasy', label: 'Ecstasy', emoji: '🤩', petal: 'joy', tier: 'intense', color: '#e8c200', faceStyle: 'ecstatic', particle: 'heart', prompt: 'ecstatic overjoyed beaming wide smile with sparkling wide crimson eyes and joyful raised hands near her cheeks, pure elation' },
+
+  // Trust petal (Green)
+  { key: 'acceptance', label: 'Acceptance', emoji: '🙂', petal: 'trust', tier: 'mild', color: '#bfe8b6', faceStyle: 'warm', particle: 'sparkle', prompt: 'gentle open-hearted accepting expression, soft steady warm gaze and subtle reassuring nod and slight smile' },
+  { key: 'trust', label: 'Trust', emoji: '🤝', petal: 'trust', tier: 'primary', color: '#84cc82', faceStyle: 'warm', particle: 'sparkle', prompt: 'sincere trusting expression, warm unwavering eye contact, relaxed shoulders, genuine heartfelt comforting smile' },
+  { key: 'admiration', label: 'Admiration', emoji: '🥰', petal: 'trust', tier: 'intense', color: '#52b262', faceStyle: 'loving', particle: 'heart', prompt: 'warm admiring expression with glowing appreciative eyes, soft delighted smile, head tilted slightly in genuine admiration' },
+
+  // Fear petal (Teal)
+  { key: 'apprehension', label: 'Apprehension', emoji: '😟', petal: 'fear', tier: 'mild', color: '#b8e3dd', faceStyle: 'worried', particle: 'sparkle', prompt: 'mildly apprehensive uneasy expression, slightly raised inner eyebrows, hesitant guarded gaze, lips lightly pressed together' },
+  { key: 'fear', label: 'Fear', emoji: '😨', petal: 'fear', tier: 'primary', color: '#63bfb4', faceStyle: 'fearful', particle: 'sparkle', prompt: 'visibly fearful anxious expression, widened eyes, tense raised brows, shoulders slightly hunched defensively, parted lips' },
+  { key: 'terror', label: 'Terror', emoji: '😱', petal: 'fear', tier: 'intense', color: '#239e8f', faceStyle: 'terrified', particle: 'sparkle', prompt: 'intense startled terrified expression, very wide eyes, hands raised defensively near collarbone, gasped open mouth, dramatic tension' },
+
+  // Surprise petal (Light Blue)
+  { key: 'distraction', label: 'Distraction', emoji: '😶', petal: 'surprise', tier: 'mild', color: '#bce8fa', faceStyle: 'distracted', particle: 'sparkle', prompt: 'mildly distracted daydreaming expression, eyes glancing slightly off to the side with eyebrows lightly lifted as if just noticing something' },
+  { key: 'surprise', label: 'Surprise', emoji: '😮', petal: 'surprise', tier: 'primary', color: '#6ec4f0', faceStyle: 'surprised', particle: 'sparkle', prompt: 'genuine surprised expression, high arched eyebrows, wide round crimson eyes, cute small surprised O-shaped mouth' },
+  { key: 'amazement', label: 'Amazement', emoji: '😲', petal: 'surprise', tier: 'intense', color: '#2998db', faceStyle: 'amazed', particle: 'sparkle', prompt: 'wide-eyed amazed wonder-struck expression, eyebrows lifted high, parted awed mouth, hands lightly lifted in disbelief and delight' },
+
+  // Sadness petal (Blue)
+  { key: 'pensiveness', label: 'Pensiveness', emoji: '🤔', petal: 'sadness', tier: 'mild', color: '#a7c0e8', faceStyle: 'thinking', particle: 'sparkle', prompt: 'quietly pensive wistful expression, chin resting gently on her hand, soft reflective downward-tilted gaze, deep in thought' },
+  { key: 'sadness', label: 'Sadness', emoji: '😢', petal: 'sadness', tier: 'primary', color: '#6c8ec9', faceStyle: 'sad', particle: 'sparkle', prompt: 'tender sad downcast expression, upturned inner eyebrows, glossy glistening eyes, soft downturned lips, subdued posture' },
+  { key: 'grief', label: 'Grief', emoji: '😭', petal: 'sadness', tier: 'intense', color: '#426ab5', faceStyle: 'grief', particle: 'sparkle', prompt: 'deeply emotional grief-stricken expression, glistening tearful crimson eyes, furrowed worried brows, hand pressed gently over her heart' },
+
+  // Disgust petal (Purple)
+  { key: 'boredom', label: 'Boredom', emoji: '😒', petal: 'disgust', tier: 'mild', color: '#c8b4dc', faceStyle: 'bored', particle: 'sparkle', prompt: 'unimpressed bored expression, half-lidded sleepy eyes, chin propped lazily on one palm, flat unamused mouth' },
+  { key: 'disgust', label: 'Disgust', emoji: '🤢', petal: 'disgust', tier: 'primary', color: '#a186c4', faceStyle: 'disgust', particle: 'sparkle', prompt: 'clear disgusted expression, wrinkled nose bridge, narrowed eyes, upper lip curled slightly in distaste, leaning slightly back' },
+  { key: 'loathing', label: 'Loathing', emoji: '😤', petal: 'disgust', tier: 'intense', color: '#7e63ab', faceStyle: 'loathing', particle: 'sparkle', prompt: 'intense recoiling loathing expression, sharply furrowed brows, deeply scrunched nose, strong grimace of aversion looking coldly at camera' },
+
+  // Anger petal (Red)
+  { key: 'annoyance', label: 'Annoyance', emoji: '😠', petal: 'anger', tier: 'mild', color: '#f4a9af', faceStyle: 'annoyed', particle: 'sparkle', prompt: 'mildly annoyed irritated expression, slightly knitted eyebrows, sharp unamused stare, lips pressed in a subtle pouty frown' },
+  { key: 'anger', label: 'Anger', emoji: '😡', petal: 'anger', tier: 'primary', color: '#eb767c', faceStyle: 'angry', particle: 'sparkle', prompt: 'visibly angry expression, sharply angled furrowed eyebrows, intense piercing crimson gaze, tense firm frown, arms crossed' },
+  { key: 'rage', label: 'Rage', emoji: '🤬', petal: 'anger', tier: 'intense', color: '#df5056', faceStyle: 'rage', particle: 'sparkle', prompt: 'fierce furious enraged expression, deeply knitted brows, intense glaring eyes, clenched jaw and shouting or snarling mouth, high tension' },
+
+  // Anticipation petal (Orange)
+  { key: 'interest', label: 'Interest', emoji: '🧐', petal: 'anticipation', tier: 'mild', color: '#f6bf93', faceStyle: 'curious', particle: 'sparkle', prompt: 'engaged curious interested expression, leaning slightly forward with bright attentive eyes and an intrigued slight smile' },
+  { key: 'anticipation', label: 'Anticipation', emoji: '🤗', petal: 'anticipation', tier: 'primary', color: '#f09457', faceStyle: 'eager', particle: 'sparkle', prompt: 'eager expectant anticipation expression, bright focused eyes, lively hopeful smile, hands clasped together in excited readiness' },
+  { key: 'vigilance', label: 'Vigilance', emoji: '👀', petal: 'anticipation', tier: 'intense', color: '#e6732c', faceStyle: 'vigilant', particle: 'sparkle', prompt: 'hyper-focused vigilant alert expression, sharp steady unblinking crimson eyes, slightly narrowed focused brows, poised upright posture' },
+
+  // 8 Primary Dyads (between adjacent petals)
+  { key: 'love', label: 'Love', emoji: '😍', petal: 'dyad', tier: 'dyad', angle: -67.5, color: '#d8e392', combo: 'Joy + Trust', faceStyle: 'loving', particle: 'heart', prompt: 'affectionate loving expression, tender glowing eyes, soft rosy blush, sweet adoring smile with hands gently near her heart' },
+  { key: 'submission', label: 'Submission', emoji: '🙇', petal: 'dyad', tier: 'dyad', angle: -22.5, color: '#9cd4c4', combo: 'Trust + Fear', faceStyle: 'shy', particle: 'sparkle', prompt: 'shy yielding submissive expression, eyes looking up softly from beneath her bangs, gentle timid smile, shoulders tucked inward' },
+  { key: 'awe', label: 'Awe', emoji: '✨', petal: 'dyad', tier: 'dyad', angle: 22.5, color: '#78d2e6', combo: 'Fear + Surprise', faceStyle: 'amazed', particle: 'sparkle', prompt: 'breathless awestruck expression, wide luminous eyes filled with reverence and wonder, softly parted lips, captivated stillness' },
+  { key: 'disappointment', label: 'Disappointment', emoji: '😞', petal: 'dyad', tier: 'dyad', angle: 67.5, color: '#8ab4e0', combo: 'Surprise + Sadness', faceStyle: 'sad', particle: 'sparkle', prompt: 'visibly disappointed let-down expression, drooping eyelids, slightly downturned mouth, gentle sighing posture' },
+  { key: 'remorse', label: 'Remorse', emoji: '😔', petal: 'dyad', tier: 'dyad', angle: 112.5, color: '#989cd2', combo: 'Sadness + Disgust', faceStyle: 'worried', particle: 'sparkle', prompt: 'apologetic remorseful expression, regretful downcast eyes, upturned worried inner brows, timid sorrowful expression' },
+  { key: 'contempt', label: 'Contempt', emoji: '😏', petal: 'dyad', tier: 'dyad', angle: 157.5, color: '#d89ab4', combo: 'Disgust + Anger', faceStyle: 'contempt', particle: 'sparkle', prompt: 'cool disdainful contemptuous expression, one corner of her mouth raised in a skeptical smirk, sidelong judging gaze, raised eyebrow' },
+  { key: 'aggressiveness', label: 'Aggressiveness', emoji: '😤', petal: 'dyad', tier: 'dyad', angle: 202.5, color: '#ee8868', combo: 'Anger + Anticipation', faceStyle: 'angry', particle: 'sparkle', prompt: 'bold fierce determined aggressive expression, leaning forward with sharp narrowed eyes, intense confident glare, resolute stance' },
+  { key: 'optimism', label: 'Optimism', emoji: '🌟', petal: 'dyad', tier: 'dyad', angle: 247.5, color: '#f6c866', combo: 'Anticipation + Joy', faceStyle: 'happy', particle: 'sparkle', prompt: 'bright hopeful optimistic expression, uplifted chin, sparkling forward-looking eyes, encouraging confident smile radiating positivity' },
+];
+
+export const EXPRESSION_MAP = Object.fromEntries([...EXPRESSIONS, ...PLUTCHIK_EXPRESSIONS].map((e) => [e.key, e]));
+
+export const STD_TO_PLUTCHIK = {
+  warm: 'serenity',
+  happy: 'joy',
+  cozy: 'acceptance',
+  thinking: 'pensiveness',
+  excited: 'ecstasy',
+};
+
+export function mapPlutchikToStandard(key) {
+  if (EXPRESSIONS.some((e) => e.key === key)) return key;
+  const e = EXPRESSION_MAP[key];
+  if (!e) return 'warm';
+  if (['joy', 'optimism', 'love', 'admiration'].includes(key)) return 'happy';
+  if (['ecstasy', 'amazement', 'surprise', 'anticipation', 'awe'].includes(key)) return 'excited';
+  if (['serenity', 'acceptance', 'trust'].includes(key)) return 'cozy';
+  if (['pensiveness', 'interest', 'vigilance', 'distraction', 'boredom'].includes(key)) return 'thinking';
+  return 'warm';
+}
+
+
+export const OUTFIT_META = {
+  red: {
+    short: 'Red Turtleneck',
+    name: 'Red Chunky Cable-Knit Turtleneck Sweater',
+    prompt: 'a vibrant crimson-red chunky cable-knit turtleneck sweater',
+    chromaKey: 'green',
+    chromaLabel: 'Key: Green #00FF00',
+    primaryColor: '#b5242f',
+    accentColor: '#7a121b',
+  },
+  cream: {
+    short: 'Cream Cardigan',
+    name: 'Cream Oversized Knit Cardigan over Pastel Pink Top',
+    prompt: 'a soft oversized cream-colored knit cardigan worn open over a pastel pink ribbed top',
+    chromaKey: 'green',
+    chromaLabel: 'Key: Green #00FF00',
+    primaryColor: '#efe6d5',
+    accentColor: '#f3becb',
+  },
+  denim: {
+    short: 'Denim Jacket',
+    name: 'Light Blue Denim Jacket over Pastel Pink Shirt',
+    prompt: 'a casual light blue washed denim jacket worn open over a pastel pink shirt',
+    chromaKey: 'green',
+    chromaLabel: 'Key: Green #00FF00',
+    primaryColor: '#6990b8',
+    accentColor: '#f3becb',
+  },
+  green: {
+    short: 'Green Sweater',
+    name: 'Forest Green Knit Sweater over White Collared Shirt',
+    prompt: 'a cozy dark forest green knitted sweater layered neatly over a crisp white collared shirt',
+    chromaKey: 'magenta',
+    chromaLabel: 'Key: Magenta #FF00FF',
+    primaryColor: '#285e40',
+    accentColor: '#f4f4f0',
+  },
+};
+
+export const MODE_META = {
+  evening: {
+    icon: '🌙',
+    title: 'Evening Decompress',
+    shortSub: 'Evening • Tap to interact',
+    chatStatus: 'Evening Decompress • Online',
+    greeting: "Hey! Evening decompress vibes at my desk. Tap around the room, switch my moods below, or upload a Face Reference photo in Face & Pack to lock my exact look!",
+  },
+  morning: {
+    icon: '☀️',
+    title: 'Weekday Morning',
+    shortSub: 'Morning • Fresh focus',
+    chatStatus: 'Weekday Morning • Energized',
+    greeting: "Good morning! ☀️ Bright daylight and steady pacing today—let's tackle just one realistic step at a time!",
+  },
+  weekend: {
+    icon: '🌤️',
+    title: 'Weekend Leisure',
+    shortSub: 'Weekend • Slow living',
+    chatStatus: 'Weekend Leisure • Relaxed',
+    greeting: "Happy weekend! 🌤️ Golden afternoon light, zero alarms, and cozy downtime. Want to relax or snap a 9:16 selfie?",
+  },
+};
+
+export const SCHEDULE_DATA = {
+  evening: [
+    { day: 'Monday Evening', dayIdx: 1, vibe: 'Bedroom Desk • Red Turtleneck', desc: 'Day one conquered—closing notes early and unwinding calmly.', outfit: 'red', expr: 'thinking', mode: 'evening' },
+    { day: 'Tuesday Evening', dayIdx: 2, vibe: 'Dorm Study Nook • Cream Cardigan', desc: 'Cupping a warm ceramic mug under fairy lights after study.', outfit: 'cream', expr: 'cozy', mode: 'evening' },
+    { day: 'Wednesday Evening', dayIdx: 3, vibe: 'Cozy Desk Break • Green Sweater', desc: 'Mid-week breather! Small treats and soft lo-fi music.', outfit: 'green', expr: 'happy', mode: 'evening' },
+    { day: 'Thursday Evening', dayIdx: 4, vibe: 'Study Wrap-Up • Red Turtleneck', desc: 'Wrapping up the heavy academic push before the weekend.', outfit: 'red', expr: 'warm', mode: 'evening' },
+    { day: 'Friday Evening', dayIdx: 5, vibe: 'Weekend Kickoff • Cream Cardigan', desc: 'Unplugging from campus stress and celebrating Friday night.', outfit: 'cream', expr: 'excited', mode: 'evening' },
+    { day: 'Saturday Evening', dayIdx: 6, vibe: 'Night Downtime • Denim Jacket', desc: 'Casual evening outing or relaxing without any deadlines.', outfit: 'denim', expr: 'happy', mode: 'evening' },
+    { day: 'Sunday Evening', dayIdx: 0, vibe: 'Mental Reset • Cream Cardigan', desc: 'Herbal tea, tidy notebook, and clean-slate prep for Monday.', outfit: 'cream', expr: 'cozy', mode: 'evening' },
+  ],
+  morning: [
+    { day: 'Monday Morning', dayIdx: 1, vibe: 'Lecture Prep • Red Turtleneck', desc: 'Kickoff coffee, peace sign energy, and setting calm goals.', outfit: 'red', expr: 'happy', mode: 'morning' },
+    { day: 'Tuesday Morning', dayIdx: 2, vibe: 'Campus Courtyard • Denim Jacket', desc: 'Steady day-two momentum between sunlit morning lectures.', outfit: 'denim', expr: 'warm', mode: 'morning' },
+    { day: 'Wednesday Morning', dayIdx: 3, vibe: 'Library Atrium • Green Sweater', desc: 'Mid-week focus with crisp highlighted notes.', outfit: 'green', expr: 'thinking', mode: 'morning' },
+    { day: 'Thursday Morning', dayIdx: 4, vibe: 'Seminar Room • Green Sweater', desc: 'Final heavy coursework push—one calm block at a time.', outfit: 'green', expr: 'warm', mode: 'morning' },
+    { day: 'Friday Morning', dayIdx: 5, vibe: 'TGIF Walk • Denim Jacket', desc: 'Finishing strong and smiling into the weekend!', outfit: 'denim', expr: 'excited', mode: 'morning' },
+  ],
+  weekend: [
+    { day: 'Saturday Morning', dayIdx: 6, vibe: 'Slow Living • Cream Cardigan', desc: 'Sunlit leisure reading, hobbies, and unhurried morning coffee.', outfit: 'cream', expr: 'happy', mode: 'weekend' },
+    { day: 'Sunday Morning', dayIdx: 0, vibe: 'Window Nook • Cream Cardigan', desc: 'Pressure-free recharge, warm tea, and zero alarms.', outfit: 'cream', expr: 'cozy', mode: 'weekend' },
+  ],
+};
+
+export function getCurrentScheduleSlot(now = new Date()) {
+  const dayIdx = now.getDay(); // 0=Sun..6=Sat
+  const hour = now.getHours();
+  const tab = (hour >= 17 || hour < 5)
+    ? 'evening'
+    : (dayIdx === 0 || dayIdx === 6 ? 'weekend' : 'morning');
+  return { tab, dayIdx };
+}
+
+export function getScheduleItemForDate(now = new Date()) {
+  const slot = getCurrentScheduleSlot(now);
+  const list = SCHEDULE_DATA[slot.tab] || [];
+  const item = list.find((it) => it.dayIdx === slot.dayIdx) || list[0] || SCHEDULE_DATA.evening[0];
+  return {
+    ...item,
+    tab: slot.tab,
+    slotId: `${slot.tab}:${item.dayIdx}`,
+  };
+}
+
+export function formatClockDisplay(now = new Date()) {
+  const shortDays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const fullDays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const fullMonths = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  const shortMonths = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+  const hrs = now.getHours();
+  const mins = now.getMinutes();
+  const hh = String(hrs).padStart(2, '0');
+  const mm = String(mins).padStart(2, '0');
+  const hr12 = (hrs % 12) || 12;
+  const ampm = hrs >= 12 ? 'PM' : 'AM';
+  const dayName = fullDays[now.getDay()];
+  const monthName = fullMonths[now.getMonth()];
+  const shortMonth = shortMonths[now.getMonth()];
+  const dateNum = now.getDate();
+  const year = now.getFullYear();
+  const dateText = `${dayName}, ${monthName} ${dateNum}, ${year}`;
+  const dateKey = `${year}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(dateNum).padStart(2, '0')}`;
+  return {
+    compact: `${shortDays[now.getDay()]} ${hh}:${mm}`,
+    full: `${dayName} ${hh}:${mm}`,
+    time24: `${hh}:${mm}`,
+    time12: `${hr12}:${mm} ${ampm}`,
+    dayName,
+    monthName,
+    shortMonth,
+    dateNum,
+    year,
+    dateText,
+    fullDateTime: `${dateText} • ${hr12}:${mm} ${ampm} (${hh}:${mm})`,
+    dateKey,
+  };
+}
+
+export function buildTimeAndDateSpeechLine(now = new Date()) {
+  const fmt = formatClockDisplay(now);
+  const item = getScheduleItemForDate(now);
+  const hrs = now.getHours();
+  let flavor = "Right on schedule!";
+  if (hrs >= 23 || hrs < 4) flavor = "Whoa, it's getting late—don't forget to rest soon!";
+  else if (hrs < 9) flavor = "Early morning energy! Fresh start to the day.";
+  else if (hrs < 12) flavor = "Nice morning pace—let's keep it steady!";
+  else if (hrs < 17) flavor = "Afternoon study flow—hope your energy is holding up!";
+  else flavor = "Cozy evening hours at the desk.";
+  return `It's **${fmt.time12}** (${fmt.time24}) on **${fmt.dateText}**! ${flavor}\n*Schedule:* **${item.day}** — ${item.vibe}. *Tap again for Weekly Schedule.*`;
+}
+
+export function buildClockSpeechLine(now = new Date()) {
+  return buildTimeAndDateSpeechLine(now);
+}
+
+export function buildCalendarSpeechLine(now = new Date()) {
+  return buildTimeAndDateSpeechLine(now);
+}
+
+export function escapeHtmlText(text) {
+  return String(text || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+/**
+ * XSS-safe rich text formatter for chat bubbles & speech bubbles:
+ * supports line breaks, ***bold italic***, **bold**, __bold__, *italic*, _italic_,
+ * ~~strikethrough~~, and `inline code`.
+ */
+export function formatChatRichText(rawText) {
+  const codeTokens = [];
+  let safe = escapeHtmlText(String(rawText || '').replace(/\r\n/g, '\n'));
+
+  // Extract inline code first so markdown inside backticks stays literal
+  safe = safe.replace(/`([^`\n]+)`/g, (_m, code) => {
+    const idx = codeTokens.length;
+    codeTokens.push(`<code class="px-1.5 py-0.5 rounded bg-black/35 font-mono text-amber-200">${code}</code>`);
+    return `\u0000CODE${idx}\u0000`;
+  });
+
+  // Bold + Italic (***text***)
+  safe = safe.replace(/\*\*\*([^*\n]+?)\*\*\*/g, '<strong class="font-semibold"><em class="italic">$1</em></strong>');
+  // Bold (**text** or __text__)
+  safe = safe.replace(/\*\*([^*\n]+?)\*\*/g, '<strong class="font-semibold">$1</strong>');
+  safe = safe.replace(/(^|[\s(])__([^_\n]+?)__(?=$|[\s).,!?:;])/g, '$1<strong class="font-semibold">$2</strong>');
+  // Strikethrough (~~text~~)
+  safe = safe.replace(/~~([^~\n]+?)~~/g, '<del class="line-through opacity-75">$1</del>');
+  // Italic (*text* or _text_) — great for emphasis & roleplay actions like *smiles*
+  safe = safe.replace(/\*([^*\n]+?)\*/g, '<em class="italic opacity-90">$1</em>');
+  safe = safe.replace(/(^|[\s(])_([^_\n]+?)_(?=$|[\s).,!?:;])/g, '$1<em class="italic opacity-90">$2</em>');
+  // Preserve explicit line breaks
+  safe = safe.replace(/\n/g, '<br />');
+
+  // Restore inline code placeholders
+  safe = safe.replace(/\u0000CODE(\d+)\u0000/g, (_m, i) => codeTokens[Number(i)] || '');
+  return safe;
+}

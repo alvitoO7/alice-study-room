@@ -32,9 +32,14 @@ echo "==> Using build-tools:      $BT_DIR"
 rm -rf "$BUILD_DIR"
 mkdir -p "$BUILD_DIR/assets/www" "$BUILD_DIR/gen" "$BUILD_DIR/classes" "$BUILD_DIR/dex" "$DIST_DIR"
 
-# 2. Stage local web app assets (zero CDN dependencies)
+# 2. Stage local web app assets & ES modules (zero CDN dependencies)
 cp -R "$ROOT_DIR/public/assets" "$BUILD_DIR/assets/www/assets"
 cp -R "$ROOT_DIR/public/vendor" "$BUILD_DIR/assets/www/vendor"
+mkdir -p "$BUILD_DIR/assets/www/src"
+(cd "$ROOT_DIR/src" && find . -type f \( -name '*.js' -o -name '*.mjs' \) -print0 | while IFS= read -r -d '' f; do
+  mkdir -p "$BUILD_DIR/assets/www/src/$(dirname "$f")"
+  cp "$f" "$BUILD_DIR/assets/www/src/$f"
+done)
 
 # Strip self-hosted proxy attribute for APK so AndroidBridge supplies the Gemini API key directly
 python3 - "$ROOT_DIR/public/index.html" "$BUILD_DIR/assets/www/index.html" <<'PY'
