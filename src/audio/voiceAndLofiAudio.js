@@ -1,5 +1,5 @@
 import { EXPRESSIONS, PLUTCHIK_EXPRESSIONS, EXPRESSION_MAP } from '../character/aliceCatalog.js';
-import { state } from '../character/statePersistence.js';
+import { state, appHooks } from '../character/statePersistence.js';
 
 // =========================================================================
 // 6. MOBILE-SAFE PROCEDURAL WEB AUDIO ENGINE (iOS Safari / Android Chrome)
@@ -238,9 +238,16 @@ export class MobileCozyAudio {
     if (!force && this.lastVoiceAtMs && (nowMs - this.lastVoiceAtMs) < 650) {
       return false;
     }
-    const resolved = resolveVoiceSlot(exprKey, customVoiceClips);
+    const charId = state.activeCharacterId || 'alice';
+    const resolved = resolveVoiceSlot(exprKey, customVoiceClips, charId);
     if (!resolved || !resolved.url) return false;
     this.lastVoiceAtMs = nowMs;
+
+    // Warn once per custom character session when falling back to Alice's default voice clips
+    if (resolved.usedAliceFallback && !state.aliceVoiceFallbackWarned?.has(charId)) {
+      state.aliceVoiceFallbackWarned?.add(charId);
+      appHooks.onAliceVoiceFallbackWarn?.(charId, state.characterProfile?.name || 'Custom Companion');
+    }
 
     const rateJitter = 0.975 + Math.random() * 0.05;
     const rate = Math.max(0.82, Math.min(1.22, (resolved.playbackRate || 1.0) * rateJitter));
@@ -261,7 +268,7 @@ export class MobileCozyAudio {
         src.connect(vg);
         vg.connect(this.ctx.destination);
 
-        // Gently duck Lo-Fi radio while Alice's vocal cue plays
+        // Gently duck Lo-Fi radio while the vocal cue plays
         if (this.isPlaying && this.masterGain) {
           const t0 = this.ctx.currentTime;
           this.masterGain.gain.cancelScheduledValues(t0);
@@ -377,13 +384,43 @@ export const VOICE_PITCH_HINT = {
 };
 
 export const ALL_VOICE_SLOTS = [...EXPRESSIONS, ...PLUTCHIK_EXPRESSIONS];
-export const customVoiceClips = new Map();     // exprKey -> { key, name, dataUrl, updatedAt }
+export const customVoiceClipsByCharacter = new Map(); // characterId -> Map<exprKey, clip>
+export const customVoiceClips = new Map();     // Active character's custom clips (exprKey -> clip)
 export const voiceBufferCache = new Map();     // cacheId -> AudioBuffer
 export const VOICE_DB_NAME = 'alice_voice_pack_db_v1';
 export const VOICE_DB_STORE = 'clips';
+export const VOICE_DB_STORE_V2 = 'clips_v2';
 
-export function resolveVoiceSlot(exprKey, customMap = customVoiceClips) {
+export function getVoiceClipMapForCharacter(characterId = state.activeCharacterId || 'alice') {
+  const cid = String(characterId || 'alice');
+  if (!customVoiceClipsByCharacter.has(cid)) {
+    customVoiceClipsByCharacter.set(cid, new Map());
+  }
+  return customVoiceClipsByCharacter.get(cid);
+}
+
+export function syncActiveCustomVoiceClips(characterId = state.activeCharacterId || 'alice') {
+  const charMap = getVoiceClipMapForCharacter(characterId);
+  customVoiceClips.clear();
+  for (const [k, v] of charMap.entries()) {
+    customVoiceClips.set(k, v);
+  }
+  return customVoiceClips;
+}
+
+export function makeVoiceRecordId(characterId, exprKey) {
+  return `${String(characterId || 'alice')}::${String(exprKey || 'warm')}`;
+}
+
+export function resolveVoiceSlot(
+  exprKey,
+  customMap = customVoiceClips,
+  characterId = state.activeCharacterId || 'alice'
+) {
   const key = EXPRESSION_MAP[exprKey] ? exprKey : 'warm';
+  const cid = String(characterId || 'alice');
+  const isCustomChar = cid !== 'alice';
+
   // 1. Exact custom clip for this emotion slot
   if (customMap && customMap.has(key)) {
     const c = customMap.get(key);
@@ -391,25 +428,27 @@ export function resolveVoiceSlot(exprKey, customMap = customVoiceClips) {
       key,
       resolvedKey: key,
       sourceType: 'custom',
+      usedAliceFallback: false,
       label: c.name || `${key} (Custom)`,
       url: c.dataUrl,
-      cacheId: `custom:${key}:${c.updatedAt || 1}`,
+      cacheId: `custom:${cid}:${key}:${c.updatedAt || 1}`,
       playbackRate: 1.0,
     };
   }
-  // 2. Exact bundled default clip (all 13 bundled clips)
+  // 2. Exact bundled default clip (all 13 bundled Alice clips)
   if (PREBUILT_VOICE_CLIPS[key]) {
     return {
       key,
       resolvedKey: key,
       sourceType: 'default',
-      label: `${key}.mp3`,
+      usedAliceFallback: isCustomChar,
+      label: isCustomChar ? `${key}.mp3 (Alice default)` : `${key}.mp3`,
       url: PREBUILT_VOICE_CLIPS[key],
       cacheId: `default:${key}`,
       playbackRate: 1.0,
     };
   }
-  // 3. Mapped fallback emotion (custom override of fallback first, then bundled default)
+  // 3. Mapped fallback emotion (custom override of fallback first, then bundled Alice default)
   const fbKey = VOICE_FALLBACK_MAP[key] || 'warm';
   const hintRate = VOICE_PITCH_HINT[key] || 1.0;
   if (customMap && customMap.has(fbKey)) {
@@ -418,9 +457,10 @@ export function resolveVoiceSlot(exprKey, customMap = customVoiceClips) {
       key,
       resolvedKey: fbKey,
       sourceType: 'fallback-custom',
+      usedAliceFallback: false,
       label: `${fbKey} (Custom)`,
       url: c.dataUrl,
-      cacheId: `custom:${fbKey}:${c.updatedAt || 1}`,
+      cacheId: `custom:${cid}:${fbKey}:${c.updatedAt || 1}`,
       playbackRate: hintRate,
     };
   }
@@ -429,7 +469,8 @@ export function resolveVoiceSlot(exprKey, customMap = customVoiceClips) {
     key,
     resolvedKey: defaultFbKey,
     sourceType: 'fallback-default',
-    label: `${defaultFbKey}.mp3`,
+    usedAliceFallback: isCustomChar,
+    label: isCustomChar ? `${defaultFbKey}.mp3 (Alice default)` : `${defaultFbKey}.mp3`,
     url: PREBUILT_VOICE_CLIPS[defaultFbKey] || '',
     cacheId: `default:${defaultFbKey}`,
     playbackRate: hintRate,
@@ -486,51 +527,100 @@ export function openVoicePackDB() {
   return new Promise((resolve, reject) => {
     if (typeof indexedDB === 'undefined') return resolve(null);
     try {
-      const req = indexedDB.open(VOICE_DB_NAME, 1);
-      req.onupgradeneeded = () => {
+      const req = indexedDB.open(VOICE_DB_NAME, 2);
+      req.onupgradeneeded = (ev) => {
         const db = req.result;
         if (!db.objectStoreNames.contains(VOICE_DB_STORE)) {
           db.createObjectStore(VOICE_DB_STORE, { keyPath: 'key' });
         }
+        let v2Store;
+        if (!db.objectStoreNames.contains(VOICE_DB_STORE_V2)) {
+          v2Store = db.createObjectStore(VOICE_DB_STORE_V2, { keyPath: 'id' });
+          v2Store.createIndex('by_character', 'characterId', { unique: false });
+        } else {
+          v2Store = req.transaction.objectStore(VOICE_DB_STORE_V2);
+        }
+        // Automatic one-way migration from v1 flat records into characterId = "alice"
+        if (ev.oldVersion < 2 && db.objectStoreNames.contains(VOICE_DB_STORE)) {
+          try {
+            const legacyStore = req.transaction.objectStore(VOICE_DB_STORE);
+            const getAllReq = legacyStore.getAll();
+            getAllReq.onsuccess = () => {
+              const legacyRows = getAllReq.result || [];
+              for (const row of legacyRows) {
+                if (row && row.key && typeof row.dataUrl === 'string') {
+                  v2Store.put({
+                    ...row,
+                    id: makeVoiceRecordId('alice', row.key),
+                    characterId: 'alice',
+                  });
+                }
+              }
+            };
+          } catch (_) {}
+        }
       };
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error);
-    } catch (err) {
+    } catch (_) {
       resolve(null);
     }
   });
 }
 
-export async function loadCustomVoicePackFromDB() {
+export async function loadCustomVoicePackFromDB(characterId = state.activeCharacterId || 'alice') {
+  const cid = String(characterId || 'alice');
+  const charMap = getVoiceClipMapForCharacter(cid);
   try {
     const db = await openVoicePackDB();
-    if (!db) return 0;
+    if (!db) {
+      syncActiveCustomVoiceClips(cid);
+      return customVoiceClips.size;
+    }
+    const storeName = db.objectStoreNames.contains(VOICE_DB_STORE_V2) ? VOICE_DB_STORE_V2 : VOICE_DB_STORE;
     const rows = await new Promise((resolve, reject) => {
-      const tx = db.transaction(VOICE_DB_STORE, 'readonly');
-      const req = tx.objectStore(VOICE_DB_STORE).getAll();
+      const tx = db.transaction(storeName, 'readonly');
+      const store = tx.objectStore(storeName);
+      const req = (storeName === VOICE_DB_STORE_V2 && store.indexNames.contains('by_character'))
+        ? store.index('by_character').getAll(cid)
+        : store.getAll();
       req.onsuccess = () => resolve(req.result || []);
       req.onerror = () => reject(req.error);
     });
-    customVoiceClips.clear();
+    charMap.clear();
     rows.forEach((row) => {
-      if (row && EXPRESSION_MAP[row.key] && typeof row.dataUrl === 'string' && row.dataUrl.startsWith('data:')) {
-        customVoiceClips.set(row.key, row);
+      const rowCid = row?.characterId || 'alice';
+      if (row && rowCid === cid && EXPRESSION_MAP[row.key] && typeof row.dataUrl === 'string' && row.dataUrl.startsWith('data:')) {
+        charMap.set(row.key, { ...row, characterId: cid });
       }
     });
+    syncActiveCustomVoiceClips(cid);
     return customVoiceClips.size;
   } catch (_) {
-    return 0;
+    syncActiveCustomVoiceClips(cid);
+    return customVoiceClips.size;
   }
 }
 
-export async function saveCustomVoiceClipToDB(entry) {
-  customVoiceClips.set(entry.key, entry);
+export async function saveCustomVoiceClipToDB(entry, characterId = state.activeCharacterId || 'alice') {
+  const cid = String(characterId || 'alice');
+  const scopedEntry = {
+    ...entry,
+    characterId: cid,
+    id: makeVoiceRecordId(cid, entry.key),
+  };
+  const charMap = getVoiceClipMapForCharacter(cid);
+  charMap.set(scopedEntry.key, scopedEntry);
+  if (cid === (state.activeCharacterId || 'alice')) {
+    customVoiceClips.set(scopedEntry.key, scopedEntry);
+  }
   try {
     const db = await openVoicePackDB();
-    if (!db) return false;
+    if (!db) return true;
+    const storeName = db.objectStoreNames.contains(VOICE_DB_STORE_V2) ? VOICE_DB_STORE_V2 : VOICE_DB_STORE;
     await new Promise((resolve, reject) => {
-      const tx = db.transaction(VOICE_DB_STORE, 'readwrite');
-      tx.objectStore(VOICE_DB_STORE).put(entry);
+      const tx = db.transaction(storeName, 'readwrite');
+      tx.objectStore(storeName).put(scopedEntry);
       tx.oncomplete = () => resolve(true);
       tx.onerror = () => reject(tx.error);
     });
@@ -540,14 +630,21 @@ export async function saveCustomVoiceClipToDB(entry) {
   }
 }
 
-export async function deleteCustomVoiceClipFromDB(exprKey) {
-  customVoiceClips.delete(exprKey);
+export async function deleteCustomVoiceClipFromDB(exprKey, characterId = state.activeCharacterId || 'alice') {
+  const cid = String(characterId || 'alice');
+  const charMap = getVoiceClipMapForCharacter(cid);
+  charMap.delete(exprKey);
+  if (cid === (state.activeCharacterId || 'alice')) {
+    customVoiceClips.delete(exprKey);
+  }
   try {
     const db = await openVoicePackDB();
-    if (!db) return false;
+    if (!db) return true;
+    const storeName = db.objectStoreNames.contains(VOICE_DB_STORE_V2) ? VOICE_DB_STORE_V2 : VOICE_DB_STORE;
+    const recordKey = storeName === VOICE_DB_STORE_V2 ? makeVoiceRecordId(cid, exprKey) : exprKey;
     await new Promise((resolve, reject) => {
-      const tx = db.transaction(VOICE_DB_STORE, 'readwrite');
-      tx.objectStore(VOICE_DB_STORE).delete(exprKey);
+      const tx = db.transaction(storeName, 'readwrite');
+      tx.objectStore(storeName).delete(recordKey);
       tx.oncomplete = () => resolve(true);
       tx.onerror = () => reject(tx.error);
     });
@@ -557,17 +654,41 @@ export async function deleteCustomVoiceClipFromDB(exprKey) {
   }
 }
 
-export async function clearCustomVoicePackFromDB() {
-  customVoiceClips.clear();
+export async function clearCustomVoicePackFromDB(characterId = state.activeCharacterId || 'alice') {
+  const cid = String(characterId || 'alice');
+  const charMap = getVoiceClipMapForCharacter(cid);
+  charMap.clear();
+  if (cid === (state.activeCharacterId || 'alice')) {
+    customVoiceClips.clear();
+  }
   try {
     const db = await openVoicePackDB();
-    if (!db) return false;
-    await new Promise((resolve, reject) => {
-      const tx = db.transaction(VOICE_DB_STORE, 'readwrite');
-      tx.objectStore(VOICE_DB_STORE).clear();
-      tx.oncomplete = () => resolve(true);
-      tx.onerror = () => reject(tx.error);
-    });
+    if (!db) return true;
+    const storeName = db.objectStoreNames.contains(VOICE_DB_STORE_V2) ? VOICE_DB_STORE_V2 : VOICE_DB_STORE;
+    if (storeName === VOICE_DB_STORE_V2) {
+      const rows = await new Promise((resolve, reject) => {
+        const tx = db.transaction(storeName, 'readonly');
+        const req = tx.objectStore(storeName).getAll();
+        req.onsuccess = () => resolve(req.result || []);
+        req.onerror = () => reject(req.error);
+      });
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction(storeName, 'readwrite');
+        const store = tx.objectStore(storeName);
+        for (const row of rows) {
+          if (row && (row.characterId || 'alice') === cid) store.delete(row.id);
+        }
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => reject(tx.error);
+      });
+    } else {
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction(storeName, 'readwrite');
+        tx.objectStore(storeName).clear();
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => reject(tx.error);
+      });
+    }
     return true;
   } catch (_) {
     return false;
@@ -586,9 +707,10 @@ export function readAudioFileAsDataUrl(file) {
   });
 }
 
-export function invalidateVoiceBufferForKey(exprKey) {
-  const prefix = `custom:${exprKey}:`;
+export function invalidateVoiceBufferForKey(exprKey, characterId = state.activeCharacterId || 'alice') {
+  const cid = String(characterId || 'alice');
+  const prefixes = [`custom:${cid}:${exprKey}:`, `custom:${exprKey}:`];
   for (const cacheKey of Array.from(voiceBufferCache.keys())) {
-    if (cacheKey.startsWith(prefix)) voiceBufferCache.delete(cacheKey);
+    if (prefixes.some((p) => cacheKey.startsWith(p))) voiceBufferCache.delete(cacheKey);
   }
 }

@@ -2,26 +2,92 @@ import * as THREE from 'three';
 import {
   EXPRESSIONS,
   PLUTCHIK_EXPRESSIONS,
+  ALL_EXPRESSIONS,
   EXPRESSION_MAP,
-  STD_TO_PLUTCHIK,
   OUTFIT_META,
   MODE_META,
+  PERSONALITY_ARCHETYPES,
+  createCharacterProfile,
+  createUniqueCharacterId,
 } from './aliceCatalog.js';
+import {
+  createInitialAffectiveState,
+  normalizeAffectiveState,
+  getBaselineForProfile,
+} from '../affective/affectiveEngine.js';
 
 // Runtime UI/scene hook registry wired by src/main.js to keep module dependencies strictly acyclic
 export const appHooks = {};
 
 // =========================================================================
-// 2. APPLICATION STATE
+// 2. APPLICATION STATE & CHARACTER-SCOPED REGISTRY (Default: "alice")
 // =========================================================================
 export const reducedMotionQuery = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
 
+export const CHARACTERS_STORAGE_KEY = 'alice_study_characters_v2';
+export const SESSION_STORAGE_KEY = 'alice_study_session_v1';
+export const MEMORY_STORAGE_KEY = 'alice_study_memories_v1';
+export const MAX_CHAT_LOG = 60;
+export const MAX_CHAT_HISTORY = 20;
+export const MAX_MEMORIES = 40;
+export const MAX_MEMORY_LEN = 140;
+
+export function createDefaultSessionSlice() {
+  return {
+    version: 2,
+    savedAt: null,
+    mode: 'evening',
+    outfit: 'red',
+    expression: 'warm',
+    expandedEmotions: true,
+    wheelFilter: 'primary',
+    cameraPreset: 'desk',
+    lampOn: true,
+    fairyOn: true,
+    userToggledLamp: false,
+    userToggledFairy: false,
+    trackingMode: 'follow',
+    cutoutAlgo: 'chroma',
+    tolerance: 48,
+    feather: 2,
+    portraitScale: 1.0,
+    verticalOffset: 0.0,
+    curveDepth: 0.08,
+    chatExpanded: false,
+    autoSchedule: true,
+    lastAutoSlotId: '',
+    voiceEnabled: true,
+    voiceVolume: 0.85,
+    chatLog: [],
+    chatHistory: [],
+  };
+}
+
+export function createCharacterRecord(profileOpts = {}) {
+  const profile = createCharacterProfile(profileOpts);
+  return {
+    profile,
+    affective: createInitialAffectiveState(profile),
+    memory: { enabled: true, items: [] },
+    session: createDefaultSessionSlice(),
+  };
+}
+
+const initialAliceRecord = createCharacterRecord({ id: 'alice', name: 'Alice', isDefault: true });
+
 export const state = {
+  activeCharacterId: 'alice',
+  characters: {
+    alice: initialAliceRecord,
+  },
+  characterProfile: initialAliceRecord.profile,
+  affective: initialAliceRecord.affective,
+
   mode: 'evening',               // 'evening' | 'morning' | 'weekend'
   outfit: 'red',                 // 'red' | 'cream' | 'denim' | 'green'
-  expression: 'warm',            // standard 5 moods or 32 Plutchik emotions
-  expandedEmotions: false,       // Advanced setting: Plutchik's 32-emotion wheel
-  wheelFilter: 'primary',        // 'primary' | 'mild' | 'intense' | 'dyad' | 'all'
+  expression: 'warm',            // Any of all 37 expressions (5 Signature Desk Poses + 32 Plutchik)
+  expandedEmotions: true,        // Unified v2.7.0: all 37 expressions always active
+  wheelFilter: 'primary',        // 'signature' | 'primary' | 'mild' | 'intense' | 'dyad' | 'all'
   cameraPreset: 'desk',          // 'desk' | 'closeup' | 'overview' | 'selfie'
   preSelfieCameraPreset: 'desk', // Restored cleanly when exiting selfie mode
   activeSheet: null,             // null | 'chat' | 'face' | 'room'
@@ -33,7 +99,7 @@ export const state = {
   voiceEnabled: true,            // Short emotion voice cue reactions
   voiceVolume: 0.85,             // 0.1..1.0 voice cue loudness
 
-  referencePhoto: null,          // { id, name, base64, mimeType, dataUrl, imgElement }
+  referencePhoto: null,          // { id, name, base64, mimeType, dataUrl, imgElement, isDefault }
   refUseMode: 'ai',              // 'ai' | 'direct'
 
   trackingMode: 'follow',        // 'follow' | 'parallax'
@@ -83,22 +149,34 @@ export const state = {
   memories: [],       // Long-term memory items [{ id, text, createdAt }]
   memoryEnabled: true,
   lastVisitAt: null,  // ISO timestamp of previous saved session
+  recentOfflineOpeners: [], // 8-turn anti-repeat ring buffer
+  aliceVoiceFallbackWarned: new Set(),
 };
 
 export function markActiveInteraction() {
   state.lastInteractionTime = performance.now();
 }
 
-// =========================================================================
-// 2B. PERSISTENT SESSION & LONG-TERM MEMORY SYSTEM (Android SharedPrefs + localStorage)
-// =========================================================================
-export const SESSION_STORAGE_KEY = 'alice_study_session_v1';
-export const MEMORY_STORAGE_KEY = 'alice_study_memories_v1';
-export const MAX_CHAT_LOG = 60;
-export const MAX_CHAT_HISTORY = 20;
-export const MAX_MEMORIES = 40;
-export const MAX_MEMORY_LEN = 140;
+export function getActiveCharacterId() {
+  return String(state.activeCharacterId || 'alice');
+}
 
+export function getActiveCharacterProfile() {
+  const cid = getActiveCharacterId();
+  if (!state.characters[cid]) {
+    state.characters[cid] = createCharacterRecord({ id: cid, isDefault: cid === 'alice' });
+  }
+  state.characterProfile = state.characters[cid].profile;
+  return state.characterProfile;
+}
+
+export function isCustomCharacterActive() {
+  return getActiveCharacterId() !== 'alice' || Boolean(state.referencePhoto && !state.referencePhoto.isDefault);
+}
+
+// =========================================================================
+// 2B. STORAGE PRIMITIVES (Android SharedPreferences + localStorage)
+// =========================================================================
 export function storageGet(key) {
   try {
     if (window.AndroidBridge && typeof window.AndroidBridge.getPersistentItem === 'function') {
@@ -154,22 +232,90 @@ export function sanitizeMemoryText(text) {
     .slice(0, MAX_MEMORY_LEN);
 }
 
+function sanitizeMemoriesArray(rawItems) {
+  if (!Array.isArray(rawItems)) return [];
+  return rawItems
+    .filter((m) => m && typeof (typeof m === 'string' ? m : m.text) === 'string')
+    .map((m, i) => {
+      const text = sanitizeMemoryText(typeof m === 'string' ? m : m.text);
+      if (!text) return null;
+      return {
+        id: String((typeof m === 'object' && m.id) ? m.id : `mem_${Date.now()}_${i}`),
+        text,
+        createdAt: (typeof m === 'object' && m.createdAt) ? m.createdAt : new Date().toISOString(),
+      };
+    })
+    .filter(Boolean)
+    .slice(-MAX_MEMORIES);
+}
+
+export function buildSessionPayload() {
+  return {
+    version: 2,
+    savedAt: new Date().toISOString(),
+    mode: state.mode,
+    outfit: state.outfit,
+    expression: state.expression,
+    expandedEmotions: true,
+    wheelFilter: state.wheelFilter,
+    cameraPreset: state.cameraPreset === 'selfie' ? (state.preSelfieCameraPreset || 'desk') : state.cameraPreset,
+    lampOn: Boolean(state.lampOn),
+    fairyOn: Boolean(state.fairyOn),
+    userToggledLamp: Boolean(state.userToggledLamp),
+    userToggledFairy: Boolean(state.userToggledFairy),
+    trackingMode: state.trackingMode,
+    cutoutAlgo: state.cutoutAlgo,
+    tolerance: Number(state.tolerance),
+    feather: Number(state.feather),
+    portraitScale: Number(state.portraitScale),
+    verticalOffset: Number(state.verticalOffset),
+    curveDepth: Number(state.curveDepth),
+    chatExpanded: Boolean(state.chatExpanded),
+    autoSchedule: Boolean(state.autoSchedule),
+    lastAutoSlotId: String(state.lastAutoSlotId || ''),
+    voiceEnabled: Boolean(state.voiceEnabled),
+    voiceVolume: Number(state.voiceVolume),
+    chatLog: state.chatLog.filter((m) => m && !m.isOffline).slice(-MAX_CHAT_LOG),
+    chatHistory: state.chatHistory.slice(-MAX_CHAT_HISTORY),
+  };
+}
+
+export function syncActiveCharacterRecord() {
+  const cid = getActiveCharacterId();
+  if (!state.characters[cid]) {
+    state.characters[cid] = createCharacterRecord({ id: cid, isDefault: cid === 'alice' });
+  }
+  const rec = state.characters[cid];
+  rec.profile = createCharacterProfile({ ...rec.profile, ...state.characterProfile, id: cid, isDefault: cid === 'alice' });
+  rec.affective = normalizeAffectiveState(state.affective, rec.profile);
+  rec.memory = {
+    enabled: Boolean(state.memoryEnabled),
+    items: state.memories.slice(-MAX_MEMORIES),
+  };
+  rec.session = buildSessionPayload();
+  state.characterProfile = rec.profile;
+  state.affective = rec.affective;
+  return rec;
+}
+
+export function saveAllCharactersToStorage() {
+  syncActiveCharacterRecord();
+  const cid = getActiveCharacterId();
+  const payload = {
+    version: 2,
+    activeCharacterId: cid,
+    characters: state.characters,
+  };
+  return storageSet(CHARACTERS_STORAGE_KEY, JSON.stringify(payload));
+}
+
 export function loadMemoriesFromStorage() {
   try {
     const raw = storageGet(MEMORY_STORAGE_KEY);
     if (!raw) return { enabled: true, items: [] };
     const parsed = JSON.parse(raw);
     const enabled = parsed?.enabled !== false;
-    const items = Array.isArray(parsed?.items)
-      ? parsed.items
-          .filter((m) => m && typeof m.text === 'string' && sanitizeMemoryText(m.text))
-          .slice(-MAX_MEMORIES)
-          .map((m, i) => ({
-            id: String(m.id || `mem_${Date.now()}_${i}`),
-            text: sanitizeMemoryText(m.text),
-            createdAt: m.createdAt || new Date().toISOString(),
-          }))
-      : [];
+    const items = sanitizeMemoriesArray(parsed?.items);
     return { enabled, items };
   } catch (_) {
     return { enabled: true, items: [] };
@@ -177,14 +323,23 @@ export function loadMemoriesFromStorage() {
 }
 
 export function saveMemoriesToStorage() {
-  return storageSet(
-    MEMORY_STORAGE_KEY,
-    JSON.stringify({
-      version: 1,
-      enabled: Boolean(state.memoryEnabled),
-      items: state.memories.slice(-MAX_MEMORIES),
-    })
-  );
+  const okV2 = saveAllCharactersToStorage();
+  if (getActiveCharacterId() === 'alice') {
+    const okLegacy = storageSet(
+      MEMORY_STORAGE_KEY,
+      JSON.stringify({
+        version: 1,
+        enabled: Boolean(state.memoryEnabled),
+        items: state.memories.slice(-MAX_MEMORIES),
+      })
+    );
+    return okV2 || okLegacy;
+  }
+  return okV2;
+}
+
+export function saveAffectiveState() {
+  return saveAllCharactersToStorage();
 }
 
 export function addMemories(candidates, { respectToggle = true } = {}) {
@@ -242,17 +397,17 @@ export function extractOfflineMemories(userText) {
   if (!text) return [];
   const found = [];
 
-  const nameMatch = text.match(/\b(?:my name is|call me)\s+([A-Za-z][A-Za-z' -]{1,24}?)(?=[.,!?]|$|\s+(?:and|but|i'm|i am|from|studying))/i);
+  const nameMatch = text.match(/\b(?:my name is|call me|nama(?:ku| saya))\s+([A-Za-z][A-Za-z' -]{1,24}?)(?=[.,!?]|$|\s+(?:and|dan|but|tapi|i'm|i am|from|studying))/i);
   if (nameMatch?.[1]) {
     found.push(`User's name is ${nameMatch[1].trim()}`);
   }
 
-  const rememberMatch = text.match(/\bremember(?:\s+that)?\s+([^.!?\n]{4,110})/i);
+  const rememberMatch = text.match(/\b(?:remember(?:\s+that)?|ingat(?:\s+kalau)?)\s+([^.!?\n]{4,110})/i);
   if (rememberMatch?.[1]) {
     found.push(rememberMatch[1].trim());
   }
 
-  const majorMatch = text.match(/\b(?:i(?:'m| am)\s+studying|my major is)\s+([^.!?\n]{3,60})/i);
+  const majorMatch = text.match(/\b(?:i(?:'m| am)\s+studying|my major is|aku\s+kuliah|jurusan(?:ku| saya))\s+([^.!?\n]{3,60})/i);
   if (majorMatch?.[1]) {
     found.push(`Studying ${majorMatch[1].trim()}`);
   }
@@ -273,15 +428,43 @@ export function formatTimeAway(isoTimestamp, nowMs = Date.now()) {
   return `${diffDays} day${diffDays === 1 ? '' : 's'} ago`;
 }
 
-export function buildMemoryPromptBlock(nowMs = Date.now()) {
+export function selectRelevantMemories(userText = '', limit = MAX_MEMORIES, memories = state.memories) {
+  if (!Array.isArray(memories) || memories.length === 0) return [];
+  if (memories.length <= limit) return memories.slice(-limit);
+  const qTokens = new Set(
+    String(userText || '')
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .filter((w) => w.length >= 3)
+  );
+  const scored = memories.map((m, idx) => {
+    const text = String(m?.text || '');
+    const words = text.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 3);
+    let score = 0;
+    if (/user(?:'s)?\s+name\s+is/i.test(text)) score += 3;
+    for (const w of words) {
+      if (qTokens.has(w)) score += 2;
+    }
+    // Mild recency tiebreaker
+    score += (idx / Math.max(1, memories.length)) * 0.5;
+    return { m, score, idx };
+  });
+  scored.sort((a, b) => b.score - a.score || b.idx - a.idx);
+  return scored.slice(0, limit).map((s) => s.m);
+}
+
+export function buildMemoryPromptBlock(nowMs = Date.now(), { maxItems = MAX_MEMORIES, userText = '' } = {}) {
   const lines = [];
   const away = formatTimeAway(state.lastVisitAt, nowMs);
   if (away) {
     lines.push(`Last conversation with this user was ${away}.`);
   }
-  if (state.memories.length > 0) {
+  const chosen = maxItems < MAX_MEMORIES
+    ? selectRelevantMemories(userText, maxItems, state.memories)
+    : state.memories.slice(-MAX_MEMORIES);
+  if (chosen.length > 0) {
     lines.push('Long-term memories you know about this user:');
-    state.memories.slice(-MAX_MEMORIES).forEach((m) => {
+    chosen.forEach((m) => {
       lines.push(`- ${m.text}`);
     });
   }
@@ -300,61 +483,39 @@ export function loadSessionFromStorage() {
   }
 }
 
-export function buildSessionPayload() {
-  return {
-    version: 1,
-    savedAt: new Date().toISOString(),
-    mode: state.mode,
-    outfit: state.outfit,
-    expression: state.expression,
-    expandedEmotions: Boolean(state.expandedEmotions),
-    wheelFilter: state.wheelFilter,
-    cameraPreset: state.cameraPreset === 'selfie' ? (state.preSelfieCameraPreset || 'desk') : state.cameraPreset,
-    lampOn: Boolean(state.lampOn),
-    fairyOn: Boolean(state.fairyOn),
-    userToggledLamp: Boolean(state.userToggledLamp),
-    userToggledFairy: Boolean(state.userToggledFairy),
-    trackingMode: state.trackingMode,
-    cutoutAlgo: state.cutoutAlgo,
-    tolerance: Number(state.tolerance),
-    feather: Number(state.feather),
-    portraitScale: Number(state.portraitScale),
-    verticalOffset: Number(state.verticalOffset),
-    curveDepth: Number(state.curveDepth),
-    chatExpanded: Boolean(state.chatExpanded),
-    autoSchedule: Boolean(state.autoSchedule),
-    lastAutoSlotId: String(state.lastAutoSlotId || ''),
-    voiceEnabled: Boolean(state.voiceEnabled),
-    voiceVolume: Number(state.voiceVolume),
-    chatLog: state.chatLog.filter((m) => m && !m.isOffline).slice(-MAX_CHAT_LOG),
-    chatHistory: state.chatHistory.slice(-MAX_CHAT_HISTORY),
-  };
-}
-
 export function saveSessionState() {
-  return storageSet(SESSION_STORAGE_KEY, JSON.stringify(buildSessionPayload()));
+  const okV2 = saveAllCharactersToStorage();
+  if (getActiveCharacterId() === 'alice') {
+    const okLegacy = storageSet(SESSION_STORAGE_KEY, JSON.stringify(buildSessionPayload()));
+    return okV2 || okLegacy;
+  }
+  return okV2;
 }
 
 export function applySessionData(sess) {
   if (!sess || typeof sess !== 'object') return false;
 
   if (sess.savedAt) state.lastVisitAt = sess.savedAt;
+  else state.lastVisitAt = null;
   if (MODE_META[sess.mode]) state.mode = sess.mode;
+  else state.mode = 'evening';
   if (OUTFIT_META[sess.outfit]) state.outfit = sess.outfit;
-  if (typeof sess.expandedEmotions === 'boolean') state.expandedEmotions = sess.expandedEmotions;
+  else state.outfit = 'red';
+
+  // Unified v2.7.0: all 37 expressions are always enabled
+  state.expandedEmotions = true;
   if (typeof sess.chatExpanded === 'boolean') state.chatExpanded = sess.chatExpanded;
   if (typeof sess.autoSchedule === 'boolean') state.autoSchedule = sess.autoSchedule;
   if (typeof sess.lastAutoSlotId === 'string') state.lastAutoSlotId = sess.lastAutoSlotId;
   if (typeof sess.voiceEnabled === 'boolean') state.voiceEnabled = sess.voiceEnabled;
   if (Number.isFinite(sess.voiceVolume)) state.voiceVolume = Math.min(1.0, Math.max(0.1, Number(sess.voiceVolume)));
-  if (['primary', 'mild', 'intense', 'dyad', 'all'].includes(sess.wheelFilter)) {
+  if (['signature', 'primary', 'mild', 'intense', 'dyad', 'all'].includes(sess.wheelFilter)) {
     state.wheelFilter = sess.wheelFilter;
   }
   if (EXPRESSION_MAP[sess.expression]) {
-    const isPlutchik = Boolean(PLUTCHIK_EXPRESSIONS.find((e) => e.key === sess.expression));
-    state.expression = (state.expandedEmotions === isPlutchik)
-      ? sess.expression
-      : (state.expandedEmotions ? (STD_TO_PLUTCHIK[sess.expression] || 'serenity') : mapPlutchikToStandard(sess.expression));
+    state.expression = sess.expression;
+  } else {
+    state.expression = 'warm';
   }
   if (['desk', 'closeup', 'overview'].includes(sess.cameraPreset)) {
     state.cameraPreset = sess.cameraPreset;
@@ -376,35 +537,222 @@ export function applySessionData(sess) {
     state.chatLog = sess.chatLog
       .filter((m) => m && !m.isOffline && (m.role === 'user' || m.role === 'model') && typeof m.text === 'string' && m.text.trim())
       .slice(-MAX_CHAT_LOG);
+  } else {
+    state.chatLog = [];
   }
   if (Array.isArray(sess.chatHistory)) {
     state.chatHistory = sess.chatHistory
       .filter((m) => m && (m.role === 'user' || m.role === 'model') && Array.isArray(m.parts) && m.parts[0]?.text)
       .slice(-MAX_CHAT_HISTORY);
+  } else {
+    state.chatHistory = [];
   }
   return true;
 }
 
-export function restorePersistedState() {
-  const memData = loadMemoriesFromStorage();
-  state.memoryEnabled = memData.enabled;
-  state.memories = memData.items;
+function hydrateLiveStateFromCharacterRecord(charId) {
+  const cid = String(charId || 'alice');
+  if (!state.characters[cid]) {
+    state.characters[cid] = createCharacterRecord({ id: cid, isDefault: cid === 'alice' });
+  }
+  const rec = state.characters[cid];
+  rec.profile = createCharacterProfile({ ...rec.profile, id: cid, isDefault: cid === 'alice' });
+  rec.affective = normalizeAffectiveState(rec.affective, rec.profile);
+  rec.memory = {
+    enabled: rec.memory?.enabled !== false,
+    items: sanitizeMemoriesArray(rec.memory?.items),
+  };
+  rec.session = { ...createDefaultSessionSlice(), ...(rec.session || {}) };
 
-  const sess = loadSessionFromStorage();
-  if (!sess) return false;
-  return applySessionData(sess);
+  state.activeCharacterId = cid;
+  state.characterProfile = rec.profile;
+  state.affective = rec.affective;
+  state.memoryEnabled = rec.memory.enabled;
+  state.memories = rec.memory.items.map((m) => ({ ...m }));
+  state.recentOfflineOpeners = [];
+  applySessionData(rec.session);
+  return rec;
 }
 
+export function restorePersistedState() {
+  // 1. Prefer v2 characterId-namespaced store
+  try {
+    const rawV2 = storageGet(CHARACTERS_STORAGE_KEY);
+    if (rawV2) {
+      const parsed = JSON.parse(rawV2);
+      if (parsed && typeof parsed === 'object' && parsed.characters && typeof parsed.characters === 'object') {
+        const nextChars = {};
+        for (const [cid, rawRec] of Object.entries(parsed.characters)) {
+          if (!cid || !rawRec || typeof rawRec !== 'object') continue;
+          const profile = createCharacterProfile({
+            ...(rawRec.profile || {}),
+            id: cid,
+            isDefault: cid === 'alice',
+          });
+          nextChars[cid] = {
+            profile,
+            affective: normalizeAffectiveState(rawRec.affective, profile),
+            memory: {
+              enabled: rawRec.memory?.enabled !== false,
+              items: sanitizeMemoriesArray(rawRec.memory?.items),
+            },
+            session: { ...createDefaultSessionSlice(), ...(rawRec.session || {}) },
+          };
+        }
+        if (!nextChars.alice) {
+          nextChars.alice = createCharacterRecord({ id: 'alice', name: 'Alice', isDefault: true });
+        }
+        state.characters = nextChars;
+        const targetId = nextChars[parsed.activeCharacterId] ? parsed.activeCharacterId : 'alice';
+        hydrateLiveStateFromCharacterRecord(targetId);
+        return true;
+      }
+    }
+  } catch (_) {}
+
+  // 2. Automatic one-way migration from legacy v2.6.x flat keys into characters["alice"]
+  const memData = loadMemoriesFromStorage();
+  const sess = loadSessionFromStorage();
+  const aliceRec = createCharacterRecord({ id: 'alice', name: 'Alice', isDefault: true });
+  aliceRec.memory = { enabled: memData.enabled, items: memData.items };
+  if (sess) {
+    aliceRec.session = { ...createDefaultSessionSlice(), ...sess };
+  }
+  state.characters = { alice: aliceRec };
+  hydrateLiveStateFromCharacterRecord('alice');
+
+  if (!sess && memData.items.length === 0) return false;
+  // Persist migrated v2 structure cleanly
+  saveAllCharactersToStorage();
+  return Boolean(sess);
+}
+
+// =========================================================================
+// 2C. MULTI-CHARACTER MANAGEMENT (CREATE / SWITCH / PROFILE / ARCHETYPE)
+// =========================================================================
+export function listCharacterProfiles() {
+  syncActiveCharacterRecord();
+  return Object.values(state.characters).map((rec) => rec.profile);
+}
+
+export function createCustomCharacterSlot({
+  id = '',
+  name = 'New Companion',
+  personaPrompt = '',
+  archetype = 'cozy_study_buddy',
+  photoName = '',
+} = {}) {
+  syncActiveCharacterRecord();
+  const existingIds = Object.keys(state.characters);
+  const charId = id && id !== 'alice' && !state.characters[id]
+    ? String(id)
+    : createUniqueCharacterId(name, existingIds);
+  const rec = createCharacterRecord({
+    id: charId,
+    name,
+    personaPrompt,
+    archetype,
+    isDefault: false,
+    photoName,
+  });
+  state.characters[charId] = rec;
+  hydrateLiveStateFromCharacterRecord(charId);
+  saveAllCharactersToStorage();
+  return rec;
+}
+
+export function switchCharacter(characterId) {
+  const targetId = String(characterId || 'alice');
+  if (!state.characters[targetId]) return null;
+  if (targetId === getActiveCharacterId()) {
+    syncActiveCharacterRecord();
+    return state.characters[targetId];
+  }
+  // Persist outgoing character completely before hydrating the incoming one
+  syncActiveCharacterRecord();
+  const rec = hydrateLiveStateFromCharacterRecord(targetId);
+  saveAllCharactersToStorage();
+  return rec;
+}
+
+export function updateActiveCharacterProfile(patch = {}) {
+  const cid = getActiveCharacterId();
+  const cur = getActiveCharacterProfile();
+  const nextArchetype = PERSONALITY_ARCHETYPES[patch.archetype] ? patch.archetype : cur.archetype;
+  const arch = PERSONALITY_ARCHETYPES[nextArchetype];
+  const nextProfile = createCharacterProfile({
+    ...cur,
+    ...patch,
+    id: cid,
+    archetype: arch.id,
+    isDefault: cid === 'alice',
+  });
+  nextProfile.decay_rate = arch.decay_rate;
+  nextProfile.baseline_personality = { ...arch.baseline_personality };
+  state.characterProfile = nextProfile;
+  if (state.characters[cid]) {
+    state.characters[cid].profile = nextProfile;
+  }
+  saveAllCharactersToStorage();
+  return nextProfile;
+}
+
+export function setActiveCharacterArchetype(archetypeId) {
+  if (!PERSONALITY_ARCHETYPES[archetypeId]) return null;
+  return updateActiveCharacterProfile({ archetype: archetypeId });
+}
+
+export function resetActiveCharacterMoodToBaseline(nowUnix = Math.floor(Date.now() / 1000)) {
+  const prof = getActiveCharacterProfile();
+  const base = getBaselineForProfile(prof);
+  state.affective = {
+    user_perception: {
+      valence: 0,
+      arousal: 0,
+      control: 0,
+      detected_gew_tag: 'neutral',
+      intent: 'general_chat',
+      source: 'reset',
+    },
+    ai_internal_mood: { ...base },
+    last_updated_unix: nowUnix,
+  };
+  if (state.characters[prof.id]) {
+    state.characters[prof.id].affective = state.affective;
+  }
+  saveAllCharactersToStorage();
+  return state.affective;
+}
+
+export function deleteCustomCharacter(characterId) {
+  const cid = String(characterId || '');
+  if (!cid || cid === 'alice' || !state.characters[cid]) return false;
+  delete state.characters[cid];
+  if (getActiveCharacterId() === cid) {
+    hydrateLiveStateFromCharacterRecord('alice');
+  }
+  saveAllCharactersToStorage();
+  return true;
+}
+
+// =========================================================================
+// 2D. BACKUP JSON EXPORT & IMPORT (v2 characterId-namespaced + v1 legacy)
+// =========================================================================
 export function buildBackupPayload() {
+  const activeRec = syncActiveCharacterRecord();
+  const cid = getActiveCharacterId();
   return {
     format: 'alice-study-room-backup',
-    version: 1,
+    version: 2,
     exportedAt: new Date().toISOString(),
+    activeCharacterId: cid,
+    characters: JSON.parse(JSON.stringify(state.characters)),
+    // Top-level convenience mirrors of active character for backward-compatible v1 readers
     memory: {
-      enabled: Boolean(state.memoryEnabled),
-      items: state.memories.slice(-MAX_MEMORIES),
+      enabled: Boolean(activeRec.memory.enabled),
+      items: activeRec.memory.items.slice(-MAX_MEMORIES),
     },
-    session: buildSessionPayload(),
+    session: { ...activeRec.session },
   };
 }
 
@@ -414,6 +762,77 @@ export function importBackupJson(rawText) {
     throw new Error('Backup must be a valid JSON object or array.');
   }
 
+  // v2 multi-character backup format
+  if (!Array.isArray(parsed) && parsed.characters && typeof parsed.characters === 'object') {
+    const entries = Object.entries(parsed.characters).filter(([, rec]) => rec && typeof rec === 'object');
+    if (entries.length === 0) {
+      throw new Error('No Alice memory or session fields found in this JSON.');
+    }
+
+    let addedMemories = 0;
+    let restoredSession = false;
+
+    for (const [cid, rawRec] of entries) {
+      const existingRec = state.characters[cid] || createCharacterRecord({
+        ...(rawRec.profile || {}),
+        id: cid,
+        isDefault: cid === 'alice',
+      });
+      const mergedProfile = createCharacterProfile({
+        ...existingRec.profile,
+        ...(rawRec.profile || {}),
+        id: cid,
+        isDefault: cid === 'alice',
+      });
+      existingRec.profile = mergedProfile;
+      if (rawRec.affective) {
+        existingRec.affective = normalizeAffectiveState(rawRec.affective, mergedProfile);
+      }
+
+      // Merge memories without duplicating existing items
+      const existingNorms = new Set(existingRec.memory.items.map((m) => normalizeMemoryKey(m.text)));
+      const incomingMems = sanitizeMemoriesArray(rawRec.memory?.items);
+      for (const m of incomingMems) {
+        const norm = normalizeMemoryKey(m.text);
+        if (norm && !existingNorms.has(norm)) {
+          existingRec.memory.items.push(m);
+          existingNorms.add(norm);
+          addedMemories++;
+        }
+      }
+      existingRec.memory.items = existingRec.memory.items.slice(-MAX_MEMORIES);
+      if (typeof rawRec.memory?.enabled === 'boolean') {
+        existingRec.memory.enabled = rawRec.memory.enabled;
+      }
+
+      if (rawRec.session && typeof rawRec.session === 'object') {
+        existingRec.session = { ...createDefaultSessionSlice(), ...rawRec.session };
+        restoredSession = true;
+      }
+      state.characters[cid] = existingRec;
+    }
+
+    const targetId = state.characters[parsed.activeCharacterId]
+      ? parsed.activeCharacterId
+      : (state.characters[getActiveCharacterId()] ? getActiveCharacterId() : 'alice');
+    hydrateLiveStateFromCharacterRecord(targetId);
+    saveMemoriesToStorage();
+    saveSessionState();
+
+    if (restoredSession) appHooks.onBackupSessionRestored?.();
+    appHooks.onBackupMemoryUpdated?.();
+
+    return {
+      addedMemories,
+      totalMemories: state.memories.length,
+      chatMessages: state.chatLog.length,
+      restoredSession,
+      characterCount: Object.keys(state.characters).length,
+      activeCharacterId: targetId,
+    };
+  }
+
+  // Legacy v1 single-character backup & raw memory array import
   let rawMemItems = null;
   let nextMemEnabled = null;
   let rawSession = null;
@@ -459,7 +878,6 @@ export function importBackupJson(rawText) {
   if (rawSession) {
     restoredSession = applySessionData(rawSession);
     saveSessionState();
-
     appHooks.onBackupSessionRestored?.();
   }
 
@@ -476,8 +894,15 @@ export function importBackupJson(rawText) {
 // Caches with WebGL texture disposal tracking
 export const expressionCache = new Map(); // key -> { rawImage, chromaHint, texture, thumbUrl, aspect, isAI }
 export const starterCache = new Map();    // `${outfit}::${expr}` -> { texture, thumbUrl, aspect }
-export function getCacheKey(outfit = state.outfit, expr = state.expression, refId = state.referencePhoto?.id || 'default') {
-  return `${refId}::${outfit}::${expr}`;
+export function getCacheKey(
+  outfit = state.outfit,
+  expr = state.expression,
+  refId = state.referencePhoto?.id || 'default',
+  charId = state.activeCharacterId || 'alice'
+) {
+  return charId === 'alice'
+    ? `${refId}::${outfit}::${expr}`
+    : `${charId}::${refId}::${outfit}::${expr}`;
 }
 
 export function isPortraitViewport() {
@@ -502,14 +927,17 @@ export function getLandscapeSheetWidthPx() {
   return expandedChat ? Math.min(w * 0.54, 600) : Math.min(w * 0.44, 460);
 }
 
+// Unified Always-On 37-Expression Pool (5 Signature Desk Poses + 32 Plutchik Emotions)
 export function getActiveExpressionList() {
-  return state.expandedEmotions ? PLUTCHIK_EXPRESSIONS : EXPRESSIONS;
+  return ALL_EXPRESSIONS;
 }
 
-export function getPackTargetExpressions() {
-  if (!state.expandedEmotions) return EXPRESSIONS;
-  return PLUTCHIK_EXPRESSIONS.filter((e) => e.tier === 'primary');
+export function getPackTargetExpressions(packType = 'starter') {
+  if (packType === 'full32') return PLUTCHIK_EXPRESSIONS;
+  if (packType === 'all37') return ALL_EXPRESSIONS;
+  return EXPRESSIONS; // Quick Starter (5 Signature Desk Poses)
 }
+
 export function mapExprForMode(stdKey) {
-  return state.expandedEmotions ? (STD_TO_PLUTCHIK[stdKey] || 'serenity') : stdKey;
+  return EXPRESSION_MAP[stdKey] ? stdKey : 'warm';
 }

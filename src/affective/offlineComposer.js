@@ -1,0 +1,368 @@
+import { MODE_META, formatClockDisplay, getScheduleItemForDate } from '../character/aliceCatalog.js';
+import { moodToExpressionKey } from './affectiveEngine.js';
+
+// =========================================================================
+// LAYER 5: 3-LAYER COMPOSABLE CONTEXT-AWARE OFFLINE REPLY ENGINE
+//   1. Intent x VAD Quadrant Opener (5-6 variations + 8-turn anti-repeat ring)
+//   2. Contextual Memory, Clock/Schedule & Room Lighting Bridge
+//   3. Regulated Follow-Up / Micro-Action
+// =========================================================================
+
+const OPENER_POOLS = {
+  celebration: [
+    'NO WAY!! You actually pulled it off!! 🎉',
+    'YES!! Look at you crushing it like that—I am grinning ear to ear! 🥳',
+    'Whoa, HUGE win!! We are 100% celebrating this moment! ✨',
+    'I knew you had it in you—that result is seriously awesome! 🌟',
+    'Wait, pause everything—that is genuinely top-tier news! 🎉',
+    'Boom!! All that effort just paid off big time! ✨',
+    'Standing ovation from this desk right now—you earned every bit of that! 🥳',
+    'WOOHOO!! Frame that moment, because you totally nailed it! 🌟',
+  ],
+  disgust_joke: [
+    'EW, hold on—please tell me you are joking right now! 🤢',
+    'Nope, hard pass!! My stomach literally just did a backflip reading that!',
+    'Wait—who on earth approved that combo?! That is chaotic in the worst way! 🤢',
+    'Ugh, I can practically picture it and I want zero part of it!',
+    'Okay, officially banning that idea from this desk immediately! 😤',
+    'Haha ew!! You really tried to hit me with that out of nowhere!',
+    'I need a palate cleanser just from reading that sentence! 🤢',
+    'Bold of you to bring that chaos into a peaceful study room—hard veto!',
+  ],
+  scare: [
+    'AAAH—don’t say stuff like that when the room is quiet! 😱',
+    'Wait, hold on!! Did you actually hear something, or are you trying to spook me?!',
+    'Okay my heart literally just skipped a beat—I’m glancing over my shoulder now!',
+    'Whoa, chill! Turning our cozy desk into a horror movie out of nowhere! 😨',
+    'Hey! Keep the scary stories for daylight, my nerves are not built for this!',
+    'Wait—stay safe okay?! That genuinely gave me chills for a second!',
+    'Nope nope nope, keeping every single lamp turned all the way up now! 😱',
+    'You seriously jumped my heart rate straight through the ceiling just now!',
+  ],
+  affection: [
+    'Aww, stop—you’re genuinely going to make me blush over here! ❤️',
+    'Hey, thank you for saying that—hanging out with you really brightens my day.',
+    'That’s honestly so sweet of you to say—I’m really glad we’re keeping each other company.',
+    'Hehe, you always know how to make this desk feel ten times warmer! 🥰',
+    'Right back at you—you can always be real with me here, anytime.',
+    'Aww, hearing that just gave my mood a huge boost! ❤️',
+    'You’re seriously the best company—always happy to be in your corner! 🥰',
+    'My heart is warm right now; thank you for bringing such good energy in here.',
+  ],
+  overwhelmed: [
+    'Hey—take one slow breath with me first; you don’t have to untangle everything at once.',
+    'Oof, that sounds heavy and way too much to carry all in one go.',
+    'Pause right there for ten seconds—let’s shrink this pile down so it feels manageable again.',
+    'I hear you—when everything hits at once, even simple stuff feels impossible.',
+    'You’re not failing; you’re just overloaded right now, and we can take this piece by piece.',
+    'Slow down with me for a second—no rushing, let’s get your footing back first.',
+    'Let’s clear the noise off the table and look at just one tiny foothold together.',
+    'Deep exhale first—you’ve survived tough stretches before, and we’ll pace this calmly.',
+  ],
+  frustrated_high_control: [
+    'Ugh, okay—that is genuinely irritating, and you have every right to be fired up about it.',
+    'Seriously?! No wonder you’re annoyed—that sounds wildly frustrating.',
+    'Alright, let’s channel that frustration straight into fixing this cleanly.',
+    'Oof, I’d be glaring at the screen too—some days really test your patience.',
+    'Fair enough—let’s skip the fluff and tackle the exact bottleneck head-on.',
+    'Ugh, what a headache! Good thing you’ve still got the drive to beat it.',
+    'Yeah, that would get under my skin too—let’s cut straight to what actually works.',
+    'Totally valid rant—once you let that steam out, we can dismantle the problem fast.',
+  ],
+  drained: [
+    'Long stretches like that really drain your battery—let’s drop our shoulders for a minute.',
+    'Aww, you sound completely wiped out… you don’t have to push hard right now.',
+    'Zero pressure tonight—sometimes the smartest move is just resting and letting your brain cool down.',
+    'Oof, your energy meter is clearly blinking red; let’s keep things super gentle.',
+    'Sit back and exhale—you’ve already done plenty just making it to this point.',
+    'Take it slow with me; no chores, no guilt, just quiet recharge time.',
+    'Running on fumes helps nobody—let’s dial everything down to low-effort cozy mode.',
+    'You’ve put in real hours already; give yourself permission to just coast for a bit.',
+  ],
+  sad_support: [
+    'Aww… I’m really sorry you’re carrying that right now. You don’t have to pretend to be fine here.',
+    'Hey, I’m sitting right here with you—take all the space you need to let that out.',
+    'That honestly sounds rough, and it makes complete sense that your heart feels heavy.',
+    'I hear you… days like this sting, and you shouldn’t have to sit through them alone.',
+    'Sending a quiet steady presence your way—no rush to fix how you feel.',
+    'Thank you for trusting me with that—I’m listening closely.',
+    'It’s completely okay to feel worn down by that—I’m not going anywhere.',
+    'Take your time; we can sit quietly together until the heaviness eases a little.',
+  ],
+  study_focus: [
+    'Alright, let’s lock in and look at this calmly together!',
+    'Hmm, good timing—let’s break this down cleanly while our head is at the desk.',
+    'Study mode activated! One clean concept at a time beats cramming every time.',
+    'Let’s map out the trickiest part first so the rest feels lighter.',
+    'Ooh, I’ve got my thinking cap on—let’s walk through it step by step.',
+    'Steady pace wins here; let’s pinpoint the one piece that matters most right now.',
+    'Notebook open, focus on—let’s untangle this from the simplest rule up.',
+    'Good call tackling this now—one short focused sprint can clear a lot of fog.',
+  ],
+  playful_tease: [
+    'Haha, oh so we’re in chaotic banter mode now? I can keep up!',
+    'Hehe, bold move—you really know how to keep things interesting at this desk!',
+    'Whoa, cheeky energy today! Honestly, I respect the commitment.',
+    'Haha okay, I’ll let that one slide—mostly because it actually made me smile!',
+    'Oh, you’re definitely trying to get a reaction out of me, aren’t you?',
+    'Heh, fair play—points for timing!',
+    'Look at you causing harmless trouble in the study room again! 😄',
+    'Haha alright, you got a laugh out of me—what else you got?',
+  ],
+  curious: [
+    'Ooh, wait—that’s actually a really interesting angle to think about!',
+    'Hmm, now you’ve got my full attention! Let’s unpack that together.',
+    'Good question—let me tilt my head and think through that with you.',
+    'Ooh, I love when a random question sparks a proper deep dive!',
+    'Wait, tell me what got you wondering about that!',
+    'Interesting thought—there’s definitely more than one layer to it.',
+    'Ooh, rabbit-hole alert—I’m genuinely curious where this leads!',
+    'That’s a sharp question; let’s poke at it from two different angles.',
+  ],
+  greeting: [
+    'Hey there! Good to see you drop by the desk!',
+    'Hi! Welcome back—pull up a chair and make yourself comfortable!',
+    'Hey!! Perfect timing, I was just settling in over here.',
+    'Halo! Glad you’re here—how’s your energy holding up right now?',
+    'Hi there! Always nice having company in the room.',
+    'Welcome in! Ready to chill, chat, or get a tiny bit done together?',
+    'Heya! The desk lamp’s warm and the seat across from me is all yours.',
+    'Good to have you here! How’s your day treating you so far?',
+  ],
+  general_positive: [
+    'Haha, love that vibe! Tell me what else is going on with you today.',
+    'That actually sounds really nice—I’m glad things are feeling good!',
+    'Ooh, bright energy over here! I’m totally here for it.',
+    'Nice!! Little moments like that make the whole day feel lighter.',
+    'I’m smiling already—keep that momentum rolling!',
+    'Sounds like a genuinely solid groove you’ve got going.',
+    'Love hearing upbeat news like that—it totally lifts the room!',
+    'Good vibes all around—let’s ride that wave while it’s fresh!',
+  ],
+  general_neutral: [
+    'I’m right here at the desk keeping you company!',
+    'Gotcha—I’m listening! Tell me a little more about what’s on your mind.',
+    'Fair point—let’s sit with that for a second and chat it through.',
+    'I hear you! Always glad to have a quiet back-and-forth here.',
+    'Okay, I’m tuned in—where do you want to take this next?',
+    'Just hanging out right here with you—what’s been occupying your head today?',
+    'Makes sense—I’m following along closely if you want to keep unpacking it.',
+    'Right beside you at the desk—feel free to bounce whatever thoughts come up.',
+  ],
+};
+
+function selectBucket(vad, intent) {
+  if (intent === 'celebration') return 'celebration';
+  if (intent === 'disgust_joke') return 'disgust_joke';
+  if (intent === 'scare') return 'scare';
+  if (intent === 'affection') return 'affection';
+  if (intent === 'playful_tease') return 'playful_tease';
+  if (intent === 'greeting') return 'greeting';
+
+  if (vad.valence <= -0.28 && vad.control <= -0.35) return 'overwhelmed';
+  if (vad.valence <= -0.28 && vad.control >= 0.25 && vad.arousal >= 0.30) return 'frustrated_high_control';
+  if (intent === 'tired_unwind' || (vad.valence <= -0.20 && vad.arousal <= -0.45)) return 'drained';
+  if (vad.valence <= -0.28) return 'sad_support';
+  if (intent === 'study_stuck' || intent === 'exam_prep') return 'study_focus';
+  if (intent === 'curious_question') return 'curious';
+  if (vad.valence >= 0.28) return 'general_positive';
+  return 'general_neutral';
+}
+
+function pickNonRepeating(pool, recentOpeners = [], seedHash = 0) {
+  if (!Array.isArray(pool) || pool.length === 0) return '';
+  const recentSet = new Set(recentOpeners.slice(-8));
+  const fresh = pool.filter((line) => !recentSet.has(line));
+  const candidates = fresh.length > 0 ? fresh : pool;
+  const idx = Math.abs(seedHash) % candidates.length;
+  return candidates[idx];
+}
+
+function extractUserNameFromMemories(memories = []) {
+  for (const m of memories) {
+    const text = String(m?.text || m || '');
+    const match = text.match(/user(?:'s)?\s+name\s+is\s+([A-Za-z][A-Za-z' -]{1,22})/i);
+    if (match?.[1]) return match[1].trim();
+  }
+  return '';
+}
+
+function findRelevantMemory(userText, memories = []) {
+  if (!Array.isArray(memories) || memories.length === 0) return '';
+  const qWords = new Set(
+    String(userText || '')
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .filter((w) => w.length >= 4)
+  );
+  let best = null;
+  let bestScore = 0;
+  for (const m of memories) {
+    const text = String(m?.text || m || '').trim();
+    if (!text || /^user(?:'s)?\s+name\s+is\b/i.test(text)) continue;
+    const words = text.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 4);
+    let score = 0;
+    for (const w of words) {
+      if (qWords.has(w)) score += 2;
+    }
+    if (score > bestScore) {
+      bestScore = score;
+      best = text;
+    }
+  }
+  if (best) return best;
+  const nonName = memories.filter((m) => !/^user(?:'s)?\s+name\s+is\b/i.test(String(m?.text || m || '')));
+  if (nonName.length > 0) {
+    const latest = nonName[nonName.length - 1];
+    return String(latest?.text || latest || '').trim();
+  }
+  return '';
+}
+
+function buildContextBridge({ userText, vad, intent, memories, roomState, clockInfo, scheduleItem, timeAwayText }) {
+  const parts = [];
+  const userName = extractUserNameFromMemories(memories);
+  const relMem = findRelevantMemory(userText, memories);
+
+  if (timeAwayText && intent === 'greeting') {
+    parts.push(`Good to have you back after ${timeAwayText}.`);
+  }
+
+  if (relMem && (intent === 'study_stuck' || intent === 'exam_prep' || intent === 'overwhelmed' || intent === 'general_chat' || intent === 'greeting')) {
+    const cleanMem = relMem.replace(/\.$/, '');
+    if (userName && parts.length === 0) {
+      parts.push(`Remembering ${cleanMem} (${userName}), we can weave that right into today's pace.`);
+    } else {
+      parts.push(`Keeping in mind "${cleanMem}", we've got context on our side.`);
+    }
+  } else if (userName && (intent === 'affection' || intent === 'celebration' || intent === 'sad_support' || intent === 'greeting')) {
+    parts.push(`I'm really glad you told me, ${userName}.`);
+  }
+
+  // Room & clock flavor (kept brief — at most 1 room sentence)
+  if (roomState) {
+    const hrs = Number.isFinite(roomState.hour) ? roomState.hour : (new Date()).getHours();
+    if (!roomState.lampOn && !roomState.fairyOn && roomState.mode === 'evening') {
+      parts.push('The room is pitch-dark right now, so flip the lamp on anytime if you want warmer vibes.');
+    } else if (roomState.audioPlaying) {
+      parts.push('With the lo-fi rain playing in the background, the desk feels extra steady.');
+    } else if (hrs >= 23 || hrs < 4) {
+      parts.push(`It's already ${clockInfo?.time12 || 'late'}—definitely late-night study hours.`);
+    } else if (scheduleItem?.day && (intent === 'greeting' || intent === 'study_stuck' || intent === 'exam_prep')) {
+      const modeTitle = MODE_META[roomState.mode]?.title || scheduleItem.day;
+      parts.push(`Right now we're in ${modeTitle} mode (${clockInfo?.time12 || ''}).`);
+    }
+  }
+
+  return parts.slice(0, 1).join(' ');
+}
+
+function buildRegulatedFollowUp(bucket, vad, isIndonesian = false) {
+  if (bucket === 'overwhelmed') {
+    return isIndonesian
+      ? 'Mau pilih **1 langkah paling kecil** dulu buat 5 menit ke depan? Sisanya kita parkir dulu.'
+      : 'Want to pick **one tiny 5-minute step** together and park everything else for a bit?';
+  }
+  if (bucket === 'frustrated_high_control') {
+    return isIndonesian
+      ? 'Bagian mana yang paling bikin kesel? Ceritain poin utamanya biar kita beresin satu-satu.'
+      : 'What’s the exact snag causing the biggest headache? Point me at step one and let’s tear through it.';
+  }
+  if (bucket === 'drained') {
+    return isIndonesian
+      ? 'Coba minum air hangat atau rebahan bentar—hal apa yang paling bikin kamu rileks malam ini?'
+      : 'Grab a sip of water or tap the warm mug—what helps you decompress fastest tonight?';
+  }
+  if (bucket === 'sad_support') {
+    return isIndonesian
+      ? 'Kalau mau cerita pelan-pelan atau cuma pengen ditemenin diam-diam, aku di sini kok.'
+      : 'Do you want to vent about it freely, or just want quiet company and a gentle distraction?';
+  }
+  if (bucket === 'study_focus') {
+    return isIndonesian
+      ? 'Topik atau soal mana yang mau kita bedah duluan? Kita pecah jadi potongan kecil aja.'
+      : 'Which specific topic or problem should we zoom in on first? Let’s tackle one clean chunk.';
+  }
+  if (bucket === 'celebration') {
+    return isIndonesian
+      ? 'Ceritain detailnya dong—bagian mana yang paling bikin kamu bangga?!'
+      : 'Tell me the highlight—what part felt the best when it finally clicked?!';
+  }
+  if (bucket === 'disgust_joke') {
+    return 'Please tell me you have a normal snack nearby to cancel that out!';
+  }
+  if (bucket === 'scare') {
+    return 'Check the lights with me and let’s switch back to cozy vibes ASAP!';
+  }
+  if (bucket === 'affection') {
+    return 'How’s the rest of your day treating you so far?';
+  }
+  if (bucket === 'curious') {
+    return 'What sparked that question—want to brainstorm a few angles together?';
+  }
+  if (bucket === 'playful_tease') {
+    return 'What’s the game plan next—more banter, studying, or a quick 9:16 selfie?';
+  }
+  return vad.valence >= 0.2
+    ? 'What’s one thing you’re looking forward to next today?'
+    : 'What’s taking up the most space in your head right now?';
+}
+
+function hashString(str) {
+  let h = 2166136261;
+  const s = String(str || '');
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+/**
+ * Composes a 3-layer offline reply and returns { expression, reply, openerUsed, bucket }.
+ * Uses recentOpeners ring buffer (8 turns) to prevent repetitive openers offline.
+ */
+export function composeOfflineReply({
+  userText = '',
+  vad = { valence: 0, arousal: 0, control: 0, intent: 'general_chat', isIndonesian: false },
+  affective = null,
+  memories = [],
+  roomState = null,
+  now = new Date(),
+  timeAwayText = '',
+  recentOpeners = [],
+  expressionOverride = null,
+} = {}) {
+  const intent = vad.intent || 'general_chat';
+  const bucket = selectBucket(vad, intent);
+  const pool = OPENER_POOLS[bucket] || OPENER_POOLS.general_neutral;
+  const seed = hashString(`${userText}|${recentOpeners.length}|${pool.length}`);
+  const opener = pickNonRepeating(pool, recentOpeners, seed);
+
+  const clockInfo = formatClockDisplay(now);
+  const scheduleItem = getScheduleItemForDate(now);
+  const bridge = buildContextBridge({
+    userText,
+    vad,
+    intent,
+    memories,
+    roomState,
+    clockInfo,
+    scheduleItem,
+    timeAwayText,
+  });
+  const followUp = buildRegulatedFollowUp(bucket, vad, Boolean(vad.isIndonesian));
+
+  const reply = [opener, bridge, followUp].filter(Boolean).join(' ');
+  const expression = expressionOverride || moodToExpressionKey(affective, {
+    intent,
+    lateNight: now.getHours() >= 22 || now.getHours() < 5,
+  });
+
+  return {
+    expression,
+    reply,
+    openerUsed: opener,
+    bucket,
+  };
+}

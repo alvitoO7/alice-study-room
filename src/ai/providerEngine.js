@@ -55,6 +55,8 @@ export function createDefaultAiConfig() {
     temperature: 0.85,
     maxTokens: 600,
     customSystemPrompt: '',
+    promptProfile: 'auto', // 'auto' | 'full' | 'compact'
+    deepAppraisal: false,  // Optional 2-pass deep affective appraisal (off by default)
   };
 }
 
@@ -93,6 +95,12 @@ export function loadAiConfig() {
         if (typeof parsed.customSystemPrompt === 'string') {
           defaults.customSystemPrompt = parsed.customSystemPrompt.trim().slice(0, 500);
         }
+        if (['auto', 'full', 'compact'].includes(parsed.promptProfile)) {
+          defaults.promptProfile = parsed.promptProfile;
+        }
+        if (typeof parsed.deepAppraisal === 'boolean') {
+          defaults.deepAppraisal = parsed.deepAppraisal;
+        }
         if (!isCanvasOnlyMode() && typeof parsed.activeProfileId === 'string') {
           defaults.activeProfileId = parsed.activeProfileId.trim();
         }
@@ -119,6 +127,8 @@ export function saveAiConfig(nextCfg = aiConfig) {
     provider: canvasOnly ? 'gemini' : (AI_PROVIDER_META[nextCfg?.provider] ? nextCfg.provider : 'gemini'),
     baseUrl: canvasOnly ? '' : String(nextCfg?.baseUrl || '').trim(),
     activeProfileId: canvasOnly ? '' : String(nextCfg?.activeProfileId || '').trim(),
+    promptProfile: ['auto', 'full', 'compact'].includes(nextCfg?.promptProfile) ? nextCfg.promptProfile : 'auto',
+    deepAppraisal: Boolean(nextCfg?.deepAppraisal),
     apiKeys: canvasOnly
       ? { gemini: '', openai: '', anthropic: '' }
       : {
@@ -179,6 +189,8 @@ export function loadAiProfiles() {
         temperature: Number.isFinite(Number(p.temperature)) ? Math.min(1.5, Math.max(0, Number(p.temperature))) : 0.85,
         maxTokens: Number.isFinite(Number(p.maxTokens)) ? Math.min(4096, Math.max(128, Math.round(Number(p.maxTokens)))) : 600,
         customSystemPrompt: String(p.customSystemPrompt || '').trim().slice(0, 500),
+        promptProfile: ['auto', 'full', 'compact'].includes(p.promptProfile) ? p.promptProfile : 'auto',
+        deepAppraisal: Boolean(p.deepAppraisal),
         updatedAt: p.updatedAt || new Date().toISOString(),
       }));
     return aiProfiles;
@@ -221,6 +233,8 @@ export function saveCurrentAsAiProfile(rawName, cfg = aiConfig) {
     temperature: Number.isFinite(Number(cfg?.temperature)) ? Math.min(1.5, Math.max(0, Number(cfg.temperature))) : 0.85,
     maxTokens: Number.isFinite(Number(cfg?.maxTokens)) ? Math.min(4096, Math.max(128, Math.round(Number(cfg.maxTokens)))) : 600,
     customSystemPrompt: String(cfg?.customSystemPrompt || '').trim().slice(0, 500),
+    promptProfile: ['auto', 'full', 'compact'].includes(cfg?.promptProfile) ? cfg.promptProfile : 'auto',
+    deepAppraisal: Boolean(cfg?.deepAppraisal),
     updatedAt: new Date().toISOString(),
   };
 
@@ -245,6 +259,8 @@ export function saveCurrentAsAiProfile(rawName, cfg = aiConfig) {
     temperature: profile.temperature,
     maxTokens: profile.maxTokens,
     customSystemPrompt: profile.customSystemPrompt,
+    promptProfile: profile.promptProfile,
+    deepAppraisal: profile.deepAppraisal,
     activeProfileId: profile.id,
     apiKeys: {
       gemini: aiConfig?.apiKeys?.gemini || '',
@@ -270,6 +286,8 @@ export function applyAiProfileById(id) {
     temperature: profile.temperature,
     maxTokens: profile.maxTokens,
     customSystemPrompt: profile.customSystemPrompt || '',
+    promptProfile: ['auto', 'full', 'compact'].includes(profile.promptProfile) ? profile.promptProfile : 'auto',
+    deepAppraisal: Boolean(profile.deepAppraisal),
     activeProfileId: profile.id,
     apiKeys: {
       gemini: aiConfig?.apiKeys?.gemini || '',
@@ -312,6 +330,38 @@ export function getProviderKeyInfo(provider = aiConfig.provider) {
   if (provider === 'gemini') return getEffectiveGeminiKey();
   const k = (aiConfig?.apiKeys?.[provider] || '').trim();
   return k ? { key: k, source: 'custom' } : { key: '', source: 'none' };
+}
+
+/**
+ * Returns true when Gemini portrait generation is configured (Canvas runtime,
+ * server proxy, custom Gemini key, APK key, or custom Gemini gateway).
+ */
+export function hasImageGenerationCapability(cfg = aiConfig) {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
+  if (isCanvasOnlyMode()) return true;
+  const { key } = getEffectiveGeminiKey();
+  if (key) return true;
+  const proxyBase = (window.ALICE_API_PROXY ?? document.documentElement.dataset.apiProxy ?? '').trim();
+  if (proxyBase) return true;
+  const customGeminiBase = cfg?.provider === 'gemini' ? String(cfg.baseUrl || '').trim() : '';
+  if (customGeminiBase) return true;
+  return false;
+}
+
+/**
+ * Determines whether to use the Compact ~180-token [tag] prompt profile.
+ * Auto-activates for small local models (1B-3B or localhost Ollama/LM Studio)
+ * unless the user explicitly chooses 'full' or 'compact'.
+ */
+export function shouldUseCompactPrompt(cfg = aiConfig) {
+  if (cfg?.promptProfile === 'compact') return true;
+  if (cfg?.promptProfile === 'full') return false;
+  const prov = isCanvasOnlyMode() ? 'gemini' : (cfg?.provider || 'gemini');
+  const model = String(cfg?.chatModel || '').toLowerCase();
+  const baseUrl = String(cfg?.baseUrl || '').toLowerCase();
+  const isLocalLoopback = prov === 'openai' && /^https?:\/\/(127\.0\.0\.1|localhost|10\.|192\.168\.)/i.test(baseUrl);
+  const isSmallParamModel = /(?:^|[-_/:])(?:0\.5|1|1\.5|1\.7|2|3|3\.2|3\.8)b(?:$|[-_/:])|gemma-?[123]b|phi-?3-?mini|qwen2\.5-(?:0\.5|1\.5|3)b|llama3\.2(?:$|:1b|:3b)|tinyllama|smollm/i.test(model);
+  return isLocalLoopback || isSmallParamModel;
 }
 
 export function resolveGeminiRequest(model, surfaceOverride = null) {
@@ -538,33 +588,53 @@ export function resolveAnthropicRequest(cfg = aiConfig) {
   return { url, headers, model: (cfg.chatModel || AI_PROVIDER_META.anthropic.defaultModel).trim() };
 }
 
-export async function callActiveChatModel({ sysPrompt, history, allowedExprKeys, cfg = aiConfig, timeoutMs = 20000, maxRetries = 2 }) {
+export async function callActiveChatModel({
+  sysPrompt,
+  history,
+  allowedExprKeys,
+  cfg = aiConfig,
+  timeoutMs = 20000,
+  maxRetries = 2,
+  compactMode = false,
+}) {
   const provider = isCanvasOnlyMode() ? 'gemini' : (cfg.provider || 'gemini');
   const temperature = Number.isFinite(Number(cfg.temperature)) ? Number(cfg.temperature) : 0.85;
   const maxTokens = Number.isFinite(Number(cfg.maxTokens)) ? Math.round(Number(cfg.maxTokens)) : 600;
 
   if (provider === 'gemini') {
     const model = (cfg.chatModel || AI_PROVIDER_META.gemini.defaultModel).trim();
+    const generationConfig = {
+      temperature,
+      maxOutputTokens: compactMode ? Math.min(maxTokens, 260) : maxTokens,
+    };
+    if (!compactMode) {
+      generationConfig.responseMimeType = 'application/json';
+      generationConfig.responseSchema = {
+        type: 'OBJECT',
+        properties: {
+          expression: { type: 'STRING', enum: allowedExprKeys },
+          reply: { type: 'STRING' },
+          new_memories: {
+            type: 'ARRAY',
+            items: { type: 'STRING' },
+          },
+          user_vad: {
+            type: 'OBJECT',
+            properties: {
+              valence: { type: 'NUMBER' },
+              arousal: { type: 'NUMBER' },
+              control: { type: 'NUMBER' },
+              gew_tag: { type: 'STRING' },
+            },
+          },
+        },
+        required: ['expression', 'reply'],
+      };
+    }
     const res = await fetchGeminiWithBackoff(model, {
       contents: history,
       systemInstruction: { parts: [{ text: sysPrompt }] },
-      generationConfig: {
-        temperature,
-        maxOutputTokens: maxTokens,
-        responseMimeType: 'application/json',
-        responseSchema: {
-          type: 'OBJECT',
-          properties: {
-            expression: { type: 'STRING', enum: allowedExprKeys },
-            reply: { type: 'STRING' },
-            new_memories: {
-              type: 'ARRAY',
-              items: { type: 'STRING' },
-            },
-          },
-          required: ['expression', 'reply'],
-        },
-      },
+      generationConfig,
     }, { maxRetries, timeoutMs });
     const replyParts = res?.candidates?.[0]?.content?.parts || [];
     const textPart = replyParts.find((p) => p?.text && !p.thought) || replyParts.find((p) => p?.text);
@@ -584,13 +654,15 @@ export async function callActiveChatModel({ sysPrompt, history, allowedExprKeys,
       model: req.model,
       messages,
       temperature,
-      max_tokens: maxTokens,
-      response_format: { type: 'json_object' },
+      max_tokens: compactMode ? Math.min(maxTokens, 260) : maxTokens,
     };
+    if (!compactMode) {
+      basePayload.response_format = { type: 'json_object' };
+    }
 
     let response = await postJsonTransport(req.url, req.headers, basePayload, { timeoutMs, preferNative: true });
     // Some custom/local OpenAI-compatible models reject response_format; retry once without it on HTTP 400
-    if (response.status === 400) {
+    if (response.status === 400 && !compactMode) {
       const fallbackPayload = { model: req.model, messages, temperature, max_tokens: maxTokens };
       response = await postJsonTransport(req.url, req.headers, fallbackPayload, { timeoutMs, preferNative: true });
     }
@@ -619,7 +691,7 @@ export async function callActiveChatModel({ sysPrompt, history, allowedExprKeys,
       system: sysPrompt,
       messages,
       temperature: Math.min(1.0, temperature),
-      max_tokens: maxTokens,
+      max_tokens: compactMode ? Math.min(maxTokens, 260) : maxTokens,
     };
     const response = await postJsonTransport(req.url, req.headers, payload, { timeoutMs, preferNative: true });
     if (!response.ok) {
@@ -635,6 +707,38 @@ export async function callActiveChatModel({ sysPrompt, history, allowedExprKeys,
 
   throw new Error(`Unsupported provider: ${provider}`);
 }
+
+/**
+ * Optional 2-Pass Deep Appraisal helper (only invoked when aiConfig.deepAppraisal === true
+ * and compactMode === false). Returns refined { valence, arousal, control, gew_tag } or null.
+ */
+export async function callDeepAppraisalModel({ userText, cfg = aiConfig, timeoutMs = 8000 }) {
+  try {
+    const raw = await callActiveChatModel({
+      sysPrompt: 'Analyze the emotional subtext (including sarcasm/irony) of the user message. Return ONLY valid JSON: {"valence":-1..1,"arousal":-1..1,"control":-1..1,"gew_tag":"one_word"}.',
+      history: [{ role: 'user', parts: [{ text: String(userText || '') }] }],
+      allowedExprKeys: ['warm'],
+      cfg: { ...cfg, temperature: 0.1, maxTokens: 120 },
+      timeoutMs,
+      maxRetries: 1,
+      compactMode: true,
+    });
+    const m = String(raw || '').match(/\{[\s\S]*\}/);
+    if (!m) return null;
+    const obj = JSON.parse(m[0]);
+    if (!obj || typeof obj !== 'object') return null;
+    if (!Number.isFinite(Number(obj.valence))) return null;
+    return {
+      valence: Number(obj.valence),
+      arousal: Number(obj.arousal ?? 0),
+      control: Number(obj.control ?? 0),
+      gew_tag: String(obj.gew_tag || 'neutral').slice(0, 32),
+    };
+  } catch (_) {
+    return null;
+  }
+}
+
 export function resetCachedApiSurface() {
   cachedApiSurface = 'studio';
 }

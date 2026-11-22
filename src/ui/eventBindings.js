@@ -1,17 +1,25 @@
 import {
   EXPRESSION_MAP,
-  STD_TO_PLUTCHIK,
-  mapPlutchikToStandard,
   MODE_META,
+  PERSONALITY_ARCHETYPES,
   getScheduleItemForDate,
 } from '../character/aliceCatalog.js';
 import {
   reducedMotionQuery,
   state,
   markActiveInteraction,
+  CHARACTERS_STORAGE_KEY,
   SESSION_STORAGE_KEY,
   MEMORY_STORAGE_KEY,
   storageRemove,
+  getActiveCharacterId,
+  getActiveCharacterProfile,
+  listCharacterProfiles,
+  updateActiveCharacterProfile,
+  setActiveCharacterArchetype,
+  resetActiveCharacterMoodToBaseline,
+  deleteCustomCharacter,
+  restorePersistedState,
   saveMemoriesToStorage,
   addMemories,
   saveSessionState,
@@ -22,11 +30,10 @@ import {
   mapExprForMode,
 } from '../character/statePersistence.js';
 import {
-  compressMobilePhoto,
-  loadDefaultReferencePhoto,
   hasPrebuiltRedPortrait,
   hydratePrebuiltRedPortrait,
 } from '../character/portraitPipeline.js';
+import { deleteCharacterPortraitsFromDB } from '../character/portraitStore.js';
 import {
   isCanvasOnlyMode,
   AI_PROVIDER_META,
@@ -39,11 +46,12 @@ import {
   callActiveChatModel,
 } from '../ai/providerEngine.js';
 import {
-  generateExpressionPortrait,
   generateFiveExpressionPack,
   selectExpression,
   applyDirectUploadedCutout,
   reprocessVisibleCutoutSettings,
+  createCharacterFromUploadedPhoto,
+  switchActiveCharacterAndHydrate,
 } from '../character/portraitController.js';
 import {
   audioEngine,
@@ -78,6 +86,7 @@ import {
   setPortraitLoading,
   renderAllExpressionUIs,
   updateReferenceUI,
+  updateCharacterIdentityUI,
   updateOutfitUI,
   showToast,
   getPendingVoiceSlotKey,
@@ -110,6 +119,7 @@ import {
   openAiSettingsModal,
   closeAiSettingsModal,
   updateMemoryBadgeUI,
+  renderMoodInspectorUI,
   renderMemoryModal,
   openMemoryModal,
   closeMemoryModal,
@@ -155,7 +165,8 @@ export function bindEvents() {
     updateVoiceControlsUI();
     saveSessionState();
     audioEngine.playClick(state.voiceEnabled ? 760 : 480);
-    showToast(state.voiceEnabled ? '🔊 Alice voice reactions ON' : '🔇 Alice voice reactions muted');
+    const charName = getActiveCharacterProfile()?.name || 'Alice';
+    showToast(state.voiceEnabled ? `🔊 ${charName} voice reactions ON` : `🔇 ${charName} voice reactions muted`);
     if (state.voiceEnabled) {
       audioEngine.playEmotionVoice(state.expression, { force: true });
     }
@@ -193,6 +204,7 @@ export function bindEvents() {
     const files = Array.from(e.target.files || []);
     e.target.value = '';
     if (files.length === 0) return;
+    const cid = getActiveCharacterId();
     let imported = 0;
     let lastKey = null;
     const unmatched = [];
@@ -209,8 +221,8 @@ export function bindEvents() {
           name: file.name,
           dataUrl,
           updatedAt: Date.now(),
-        });
-        invalidateVoiceBufferForKey(matchedKey);
+        }, cid);
+        invalidateVoiceBufferForKey(matchedKey, cid);
         imported++;
         lastKey = matchedKey;
       } catch (_) {
@@ -235,6 +247,7 @@ export function bindEvents() {
     const targetKey = getPendingVoiceSlotKey();
     setPendingVoiceSlotKey(null);
     if (!file || !targetKey || !EXPRESSION_MAP[targetKey]) return;
+    const cid = getActiveCharacterId();
     try {
       const dataUrl = await readAudioFileAsDataUrl(file);
       await saveCustomVoiceClipToDB({
@@ -242,8 +255,8 @@ export function bindEvents() {
         name: file.name,
         dataUrl,
         updatedAt: Date.now(),
-      });
-      invalidateVoiceBufferForKey(targetKey);
+      }, cid);
+      invalidateVoiceBufferForKey(targetKey, cid);
       renderVoiceStudioUI();
       audioEngine.unlockAndResume();
       audioEngine.playEmotionVoice(targetKey, { force: true });
@@ -253,16 +266,20 @@ export function bindEvents() {
     }
   });
 
-  // Restore Default Voice Pack
+  // Restore Default Voice Pack (scoped to active characterId)
   document.getElementById('btn-reset-voice-pack')?.addEventListener('click', async () => {
+    const cid = getActiveCharacterId();
+    const charName = getActiveCharacterProfile()?.name || 'Alice';
     audioEngine.stopVoice();
-    await clearCustomVoicePackFromDB();
+    await clearCustomVoicePackFromDB(cid);
     for (const k of Array.from(voiceBufferCache.keys())) {
-      if (k.startsWith('custom:')) voiceBufferCache.delete(k);
+      if (k.startsWith(`custom:${cid}:`) || k.startsWith('custom:')) voiceBufferCache.delete(k);
     }
     renderVoiceStudioUI();
     audioEngine.playClick(600);
-    showToast('↺ Restored Alice\'s default 13-clip voice pack');
+    showToast(cid === 'alice'
+      ? '↺ Restored Alice\'s default 13-clip voice pack'
+      : `↺ Cleared ${charName}'s custom voices (falls back to Alice's voice with warning)`);
   });
 
   // Top Bar Controls
@@ -279,8 +296,8 @@ export function bindEvents() {
   document.getElementById('btn-top-audio').addEventListener('click', toggleAmbientAudio);
   document.getElementById('btn-top-selfie').addEventListener('click', enterSelfieMode);
 
-  // Mobile-Reliable Reference Photo Upload (<input type="file">)
-  document.getElementById('ref-file-input').addEventListener('change', async (e) => {
+  // Mobile-Reliable 1-Photo New Character Upload (<input type="file">)
+  document.getElementById('ref-file-input')?.addEventListener('change', async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
     e.target.value = '';
@@ -289,37 +306,56 @@ export function bindEvents() {
       return;
     }
     try {
-      showToast('🔒 Optimizing photo for mobile Face Lock...');
-      const ref = await compressMobilePhoto(file);
-      state.referencePhoto = ref;
-      state.refUseMode = 'ai';
-      updateReferenceUI();
-      const targetExpr = EXPRESSION_MAP[state.expression] ? state.expression : mapExprForMode('warm');
-      showToast(`🔒 Face Lock Active! Generating ${EXPRESSION_MAP[targetExpr].label} look...`);
-      generateExpressionPortrait(state.outfit, targetExpr, { force: true, applyImmediately: true }).catch(() => {
-        showToast('⚠️ Ready! Tap "Generate Missing Moods" to retry');
-      });
+      showToast('🔒 Normalizing 640×640 1:1 photo & creating companion slot...');
+      await createCharacterFromUploadedPhoto(file);
     } catch (_) {
       showToast('⚠️ Could not read that photo');
     }
   });
 
-  document.getElementById('btn-clear-ref').addEventListener('click', () => {
-    state.referencePhoto = null;
-    state.refUseMode = 'ai';
-    updateReferenceUI();
-    selectExpression(state.expression, { generateIfMissing: false, silent: true });
-    showToast('Removed Face Reference');
+  // Companion Profile Editor (Save custom name/persona or Delete custom slot)
+  document.getElementById('btn-save-char-profile')?.addEventListener('click', () => {
+    const nameInp = document.getElementById('char-name-input');
+    const personaInp = document.getElementById('char-persona-input');
+    const nextName = (nameInp?.value || '').trim();
+    const nextPersona = (personaInp?.value || '').trim();
+    const updated = updateActiveCharacterProfile({
+      ...(nextName ? { name: nextName } : {}),
+      personaPrompt: nextPersona,
+    });
+    updateCharacterIdentityUI();
+    renderMemoryModal();
+    audioEngine.playChime();
+    showToast(`💾 Saved profile for ${updated.name}`);
   });
 
-  document.getElementById('btn-restore-default-ref').addEventListener('click', async () => {
+  document.getElementById('btn-delete-char')?.addEventListener('click', async () => {
+    const cid = getActiveCharacterId();
+    if (!cid || cid === 'alice') return;
+    const prevName = getActiveCharacterProfile()?.name || 'Companion';
+    audioEngine.stopVoice();
+    await deleteCharacterPortraitsFromDB(cid).catch(() => {});
+    await clearCustomVoicePackFromDB(cid).catch(() => {});
+    for (const k of Array.from(voiceBufferCache.keys())) {
+      if (k.startsWith(`custom:${cid}:`)) voiceBufferCache.delete(k);
+    }
+    deleteCustomCharacter(cid);
+    await switchActiveCharacterAndHydrate('alice');
+    audioEngine.playClick(540);
+    showToast(`🗑️ Deleted ${prevName} and switched back to Alice`);
+  });
+
+  document.getElementById('btn-clear-ref')?.addEventListener('click', async () => {
+    await switchActiveCharacterAndHydrate('alice');
+    audioEngine.playClick(640);
+    showToast('👩🏻 Switched back to Alice (Default Reference)');
+  });
+
+  document.getElementById('btn-restore-default-ref')?.addEventListener('click', async () => {
     try {
-      state.referencePhoto = await loadDefaultReferencePhoto();
-      state.refUseMode = 'ai';
-      updateReferenceUI();
+      await switchActiveCharacterAndHydrate('alice');
       audioEngine.playClick(720);
       showToast('🔒 Restored Default Alice Reference');
-      selectExpression(state.expression, { generateIfMissing: true, silent: true });
     } catch (_) {
       showToast('⚠️ Could not restore default reference');
     }
@@ -349,33 +385,20 @@ export function bindEvents() {
     saveSessionState();
     if (state.refUseMode === 'ai') {
       selectExpression(state.expression, { generateIfMissing: false, silent: true });
-      ['warm', 'happy', 'cozy', 'thinking', 'excited'].forEach((k, idx) => {
-        setTimeout(() => {
-          if (!hasPrebuiltRedPortrait(key, k)) return;
-          hydratePrebuiltRedPortrait(k, key).then(() => renderAllExpressionUIs()).catch(() => {});
-        }, 140 * (idx + 1));
-      });
+      if (getActiveCharacterId() === 'alice') {
+        ['warm', 'happy', 'cozy', 'thinking', 'excited'].forEach((k, idx) => {
+          setTimeout(() => {
+            if (!hasPrebuiltRedPortrait(key, k)) return;
+            hydratePrebuiltRedPortrait(k, key).then(() => renderAllExpressionUIs()).catch(() => {});
+          }, 140 * (idx + 1));
+        });
+      }
     }
   };
   document.querySelectorAll('.outfit-btn').forEach((b) => b.addEventListener('click', () => handleOutfitSwitch(b.dataset.outfit)));
   document.querySelectorAll('[data-selfie-outfit]').forEach((b) => b.addEventListener('click', () => handleOutfitSwitch(b.dataset.selfieOutfit)));
 
-  // Advanced Setting: Toggle Plutchik's 32-Emotion Wheel
-  document.getElementById('btn-toggle-plutchik').addEventListener('click', () => {
-    state.expandedEmotions = !state.expandedEmotions;
-    audioEngine.playChime();
-    if (state.expandedEmotions) {
-      state.expression = STD_TO_PLUTCHIK[state.expression] || 'serenity';
-      showToast('🎡 Plutchik\'s 32-Emotion Wheel enabled!');
-    } else {
-      state.expression = mapPlutchikToStandard(state.expression);
-      showToast('Switched back to 5 Core Moods');
-    }
-    selectExpression(state.expression, { generateIfMissing: false, silent: true });
-    renderAllExpressionUIs();
-    saveSessionState();
-  });
-
+  // Always-On 37-Expression Wheel Filter & Active Mood Generator
   document.querySelectorAll('.wheel-filter-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       state.wheelFilter = btn.dataset.wheelFilter;
@@ -385,21 +408,28 @@ export function bindEvents() {
     });
   });
 
-  document.getElementById('btn-gen-active-plutchik').addEventListener('click', () => {
+  document.getElementById('btn-gen-active-plutchik')?.addEventListener('click', () => {
     audioEngine.playClick(760);
     selectExpression(state.expression, { generateIfMissing: true, silent: true });
   });
 
-  // Generate Expression Pack + Stop
-  document.getElementById('btn-generate-pack').addEventListener('click', () => {
+  // Generate Expression Pack (Quick Starter 5 vs Full 32 Pack) + Stop
+  document.getElementById('btn-generate-pack')?.addEventListener('click', () => {
     audioEngine.playChime();
-    generateFiveExpressionPack();
+    generateFiveExpressionPack({ packType: 'starter' });
   });
-  document.getElementById('btn-stop-pack').addEventListener('click', () => {
+  document.getElementById('btn-generate-pack-full')?.addEventListener('click', () => {
+    audioEngine.playChime();
+    generateFiveExpressionPack({ packType: 'full32' });
+  });
+  document.getElementById('btn-stop-pack')?.addEventListener('click', () => {
     state.packRunId++;
     state.packRunning = false;
-    document.getElementById('btn-generate-pack').disabled = false;
-    document.getElementById('pack-progress-wrap').classList.add('hidden');
+    const quickBtn = document.getElementById('btn-generate-pack');
+    const fullBtn = document.getElementById('btn-generate-pack-full');
+    if (quickBtn) quickBtn.disabled = false;
+    if (fullBtn) fullBtn.disabled = false;
+    document.getElementById('pack-progress-wrap')?.classList.add('hidden');
     setPortraitLoading(false);
     showToast('Stopped pack generation');
   });
@@ -531,12 +561,46 @@ export function bindEvents() {
     if (inp) inp.value = '';
     renderMemoryModal();
     updateMemoryBadgeUI();
+    const charName = getActiveCharacterProfile()?.name || 'Alice';
     if (added.length > 0) {
       audioEngine.playChime();
-      showToast('🧠 Saved to Alice\'s memory!');
+      showToast(`🧠 Saved to ${charName}'s memory!`);
     } else {
-      showToast('Alice already remembers that!');
+      showToast(`${charName} already remembers that!`);
     }
+  });
+
+  // Collapsible "Inspect Mood State" Drawer inside Memory Modal
+  document.getElementById('btn-toggle-mood-inspector')?.addEventListener('click', (e) => {
+    const panel = document.getElementById('mood-inspector-panel');
+    const chev = document.getElementById('mood-inspector-chevron');
+    if (!panel) return;
+    const willOpen = panel.classList.contains('hidden');
+    panel.classList.toggle('hidden', !willOpen);
+    e.currentTarget.setAttribute('aria-expanded', String(willOpen));
+    if (chev) chev.textContent = willOpen ? '▴' : '▾';
+    if (willOpen) renderMoodInspectorUI();
+    audioEngine.playClick(660);
+  });
+
+  document.querySelectorAll('.archetype-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const archId = btn.dataset.archetype;
+      if (!PERSONALITY_ARCHETYPES[archId]) return;
+      setActiveCharacterArchetype(archId);
+      renderMoodInspectorUI();
+      audioEngine.playClick(720);
+      showToast(`${PERSONALITY_ARCHETYPES[archId].emoji} Archetype: ${PERSONALITY_ARCHETYPES[archId].label}`);
+    });
+  });
+
+  document.getElementById('btn-reset-mood-baseline')?.addEventListener('click', () => {
+    resetActiveCharacterMoodToBaseline();
+    state.expression = 'warm';
+    selectExpression('warm', { generateIfMissing: false, silent: true });
+    renderMoodInspectorUI();
+    audioEngine.playClick(600);
+    showToast('↺ Mood reset to personality baseline');
   });
 
   // Export & Import Memory / Session Backup Handlers (File + Canvas-safe Copy/Paste JSON)
@@ -657,7 +721,10 @@ export function bindEvents() {
     state.chatLog = [];
     state.chatHistory = [];
     chatMessagesEl.innerHTML = '';
-    const greeting = MODE_META[state.mode].greeting;
+    const prof = getActiveCharacterProfile();
+    const greeting = prof.id === 'alice'
+      ? MODE_META[state.mode].greeting
+      : `Fresh chat ready! Hi again, I'm ${prof.name}.`;
     appendChatMessage('model', greeting, mapExprForMode('warm'));
     saveSessionState();
     renderMemoryModal();
@@ -670,7 +737,7 @@ export function bindEvents() {
   let resetConfirmTimer = null;
   const resetSessionBtn = document.getElementById('btn-reset-session');
   if (resetSessionBtn) {
-    resetSessionBtn.addEventListener('click', () => {
+    resetSessionBtn.addEventListener('click', async () => {
       if (!resetConfirmArmed) {
         resetConfirmArmed = true;
         resetSessionBtn.textContent = 'Tap again to confirm';
@@ -684,8 +751,19 @@ export function bindEvents() {
       resetConfirmArmed = false;
       clearTimeout(resetConfirmTimer);
       resetSessionBtn.textContent = 'Reset All Data';
+      const existingCharIds = listCharacterProfiles().map((p) => p.id);
+      storageRemove(CHARACTERS_STORAGE_KEY);
       storageRemove(SESSION_STORAGE_KEY);
       storageRemove(MEMORY_STORAGE_KEY);
+      audioEngine.stopVoice();
+      await Promise.all(existingCharIds.map(async (cid) => {
+        await deleteCharacterPortraitsFromDB(cid).catch(() => {});
+        await clearCustomVoicePackFromDB(cid).catch(() => {});
+      }));
+      for (const k of Array.from(voiceBufferCache.keys())) {
+        if (k.startsWith('custom:')) voiceBufferCache.delete(k);
+      }
+      restorePersistedState();
       state.memories = [];
       state.memoryEnabled = true;
       state.chatLog = [];
@@ -697,27 +775,22 @@ export function bindEvents() {
       state.autoSchedule = true;
       state.lastAutoSlotId = '';
       state.outfit = 'red';
-      state.expandedEmotions = false;
+      state.expandedEmotions = true;
       state.expression = 'warm';
-      state.wheelFilter = 'primary';
+      state.wheelFilter = 'core5';
       state.cameraPreset = 'desk';
       state.trackingMode = 'follow';
       state.cutoutAlgo = 'chroma';
       state.tolerance = 48; state.feather = 2; state.portraitScale = 1.0; state.verticalOffset = 0.0; state.curveDepth = 0.08;
       state.voiceEnabled = true;
       state.voiceVolume = 0.85;
-      audioEngine.stopVoice();
-      clearCustomVoicePackFromDB().then(() => {
-        for (const k of Array.from(voiceBufferCache.keys())) {
-          if (k.startsWith('custom:')) voiceBufferCache.delete(k);
-        }
-        updateVoiceControlsUI();
-        renderVoiceStudioUI();
-      }).catch(() => {});
+      resetActiveCharacterMoodToBaseline();
+      await switchActiveCharacterAndHydrate('alice');
       chatMessagesEl.innerHTML = '';
       applyRestoredControlsUI();
       applyChatExpandedUI();
       updateVoiceControlsUI();
+      renderVoiceStudioUI();
       transitionCamera('desk', false);
       rebuildAliceGeometry();
       syncAutoSchedule(new Date(), { force: true, announce: false });
@@ -726,7 +799,7 @@ export function bindEvents() {
       renderMemoryModal();
       updateMemoryBadgeUI();
       closeMemoryModal();
-      showToast('🧹 Reset chat, memories, voice & room preferences');
+      showToast('🧹 Reset chat, memories, companions, voice & room preferences');
     });
   }
 
@@ -799,6 +872,24 @@ export function bindEvents() {
     aiSettingsDraft.maxTokens = val;
     const out = document.getElementById('ai-tokens-val');
     if (out) out.textContent = String(val);
+  });
+
+  document.querySelectorAll('.ai-prompt-profile-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const mode = btn.dataset.promptProfile;
+      if (!['auto', 'full', 'compact'].includes(mode)) return;
+      commitDraftInputsToMemory();
+      aiSettingsDraft.promptProfile = mode;
+      audioEngine.playClick(680);
+      renderAiSettingsModal();
+    });
+  });
+
+  document.getElementById('btn-toggle-deep-appraisal')?.addEventListener('click', () => {
+    commitDraftInputsToMemory();
+    aiSettingsDraft.deepAppraisal = !aiSettingsDraft.deepAppraisal;
+    audioEngine.playClick(aiSettingsDraft.deepAppraisal ? 760 : 540);
+    renderAiSettingsModal();
   });
 
   document.getElementById('btn-clear-provider-key')?.addEventListener('click', () => {

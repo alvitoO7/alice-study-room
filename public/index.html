@@ -593,7 +593,7 @@
       <div class="flex items-center justify-between gap-2 mb-1">
         <div class="flex items-center gap-1.5">
           <span class="w-1.5 h-1.5 rounded-full bg-rose-400" aria-hidden="true"></span>
-          <span class="text-xs font-semibold uppercase tracking-wider text-rose-200/90">Alice</span>
+          <span id="speech-char-name" class="text-xs font-semibold uppercase tracking-wider text-rose-200/90">Alice</span>
         </div>
         <span id="speech-mood-badge" class="text-xs px-2 py-0.5 rounded-full bg-white/10 text-amber-100/85">😊 Warm</span>
       </div>
@@ -616,7 +616,7 @@
       </div>
       <div class="text-left leading-tight min-w-0">
         <div class="text-xs font-semibold text-amber-50 flex items-center gap-1.5 truncate">
-          <span>Alice's Room</span>
+          <span id="top-char-name">Alice's Room</span>
           <span id="top-lock-dot" class="w-2 h-2 rounded-full bg-rose-400 shrink-0" title="Face Lock Status" aria-hidden="true"></span>
         </div>
         <div id="top-subtitle" class="text-xs text-amber-100/65 truncate">Evening • Tap to interact</div>
@@ -656,7 +656,7 @@
   <!-- ======================================================================= -->
   <!-- BOTTOM SHEET 1: 💬 CHAT WITH ALICE                                      -->
   <!-- ======================================================================= -->
-  <section id="sheet-chat" aria-label="Chat with Alice" class="bottom-sheet glass-surface flex flex-col overflow-hidden" style="height: min(46dvh, 420px);">
+  <section id="sheet-chat" aria-label="Chat with companion" class="bottom-sheet glass-surface flex flex-col overflow-hidden" style="height: min(46dvh, 420px);">
     <!-- Sheet Handle & Header -->
     <div class="px-3.5 pt-2 pb-2.5 border-b border-white/10 shrink-0 bg-white/[0.02]">
       <div class="w-9 h-1 rounded-full bg-white/25 mx-auto mb-2" aria-hidden="true"></div>
@@ -665,7 +665,7 @@
           <div id="chat-header-avatar" class="w-7 h-7 rounded-full bg-rose-900/70 border border-rose-300/35 flex items-center justify-center text-xs overflow-hidden shrink-0" aria-hidden="true">👩🏻</div>
           <div class="min-w-0 flex-1">
             <div class="text-xs font-semibold text-amber-50 flex items-center gap-1.5 min-w-0">
-              <span class="shrink-0">Alice</span>
+              <span id="chat-char-name" class="shrink-0">Alice</span>
               <span id="chat-mode-badge" class="text-xs px-2 py-0.5 rounded-full bg-rose-500/25 text-rose-200 border border-rose-300/25 truncate max-w-[108px]">Reactive AI</span>
             </div>
             <div id="chat-status-sub" class="text-xs text-amber-100/65 truncate">Evening Decompress • Online</div>
@@ -762,6 +762,23 @@
 
     <div class="flex-1 overflow-y-auto custom-scroll p-4 text-xs">
       <div id="studio-panel-face" class="space-y-4">
+      <!-- 0. Companion Switcher & Custom Profile -->
+      <div class="rounded-2xl border border-white/12 bg-white/[0.04] p-3 space-y-2">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-xs font-semibold uppercase tracking-wider text-amber-100/75">Companion Slot</span>
+          <label for="ref-file-input" class="tap-btn px-2.5 py-1 rounded-full bg-rose-500/25 border border-rose-300/40 text-xs font-semibold text-rose-100 cursor-pointer">+ New from Photo</label>
+        </div>
+        <div id="character-switcher-list" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5" role="group" aria-label="Switch companion character"></div>
+        <div id="char-profile-editor" class="hidden pt-2 border-t border-white/10 space-y-1.5">
+          <div class="flex items-center gap-1.5">
+            <input id="char-name-input" type="text" maxlength="32" aria-label="Companion name" placeholder="Companion name..." class="flex-1 bg-white/[0.08] border border-white/15 focus:border-rose-400/70 focus:outline-none rounded-xl px-2.5 py-1.5 text-xs text-amber-50" />
+            <button id="btn-save-char-profile" type="button" class="tap-btn px-2.5 py-1.5 rounded-xl bg-emerald-500/25 border border-emerald-300/40 text-xs font-semibold text-emerald-100">Save</button>
+            <button id="btn-delete-char" type="button" aria-label="Delete custom companion" class="tap-btn px-2 py-1.5 rounded-xl bg-rose-500/20 border border-rose-300/35 text-xs text-rose-200">✕</button>
+          </div>
+          <input id="char-persona-input" type="text" maxlength="300" aria-label="Companion persona prompt" placeholder="Persona (e.g. calm robotics grad student who loves jazz)..." class="w-full bg-white/[0.08] border border-white/15 focus:border-rose-400/70 focus:outline-none rounded-xl px-2.5 py-1.5 text-xs text-amber-50 placeholder-amber-100/45" />
+        </div>
+      </div>
+
       <!-- 1. Mobile-Reliable Reference Photo Upload -->
       <div>
         <div class="flex items-center justify-between mb-1.5">
@@ -771,41 +788,34 @@
           </span>
         </div>
 
-        <!-- Unmistakable Tap Upload Label (opens iOS Photos / Android Gallery reliably) -->
         <label id="ref-upload-card" for="ref-file-input" class="tap-btn block rounded-2xl border-2 border-dashed border-rose-300/45 bg-rose-500/[0.08] active:bg-rose-500/20 p-3.5 text-center cursor-pointer">
           <div class="flex items-center justify-center gap-2.5">
             <span class="text-2xl" aria-hidden="true">📷</span>
             <div class="text-left">
-              <div class="text-xs font-semibold text-amber-50">Tap to Upload Alice's Photo</div>
-              <div class="text-xs text-amber-100/65 mt-0.5">Auto-resized ≤768px for fast mobile generation</div>
+              <div class="text-xs font-semibold text-amber-50">Upload 1 Photo for New Character</div>
+              <div class="text-xs text-amber-100/65 mt-0.5">Auto-cropped to 640×640 WebP • Separate slot &amp; memory</div>
             </div>
           </div>
         </label>
         <button id="btn-restore-default-ref" type="button" class="tap-btn hidden mt-2 w-full py-2 px-3 rounded-xl bg-white/[0.07] border border-white/12 text-xs font-medium text-amber-100/85">
-          ↺ Use Default Alice Reference
+          ↺ Switch Back to Alice
         </button>
 
-        <!-- Uploaded Reference Preview Card -->
         <div id="ref-active-card" class="hidden rounded-2xl border border-emerald-400/35 bg-emerald-950/25 p-3 space-y-2.5">
           <div class="flex items-center gap-3">
-            <img id="ref-preview-img" src="" alt="Alice Reference" class="w-14 h-14 rounded-xl object-cover border border-white/25 shrink-0" />
+            <img id="ref-preview-img" src="" alt="Character Reference" class="w-14 h-14 rounded-xl object-cover border border-white/25 shrink-0" />
             <div class="flex-1 min-w-0">
               <div id="ref-file-name" class="text-xs font-semibold text-amber-50 truncate">alice_photo.jpg</div>
-              <div class="text-xs text-emerald-200/85 mt-0.5">Compressed ≤768px • Face Locked</div>
+              <div class="text-xs text-emerald-200/85 mt-0.5">640×640 WebP • Face Locked</div>
               <div class="flex items-center gap-2 mt-1.5">
-                <label for="ref-file-input" class="tap-btn px-2.5 py-1 rounded-lg bg-white/12 text-xs font-medium text-amber-50 cursor-pointer">Change</label>
-                <button id="btn-clear-ref" type="button" class="tap-btn px-2.5 py-1 rounded-lg bg-rose-500/20 text-xs font-medium text-rose-200">Remove</button>
+                <label for="ref-file-input" class="tap-btn px-2.5 py-1 rounded-lg bg-white/12 text-xs font-medium text-amber-50 cursor-pointer">+ New Photo</label>
+                <button id="btn-clear-ref" type="button" class="tap-btn px-2.5 py-1 rounded-lg bg-rose-500/20 text-xs font-medium text-rose-200">Alice Default</button>
               </div>
             </div>
           </div>
-
           <div class="grid grid-cols-2 gap-1.5 pt-2 border-t border-white/10">
-            <button type="button" data-ref-mode="ai" class="ref-mode-btn tap-btn active py-2 px-2 rounded-xl border border-white/12 text-xs font-semibold">
-              ✨ AI Face Lock
-            </button>
-            <button type="button" data-ref-mode="direct" class="ref-mode-btn tap-btn py-2 px-2 rounded-xl border border-white/12 text-xs font-semibold text-amber-100/75">
-              🖼️ Direct Cutout
-            </button>
+            <button type="button" data-ref-mode="ai" class="ref-mode-btn tap-btn active py-2 px-2 rounded-xl border border-white/12 text-xs font-semibold">✨ AI Face Lock</button>
+            <button type="button" data-ref-mode="direct" class="ref-mode-btn tap-btn py-2 px-2 rounded-xl border border-white/12 text-xs font-semibold text-amber-100/75">🖼️ Direct Cutout</button>
           </div>
         </div>
       </div>
@@ -817,86 +827,55 @@
           <span id="chroma-key-badge" class="text-xs text-amber-100/65">Key: Green #00FF00</span>
         </div>
         <div class="grid grid-cols-2 gap-2">
-          <button type="button" data-outfit="red" class="outfit-btn tap-btn active px-3 py-2.5 rounded-xl border border-white/12 flex items-center gap-2 text-left text-xs font-medium">
-            <span class="w-4 h-4 rounded-full shrink-0 border border-white/40" aria-hidden="true" style="background: linear-gradient(135deg, #c62832, #7a1118);"></span>
-            <span class="truncate">Red Turtleneck</span>
-          </button>
-          <button type="button" data-outfit="cream" class="outfit-btn tap-btn px-3 py-2.5 rounded-xl border border-white/12 flex items-center gap-2 text-left text-xs font-medium text-amber-100/80">
-            <span class="w-4 h-4 rounded-full shrink-0 border border-white/40" aria-hidden="true" style="background: linear-gradient(135deg, #f3ebdc 55%, #f4c2cd 55%);"></span>
-            <span class="truncate">Cream Cardigan</span>
-          </button>
-          <button type="button" data-outfit="denim" class="outfit-btn tap-btn px-3 py-2.5 rounded-xl border border-white/12 flex items-center gap-2 text-left text-xs font-medium text-amber-100/80">
-            <span class="w-4 h-4 rounded-full shrink-0 border border-white/40" aria-hidden="true" style="background: linear-gradient(135deg, #6b93b8 55%, #f4c2cd 55%);"></span>
-            <span class="truncate">Denim Jacket</span>
-          </button>
-          <button type="button" data-outfit="green" class="outfit-btn tap-btn px-3 py-2.5 rounded-xl border border-white/12 flex items-center gap-2 text-left text-xs font-medium text-amber-100/80">
-            <span class="w-4 h-4 rounded-full shrink-0 border border-white/40" aria-hidden="true" style="background: linear-gradient(135deg, #2b6142 60%, #f7f7f5 60%);"></span>
-            <span class="truncate">Green Sweater</span>
-          </button>
+          <button type="button" data-outfit="red" class="outfit-btn tap-btn active px-3 py-2.5 rounded-xl border border-white/12 flex items-center gap-2 text-left text-xs font-medium"><span class="w-4 h-4 rounded-full shrink-0 border border-white/40" aria-hidden="true" style="background: linear-gradient(135deg, #c62832, #7a1118);"></span><span class="truncate">Red Turtleneck</span></button>
+          <button type="button" data-outfit="cream" class="outfit-btn tap-btn px-3 py-2.5 rounded-xl border border-white/12 flex items-center gap-2 text-left text-xs font-medium text-amber-100/80"><span class="w-4 h-4 rounded-full shrink-0 border border-white/40" aria-hidden="true" style="background: linear-gradient(135deg, #f3ebdc 55%, #f4c2cd 55%);"></span><span class="truncate">Cream Cardigan</span></button>
+          <button type="button" data-outfit="denim" class="outfit-btn tap-btn px-3 py-2.5 rounded-xl border border-white/12 flex items-center gap-2 text-left text-xs font-medium text-amber-100/80"><span class="w-4 h-4 rounded-full shrink-0 border border-white/40" aria-hidden="true" style="background: linear-gradient(135deg, #6b93b8 55%, #f4c2cd 55%);"></span><span class="truncate">Denim Jacket</span></button>
+          <button type="button" data-outfit="green" class="outfit-btn tap-btn px-3 py-2.5 rounded-xl border border-white/12 flex items-center gap-2 text-left text-xs font-medium text-amber-100/80"><span class="w-4 h-4 rounded-full shrink-0 border border-white/40" aria-hidden="true" style="background: linear-gradient(135deg, #2b6142 60%, #f7f7f5 60%);"></span><span class="truncate">Green Sweater</span></button>
         </div>
       </div>
 
-      <!-- 3. Expression Pack & Advanced Plutchik Emotional Range -->
+      <!-- 3. Always-On 37-Expression Studio (5 Signature Desk Poses + 32 Plutchik Wheel) -->
       <div class="space-y-2.5">
         <div class="flex items-center justify-between">
-          <span id="pack-section-title" class="text-xs font-semibold uppercase tracking-wider text-amber-100/75">3. 5-Expression Pack</span>
-          <span id="pack-ready-count" class="text-xs font-mono text-rose-200">0/5 AI Ready</span>
+          <span id="pack-section-title" class="text-xs font-semibold uppercase tracking-wider text-amber-100/75">3. All 37 Expressions</span>
+          <span id="pack-ready-count" class="text-xs font-mono text-rose-200">0/37 AI Ready</span>
         </div>
 
-        <!-- Advanced Setting Toggle: Expanded Emotional Range (Plutchik's Wheel) -->
-        <div class="rounded-2xl border border-white/12 bg-white/[0.04] p-3 space-y-2.5">
-          <button id="btn-toggle-plutchik" type="button" role="switch" aria-checked="false" class="tap-btn w-full flex items-center justify-between gap-2 text-left">
-            <div class="min-w-0">
-              <div class="text-xs font-semibold text-amber-50 flex items-center gap-1.5">
-                <span aria-hidden="true">🎡</span>
-                <span>Advanced: Plutchik's Emotional Wheel</span>
-              </div>
-              <div id="plutchik-mode-sub" class="text-xs text-amber-100/65 mt-0.5">
-                Expand from 5 core moods to all 32 nuanced emotions
+        <div id="plutchik-wheel-panel" class="rounded-2xl border border-white/12 bg-white/[0.04] p-3 space-y-2.5">
+          <div class="flex items-center justify-between gap-2 px-1">
+            <div class="flex items-center gap-2 min-w-0">
+              <span id="plutchik-active-dot" class="w-3 h-3 rounded-full shrink-0 border border-white/50" aria-hidden="true" style="background:#f6df4b;"></span>
+              <div class="min-w-0">
+                <div id="plutchik-active-name" class="text-xs font-semibold text-amber-50 truncate">Warm</div>
+                <div id="plutchik-active-meta" class="text-xs text-amber-100/65 truncate">Signature Desk Pose</div>
               </div>
             </div>
-            <div id="plutchik-toggle-track" class="toggle-track" aria-hidden="true">
-              <div class="toggle-thumb"></div>
-            </div>
-          </button>
+            <button id="btn-gen-active-plutchik" type="button" class="tap-btn shrink-0 px-2.5 py-1.5 rounded-xl bg-rose-500/25 border border-rose-300/40 text-xs font-semibold text-rose-100">✨ Paint AI</button>
+          </div>
 
-          <!-- Interactive Plutchik Wheel Panel (shown when enabled) -->
-          <div id="plutchik-wheel-panel" class="hidden pt-2 border-t border-white/10 space-y-2.5">
-            <div class="flex items-center justify-between gap-2 px-1">
-              <div class="flex items-center gap-2 min-w-0">
-                <span id="plutchik-active-dot" class="w-3 h-3 rounded-full shrink-0 border border-white/50" aria-hidden="true" style="background:#f6df4b;"></span>
-                <div class="min-w-0">
-                  <div id="plutchik-active-name" class="text-xs font-semibold text-amber-50 truncate">Serenity</div>
-                  <div id="plutchik-active-meta" class="text-xs text-amber-100/65 truncate">Joy Petal • Mild Intensity</div>
-                </div>
-              </div>
-              <button id="btn-gen-active-plutchik" type="button" class="tap-btn shrink-0 px-2.5 py-1.5 rounded-xl bg-rose-500/25 border border-rose-300/40 text-xs font-semibold text-rose-100">
-                ✨ Paint AI
-              </button>
-            </div>
+          <div class="w-full flex justify-center">
+            <svg id="plutchik-svg" viewBox="0 0 360 360" class="w-full max-w-[280px] h-auto select-none" role="group" aria-label="Plutchik's Wheel of Emotions"></svg>
+          </div>
 
-            <!-- Interactive SVG Wheel -->
-            <div class="w-full flex justify-center">
-              <svg id="plutchik-svg" viewBox="0 0 360 360" class="w-full max-w-[300px] h-auto select-none" role="group" aria-label="Plutchik's Wheel of Emotions"></svg>
-            </div>
-
-            <!-- Category Filter Pills for Quick Tapping -->
-            <div class="flex items-center gap-1 overflow-x-auto no-scrollbar pb-0.5" role="group" aria-label="Filter emotion intensity">
-              <button data-wheel-filter="primary" type="button" class="wheel-filter-btn tap-btn active shrink-0 px-2.5 py-1 rounded-full border border-white/12 text-xs font-semibold">8 Primary</button>
-              <button data-wheel-filter="mild" type="button" class="wheel-filter-btn tap-btn shrink-0 px-2.5 py-1 rounded-full border border-white/12 text-xs font-semibold text-amber-100/75">8 Mild</button>
-              <button data-wheel-filter="intense" type="button" class="wheel-filter-btn tap-btn shrink-0 px-2.5 py-1 rounded-full border border-white/12 text-xs font-semibold text-amber-100/75">8 Intense</button>
-              <button data-wheel-filter="dyad" type="button" class="wheel-filter-btn tap-btn shrink-0 px-2.5 py-1 rounded-full border border-white/12 text-xs font-semibold text-amber-100/75">8 Dyads</button>
-              <button data-wheel-filter="all" type="button" class="wheel-filter-btn tap-btn shrink-0 px-2.5 py-1 rounded-full border border-white/12 text-xs font-semibold text-amber-100/75">All 32</button>
-            </div>
+          <div class="flex items-center gap-1 overflow-x-auto no-scrollbar pb-0.5" role="group" aria-label="Filter expression categories">
+            <button data-wheel-filter="signature" type="button" class="wheel-filter-btn tap-btn shrink-0 px-2.5 py-1 rounded-full border border-white/12 text-xs font-semibold text-amber-100/75">5 Poses</button>
+            <button data-wheel-filter="primary" type="button" class="wheel-filter-btn tap-btn active shrink-0 px-2.5 py-1 rounded-full border border-white/12 text-xs font-semibold">8 Primary</button>
+            <button data-wheel-filter="mild" type="button" class="wheel-filter-btn tap-btn shrink-0 px-2.5 py-1 rounded-full border border-white/12 text-xs font-semibold text-amber-100/75">8 Mild</button>
+            <button data-wheel-filter="intense" type="button" class="wheel-filter-btn tap-btn shrink-0 px-2.5 py-1 rounded-full border border-white/12 text-xs font-semibold text-amber-100/75">8 Intense</button>
+            <button data-wheel-filter="dyad" type="button" class="wheel-filter-btn tap-btn shrink-0 px-2.5 py-1 rounded-full border border-white/12 text-xs font-semibold text-amber-100/75">8 Dyads</button>
+            <button data-wheel-filter="all" type="button" class="wheel-filter-btn tap-btn shrink-0 px-2.5 py-1 rounded-full border border-white/12 text-xs font-semibold text-amber-100/75">All 37</button>
           </div>
         </div>
 
-        <button id="btn-generate-pack" type="button" class="tap-btn w-full py-3 px-4 rounded-2xl bg-gradient-to-r from-rose-600 via-rose-500 to-amber-500 text-white font-semibold text-xs shadow-lg shadow-rose-950/50 flex items-center justify-center gap-2">
-          <span aria-hidden="true">✨</span>
-          <span id="btn-generate-pack-label">Generate Missing Moods</span>
-        </button>
+        <div class="grid grid-cols-2 gap-1.5">
+          <button id="btn-generate-pack" type="button" class="tap-btn py-2.5 px-3 rounded-2xl bg-gradient-to-r from-rose-600 via-rose-500 to-amber-500 text-white font-semibold text-xs shadow-lg shadow-rose-950/50 flex items-center justify-center gap-1">
+            <span aria-hidden="true">⚡</span><span id="btn-generate-pack-label">Quick Starter (5)</span>
+          </button>
+          <button id="btn-generate-pack-full" type="button" class="tap-btn py-2.5 px-3 rounded-2xl bg-white/[0.08] border border-amber-300/35 text-amber-50 font-semibold text-xs flex items-center justify-center gap-1">
+            <span aria-hidden="true">🎡</span><span>Full 32 Pack</span>
+          </button>
+        </div>
 
-        <!-- Sequential Progress Bar -->
         <div id="pack-progress-wrap" role="status" aria-live="polite" class="hidden space-y-1.5 rounded-xl p-2.5 bg-white/[0.05] border border-white/10">
           <div class="flex items-center justify-between text-xs">
             <span id="pack-progress-text" class="text-amber-50 font-medium">Generating 1/5...</span>
@@ -907,8 +886,7 @@
           </div>
         </div>
 
-        <!-- Expression Slots Grid -->
-        <div id="studio-expr-grid" class="grid grid-cols-5 gap-1.5"></div>
+        <div id="studio-expr-grid" class="grid grid-cols-4 gap-1.5"></div>
       </div>
 
       <!-- 4. Collapsible Cutout & 2.5D Fine-Tune Sliders -->
@@ -919,7 +897,6 @@
         </button>
 
         <div id="cutout-sliders-body" class="hidden px-3.5 pb-3.5 pt-1 space-y-3 border-t border-white/10">
-          <!-- Tracking + Cutout Mode Toggles -->
           <div class="grid grid-cols-2 gap-1.5 pt-1">
             <button type="button" data-tracking="follow" class="track-btn tap-btn active py-2 rounded-xl border border-white/10 text-xs font-semibold">👁️ Follow</button>
             <button type="button" data-tracking="parallax" class="track-btn tap-btn py-2 rounded-xl border border-white/10 text-xs font-semibold text-amber-100/75">🧭 Parallax</button>
@@ -930,44 +907,30 @@
           </div>
 
           <div class="space-y-2.5 pt-1">
-            <div class="space-y-1">
-              <div class="flex justify-between text-xs text-amber-100/80"><label for="slider-tolerance">Chroma Tolerance</label><span id="val-tolerance" class="font-mono text-rose-200">48</span></div>
-              <input id="slider-tolerance" type="range" min="14" max="95" value="48" class="w-full" />
-            </div>
-            <div class="space-y-1">
-              <div class="flex justify-between text-xs text-amber-100/80"><label for="slider-feather">Edge Feather</label><span id="val-feather" class="font-mono text-rose-200">2</span></div>
-              <input id="slider-feather" type="range" min="0" max="4" step="1" value="2" class="w-full" />
-            </div>
-            <div class="space-y-1">
-              <div class="flex justify-between text-xs text-amber-100/80"><label for="slider-scale">Portrait Scale</label><span id="val-scale" class="font-mono text-rose-200">1.00×</span></div>
-              <input id="slider-scale" type="range" min="0.75" max="1.35" step="0.02" value="1.00" class="w-full" />
-            </div>
-            <div class="space-y-1">
-              <div class="flex justify-between text-xs text-amber-100/80"><label for="slider-voffset">Vertical Offset</label><span id="val-voffset" class="font-mono text-rose-200">0.00</span></div>
-              <input id="slider-voffset" type="range" min="-0.18" max="0.18" step="0.01" value="0.00" class="w-full" />
-            </div>
-            <div class="space-y-1">
-              <div class="flex justify-between text-xs text-amber-100/80"><label for="slider-curve">2.5D Curve Depth</label><span id="val-curve" class="font-mono text-rose-200">0.08</span></div>
-              <input id="slider-curve" type="range" min="0.00" max="0.18" step="0.01" value="0.08" class="w-full" />
-            </div>
+            <div class="space-y-1"><div class="flex justify-between text-xs text-amber-100/80"><label for="slider-tolerance">Chroma Tolerance</label><span id="val-tolerance" class="font-mono text-rose-200">48</span></div><input id="slider-tolerance" type="range" min="14" max="95" value="48" class="w-full" /></div>
+            <div class="space-y-1"><div class="flex justify-between text-xs text-amber-100/80"><label for="slider-feather">Edge Feather</label><span id="val-feather" class="font-mono text-rose-200">2</span></div><input id="slider-feather" type="range" min="0" max="4" step="1" value="2" class="w-full" /></div>
+            <div class="space-y-1"><div class="flex justify-between text-xs text-amber-100/80"><label for="slider-scale">Portrait Scale</label><span id="val-scale" class="font-mono text-rose-200">1.00×</span></div><input id="slider-scale" type="range" min="0.75" max="1.35" step="0.02" value="1.00" class="w-full" /></div>
+            <div class="space-y-1"><div class="flex justify-between text-xs text-amber-100/80"><label for="slider-voffset">Vertical Offset</label><span id="val-voffset" class="font-mono text-rose-200">0.00</span></div><input id="slider-voffset" type="range" min="-0.18" max="0.18" step="0.01" value="0.00" class="w-full" /></div>
+            <div class="space-y-1"><div class="flex justify-between text-xs text-amber-100/80"><label for="slider-curve">2.5D Curve Depth</label><span id="val-curve" class="font-mono text-rose-200">0.08</span></div><input id="slider-curve" type="range" min="0.00" max="0.18" step="0.01" value="0.08" class="w-full" /></div>
           </div>
 
-          <button id="btn-reset-cutout" type="button" class="tap-btn w-full py-2 rounded-xl bg-white/[0.07] border border-white/10 text-xs font-medium text-amber-100/85">
-            Reset Cutout &amp; 2.5D Defaults
-          </button>
+          <button id="btn-reset-cutout" type="button" class="tap-btn w-full py-2 rounded-xl bg-white/[0.07] border border-white/10 text-xs font-medium text-amber-100/85">Reset Cutout &amp; 2.5D Defaults</button>
         </div>
       </div>
       </div><!-- /#studio-panel-face -->
 
       <!-- Voice Pack Studio Panel (Default 13-clip Pack + 37 Unique Emotion Slots + Custom Upload) -->
       <div id="studio-panel-voice" class="hidden space-y-3.5">
+        <div id="voice-alice-fallback-banner" class="hidden rounded-2xl border border-amber-300/40 bg-amber-500/15 p-2.5 text-xs text-amber-100 leading-snug">
+          ⚠️ No custom voice clips uploaded for this character yet — playing Alice's default voice until you upload custom clips below.
+        </div>
         <!-- Enable / Volume Card -->
         <div class="rounded-2xl border border-white/15 bg-white/[0.04] p-3 space-y-3">
           <button id="btn-toggle-voice-studio" type="button" role="switch" aria-checked="true" class="tap-btn w-full flex items-center justify-between gap-2 text-left">
             <div class="min-w-0">
               <div class="text-xs font-semibold text-amber-50 flex items-center gap-1.5">
                 <span aria-hidden="true">🔊</span>
-                <span>Alice Voice Reactions</span>
+                <span>Voice Reactions</span>
               </div>
               <div class="text-xs text-amber-100/65 mt-0.5">Plays short emotion cues on chat replies &amp; taps</div>
             </div>
@@ -990,7 +953,7 @@
             <span id="voice-pack-badge" class="text-xs font-mono px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-200 border border-emerald-400/35">Default Pack</span>
           </div>
           <p id="voice-pack-summary" class="text-xs text-amber-100/70 leading-snug">
-            13 bundled Alice clips mapped cleanly across all 37 expressions. Upload custom audio files named by emotion (e.g. <span class="font-mono text-amber-50">happy.mp3</span>, <span class="font-mono text-amber-50">anger.wav</span>) to override any slot!
+            13 bundled clips mapped across all 37 expressions (saved per character). Upload audio files named by emotion (e.g. <span class="font-mono text-amber-50">happy.mp3</span>, <span class="font-mono text-amber-50">anger.wav</span>)!
           </p>
           <div class="grid grid-cols-2 gap-1.5">
             <label for="voice-pack-file-input" class="tap-btn py-2 px-2.5 rounded-xl bg-gradient-to-r from-rose-600/85 to-rose-500/85 text-white text-xs font-semibold text-center cursor-pointer">
@@ -1262,10 +1225,36 @@
           <button type="submit" class="tap-btn shrink-0 px-3 py-2 rounded-xl bg-rose-500/35 border border-rose-300/45 text-xs font-semibold text-white">Add</button>
         </form>
 
+        <!-- Collapsible "Inspect Mood State" Drawer (8-Axis Plutchik Meter + Archetype Selector) -->
+        <div class="rounded-2xl border border-amber-300/20 bg-white/[0.04] overflow-hidden">
+          <button id="btn-toggle-mood-inspector" type="button" aria-expanded="false" aria-controls="mood-inspector-panel" class="tap-btn w-full px-3 py-2.5 flex items-center justify-between gap-2 text-left">
+            <div class="min-w-0">
+              <div class="font-semibold text-amber-50">🎛️ Inspect Mood State</div>
+              <div id="mood-inspector-summary" class="text-xs text-amber-100/60 mt-0.5 truncate">8-Axis Plutchik vector &amp; personality archetype</div>
+            </div>
+            <span id="mood-inspector-chevron" class="text-amber-100/60 shrink-0" aria-hidden="true">▾</span>
+          </button>
+          <div id="mood-inspector-panel" class="hidden px-3 pb-3 pt-2 border-t border-white/10 space-y-2.5">
+            <div id="mood-inspector-vad" class="text-xs font-mono text-amber-100/75 bg-black/25 rounded-xl px-2.5 py-1.5">User VAD: V 0.00 · A 0.00 · C 0.00 · neutral</div>
+            <div id="mood-inspector-bars" class="space-y-1.5"></div>
+            <div class="space-y-1.5 pt-1 border-t border-white/10">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-xs font-semibold uppercase tracking-wider text-amber-100/70">Personality Archetype</span>
+                <button id="btn-reset-mood-baseline" type="button" class="tap-btn px-2 py-0.5 rounded-lg bg-white/10 border border-white/15 text-xs text-amber-50">↺ Reset Mood</button>
+              </div>
+              <div class="grid grid-cols-3 gap-1" role="group" aria-label="Personality archetype">
+                <button type="button" data-archetype="cozy_study_buddy" class="archetype-btn tap-btn active py-1.5 px-1.5 rounded-xl border border-white/15 text-xs font-semibold">☕ Cozy Buddy</button>
+                <button type="button" data-archetype="calm_counselor" class="archetype-btn tap-btn py-1.5 px-1.5 rounded-xl border border-white/15 text-xs font-semibold text-amber-100/75">🌿 Calm Guide</button>
+                <button type="button" data-archetype="energetic_sidekick" class="archetype-btn tap-btn py-1.5 px-1.5 rounded-xl border border-white/15 text-xs font-semibold text-amber-100/75">⚡ Sidekick</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
         <!-- Saved Long-Term Memories List -->
         <div class="space-y-1.5">
           <div class="flex items-center justify-between">
-            <span class="text-xs font-semibold uppercase tracking-wider text-amber-100/70">What Alice Remembers</span>
+            <span id="memory-list-heading" class="text-xs font-semibold uppercase tracking-wider text-amber-100/70">What Alice Remembers</span>
             <span id="memory-count-label" class="text-xs font-mono text-rose-200">0 / 40</span>
           </div>
           <div id="memory-list" class="space-y-1.5"></div>
@@ -1276,7 +1265,7 @@
           <div class="flex items-center justify-between gap-2">
             <div>
               <div class="font-semibold text-amber-50">Export &amp; Import Session</div>
-              <div class="text-xs text-amber-100/60 mt-0.5">Save or restore memories, chat &amp; room state across Canvas or devices</div>
+              <div class="text-xs text-amber-100/60 mt-0.5">Save or restore memories, mood state, chat &amp; characters across devices</div>
             </div>
           </div>
           <div class="grid grid-cols-2 gap-1.5">
@@ -1400,16 +1389,14 @@
             <label for="apikey-input" class="text-xs font-semibold uppercase tracking-wider text-amber-100/70">API Key</label>
             <span id="apikey-modal-status" class="text-xs font-mono text-emerald-200">Configured</span>
           </div>
-          <p id="apikey-source-note" class="text-xs text-amber-100/65 leading-snug">
-            Active key configured. Leave blank to keep current key, or paste a new key below.
-          </p>
+          <p id="apikey-source-note" class="text-xs text-amber-100/65 leading-snug">Active key configured. Leave blank to keep current key, or paste a new key below.</p>
           <div class="flex items-center gap-1.5">
             <input id="apikey-input" type="password" autocomplete="off" spellcheck="false" placeholder="Paste API key (kept saved per provider)" class="flex-1 bg-white/[0.08] border border-white/15 focus:border-rose-400/70 focus:outline-none rounded-xl px-3 py-2 text-xs text-amber-50 placeholder-amber-100/45" />
             <button id="btn-clear-provider-key" type="button" class="tap-btn shrink-0 px-2.5 py-2 rounded-xl bg-white/[0.07] border border-white/12 text-xs font-medium text-amber-100/85">Clear</button>
           </div>
         </div>
 
-        <!-- 6. Generation Parameters -->
+        <!-- 6. Generation Parameters + Compact [tag] Mode -->
         <div class="rounded-2xl border border-white/10 bg-white/[0.03] p-3 space-y-2.5">
           <span class="text-xs font-semibold uppercase tracking-wider text-amber-100/70 block">Model Parameters</span>
           <div class="space-y-1">
@@ -1420,6 +1407,18 @@
             <div class="flex justify-between text-xs text-amber-100/80"><label for="ai-tokens-slider">Max Output Tokens</label><span id="ai-tokens-val" class="font-mono text-rose-200">600</span></div>
             <input id="ai-tokens-slider" type="range" min="256" max="2048" step="64" value="600" class="w-full" />
           </div>
+          <div class="space-y-1 pt-1">
+            <span class="text-xs text-amber-100/80 block">Prompt Mode (Compact ~180t [tag] for 1B–3B local LLMs)</span>
+            <div class="grid grid-cols-3 gap-1" role="group" aria-label="Prompt profile">
+              <button type="button" data-prompt-profile="auto" class="ai-prompt-profile-btn tap-btn active py-1.5 rounded-xl border border-white/15 text-xs font-semibold">Auto</button>
+              <button type="button" data-prompt-profile="full" class="ai-prompt-profile-btn tap-btn py-1.5 rounded-xl border border-white/15 text-xs font-semibold text-amber-100/75">Full JSON</button>
+              <button type="button" data-prompt-profile="compact" class="ai-prompt-profile-btn tap-btn py-1.5 rounded-xl border border-white/15 text-xs font-semibold text-amber-100/75">Compact [tag]</button>
+            </div>
+          </div>
+          <button id="btn-toggle-deep-appraisal" type="button" role="switch" aria-checked="false" class="tap-btn w-full pt-1 flex items-center justify-between gap-2 text-left">
+            <span class="text-xs text-amber-100/80">2-Pass Deep Appraisal (extra cloud call for subtle sarcasm)</span>
+            <span id="deep-appraisal-track" class="toggle-track shrink-0" aria-hidden="true"><span class="toggle-thumb"></span></span>
+          </button>
           <div class="space-y-1 pt-1">
             <label for="ai-custom-prompt" class="text-xs text-amber-100/80 block">Extra Persona / Language Instructions (Optional)</label>
             <textarea id="ai-custom-prompt" rows="2" maxlength="500" placeholder="e.g. Speak in casual Indonesian-English mix, or help me drill Biology flashcards..." class="w-full bg-white/[0.08] border border-white/15 focus:border-rose-400/70 focus:outline-none rounded-xl px-3 py-2 text-xs text-amber-50 placeholder-amber-100/45 resize-none"></textarea>

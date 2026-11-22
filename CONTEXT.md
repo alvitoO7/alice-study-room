@@ -7,17 +7,19 @@
 
 ## 1. Current Baseline & Canonical Repository
 
-- **Canonical Repo:** `alice-study-room` (`main` branch is the single source of truth; Checkpoint A merged onto `main`)
-- **Current Release:** `v2.6.2` (`Android versionCode 14`) · **Automated Tests:** `tests/evaluation.test.mjs` (`21/21` passing)
+- **Canonical Repo:** `alice-study-room` (`main` branch holds Checkpoint A; Checkpoint B implemented on `feat/v2.7-affective-core`)
+- **Current Release:** `v2.7.0` (Checkpoint B on `feat/v2.7-affective-core`, `Android versionCode 14`) · **Automated Tests:** `tests/evaluation.test.mjs` (`27/27` passing)
 - **Deliverables:**
   - Native Android APK: `dist/AliceStudyRoom-v2.apk` (zero-CDN local bundle including `assets/www/src/**/*.js` + `AndroidBridge` for `SharedPreferences`, CORS-free `httpPostJsonAsync`, `MediaStore` selfie saving, multi-file image/audio/JSON picker)
   - Portable Gemini Canvas / Web Single-File HTML: `dist/alice_s_study_room_mobile_2_5d_edition.html` (`scripts/build-singlefile.mjs` + `scripts/bundle-modules.mjs`, `data-canvas-only="true"`)
-- **Already Shipped in `v2.6.2` (Do Not Regress):**
-  - 148 prebuilt WebP portraits (`4 outfits × 37 expressions`: keys `red`, `cream`, `denim`, `green`)
+- **Already Shipped in `v2.6.2` – `v2.7.0` (Do Not Regress):**
+  - Always-on 37-expression pool (Core 5 as Signature Desk Poses + 32 Plutchik wheel) + Quick-5 & Full-32 batch pack generators + 148 prebuilt Alice WebP portraits (`4 outfits × 37 expressions`: keys `red`, `cream`, `denim`, `green`)
+  - Persistent `characterId`-namespaced VAD/GEW + 8-axis Plutchik decay/regulation/opposite-dampening engine (`src/affective/vadLexicon.js`, `affectiveEngine.js`, `offlineComposer.js`), bilingual EN+ID lexicon, 3D room deltas, 3-layer composable offline replies (8-turn anti-repeat buffer), compact `<= 180`-token `[tag]` mode for small `1B–3B` local LLMs, optional 2-pass Deep Appraisal, and collapsible *"Inspect Mood State"* drawer inside `#memory-modal`
+  - Multi-character 1-photo upload & isolation (`src/character/portraitStore.js`, `alice_study_characters_v2`, `clips_v2` voice store): `640×640` WebP safe square crop, zero Alice physical traits injected on custom `refObj`, clean uploaded-photo fallback across all 37 moods when offline/unkeyed, Alice voice fallback with warning when no custom voices exist yet, and automatic one-way `v2.6.x` migration
   - Shoulder-locked `1:1` (`640×640`) landmark portrait normalization (`measurePortraitLandmarks`)
-  - 13-clip bundled Voice Pack mapped across 37 emotion slots + custom upload + Lo-Fi radio ducking
+  - Always-on 13-clip bundled Voice Pack mapped across 37 emotion slots + per-character custom upload + Lo-Fi radio ducking
   - 3-Provider AI Engine (Gemini, OpenAI-compat/OpenRouter/Groq/DeepSeek/Ollama, Claude) + 20 Saved API Profiles
-  - Persistent Session & Long-Term Memory (`SharedPreferences` + `localStorage`) + JSON Backup Export/Import + offline fallback memory isolation
+  - Persistent Session & Long-Term Memory (`SharedPreferences` + `localStorage`) + `v2` JSON Backup Export/Import (`v1` compatible) + offline fallback memory isolation
   - Physical 3D Wall Clock & Calendar, `syncAutoSchedule()`, Rich-Text Chat, and Universal Side-by-Side Landscape layout
 
 ---
@@ -65,6 +67,6 @@
 ## 4. Active Convergence Roadmap
 
 1. **Checkpoint A — Modularize `v2.6.2` (Completed & merged to `main`):** Split `public/index.html` (`9,396` → `1,447` lines) into 13 strictly acyclic ES modules under `src/` (every file `< 1,500` lines), added zero-dep `scripts/bundle-modules.mjs`, updated `server.mjs`, `scripts/build-apk.sh`, `scripts/build-singlefile.mjs`, and `tests/evaluation.test.mjs` (`21/21` passing).
-2. **Checkpoint B — `v2.7.0` Unified 37-Mood Affective & Offline Core:** Always-on 37-expression pool (Core 5 as Signature Desk Poses), persistent `characterId`-namespaced VAD/GEW + 8-axis Plutchik decay engine, bilingual EN+ID lexicon, composable offline replies, compact `~180`-token `[tag]` mode for small local models, collapsible *"Inspect Mood State"* panel in `#memory-modal`, and 1-photo custom character prompt fix.
+2. **Checkpoint B — `v2.7.0` Unified 37-Mood Affective & Offline Core (Completed on `feat/v2.7-affective-core`):** Always-on 37-expression pool (Core 5 as Signature Desk Poses) + 13 voice clips, persistent `characterId`-namespaced VAD/GEW + 8-axis Plutchik decay/regulation engine (`17` acyclic ES modules, all `< 1,500` lines), bilingual EN+ID lexicon, 3-layer composable offline replies, compact `<= 180`-token `[tag]` mode + optional 2-pass Deep Appraisal, collapsible *"Inspect Mood State"* panel in `#memory-modal`, and full 4-Line Spec custom 1-photo upload (`640×640` WebP safe crop, zero Alice traits on custom `refObj`, clean offline fallback, Alice voice fallback warning, complete slot isolation; `27/27` tests passing).
 3. **Checkpoint C — Integrate Validated Abyssal `v3` Modules:** Port `PortraitCacheManager` LRU, GLSL Window Sky/Rain shader, Zero-Warp Single-Mesh 2.5D shader, `Et` PBR enclosed room, desktop 60 FPS fill-rate + HDR-bypass fixes, and Rhodes/Reverb/Foley audio wired to the `v2.7.0` affective vector.
 4. **Checkpoint D — Expansion:** Offline Pomodoro & Check-Ins → Offline-First PWA (Service Worker + Chrome Nano / WebLLM) → Multi-Location Worlds (Café + Outdoors) → Native Android LiteRT-LM.

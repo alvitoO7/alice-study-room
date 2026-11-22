@@ -412,7 +412,8 @@ export function finalizeCutoutOutputs(canvas, w, h, focus = null) {
   const sy = Math.max(0, Math.min(h - cropSize, focusTop));
   tCtx.drawImage(canvas, sx, sy, cropSize, cropSize, 0, 0, 112, 112);
 
-  return { texture: tex, aspect: w / h, thumbUrl: tc.toDataURL('image/jpeg', 0.82) };
+  const { dataUrl: webpDataUrl } = encodeCanvasToWebpDataUrl(canvas, 0.86);
+  return { texture: tex, aspect: w / h, thumbUrl: tc.toDataURL('image/jpeg', 0.82), webpDataUrl };
 }
 
 /**
@@ -814,10 +815,39 @@ export function loadImageElement(src) {
 }
 
 /**
- * Downscales and compresses mobile camera photos to max 768px JPEG 0.85
- * to prevent mobile Safari OOM or Gemini payload bloat.
+ * Computes a safe 1:1 square crop box for any source aspect ratio (including
+ * oversized or extreme panoramas / tall strips) while biasing vertical crop
+ * slightly upward so heads & shoulders stay centered in frame.
  */
-export async function compressMobilePhoto(file) {
+export function computeSafeSquareCrop(srcW, srcH, targetSize = 640) {
+  const w = Math.max(1, Math.round(Number(srcW) || targetSize));
+  const h = Math.max(1, Math.round(Number(srcH) || targetSize));
+  const outSize = Math.max(64, Math.min(1024, Math.round(Number(targetSize) || 640)));
+  const side = Math.min(w, h);
+  const sx = Math.max(0, Math.round((w - side) * 0.5));
+  // For tall portraits (h > w), bias crop toward top 18% so face/shoulders stay framed cleanly
+  const sy = h > w
+    ? Math.max(0, Math.min(h - side, Math.round((h - side) * 0.18)))
+    : 0;
+  return { sx, sy, sw: side, sh: side, outW: outSize, outH: outSize };
+}
+
+export function encodeCanvasToWebpDataUrl(canvas, quality = 0.86) {
+  try {
+    const webpUrl = canvas.toDataURL('image/webp', quality);
+    if (typeof webpUrl === 'string' && webpUrl.startsWith('data:image/webp')) {
+      return { dataUrl: webpUrl, mimeType: 'image/webp' };
+    }
+  } catch (_) {}
+  const jpegUrl = canvas.toDataURL('image/jpeg', quality);
+  return { dataUrl: jpegUrl, mimeType: 'image/jpeg' };
+}
+
+/**
+ * Auto-crops & downscales uploaded photos (including oversized or extreme-ratio images)
+ * into a 640x640 WebP (JPEG fallback if WebP unsupported) so low-RAM phones never crash.
+ */
+export async function compressMobilePhoto(file, targetSize = 640) {
   const rawUrl = await new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = (e) => resolve(e.target.result);
@@ -825,28 +855,30 @@ export async function compressMobilePhoto(file) {
     reader.readAsDataURL(file);
   });
   const img = await loadImageElement(rawUrl);
-  const maxDim = 768;
-  const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
-  const w = Math.max(2, Math.round(img.width * scale));
-  const h = Math.max(2, Math.round(img.height * scale));
+  const crop = computeSafeSquareCrop(img.width, img.height, targetSize);
 
   const c = document.createElement('canvas');
-  c.width = w; c.height = h;
+  c.width = crop.outW;
+  c.height = crop.outH;
   const ctx = c.getContext('2d');
-  ctx.drawImage(img, 0, 0, w, h);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(img, crop.sx, crop.sy, crop.sw, crop.sh, 0, 0, crop.outW, crop.outH);
 
-  const mimeType = 'image/jpeg';
-  const dataUrl = c.toDataURL(mimeType, 0.85);
-  const base64 = dataUrl.split(',')[1];
+  const { dataUrl, mimeType } = encodeCanvasToWebpDataUrl(c, 0.86);
+  const base64 = dataUrl.split(',')[1] || '';
   const compressedImg = await loadImageElement(dataUrl);
 
   return {
     id: `ref_${Date.now()}`,
-    name: file.name || 'alice_reference.jpg',
+    name: file.name || 'companion_reference.webp',
     base64,
     mimeType,
     dataUrl,
+    width: crop.outW,
+    height: crop.outH,
     imgElement: compressedImg,
+    isDefault: false,
   };
 }
 
@@ -895,12 +927,16 @@ export function getPrebuiltPortraitUrl(outfitKey, exprKey) {
 }
 
 export function hasPrebuiltRedPortrait(outfitKey, exprKey) {
-  return (!state.referencePhoto || state.referencePhoto.isDefault) && Boolean(getPrebuiltPortraitUrl(outfitKey, exprKey));
+  // Never leak Alice's prebuilt portraits onto a custom character slot or custom uploaded reference photo
+  if (state.activeCharacterId && state.activeCharacterId !== 'alice') return false;
+  if (state.referencePhoto && !state.referencePhoto.isDefault) return false;
+  return Boolean(getPrebuiltPortraitUrl(outfitKey, exprKey));
 }
 
 export async function hydratePrebuiltRedPortrait(exprKey, outfitKey = 'red') {
+  if (!hasPrebuiltRedPortrait(outfitKey, exprKey)) return null;
   const url = getPrebuiltPortraitUrl(outfitKey, exprKey);
-  if (!url || (state.referencePhoto && !state.referencePhoto.isDefault)) return null;
+  if (!url) return null;
   const cacheKey = getCacheKey(outfitKey, exprKey);
   if (expressionCache.has(cacheKey)) return expressionCache.get(cacheKey);
   const chromaKey = OUTFIT_META[outfitKey]?.chromaKey || 'green';

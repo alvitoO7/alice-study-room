@@ -1,7 +1,8 @@
 import {
+  PLUTCHIK_PETALS,
   EXPRESSION_MAP,
-  OUTFIT_META,
   MODE_META,
+  PERSONALITY_ARCHETYPES,
   getScheduleItemForDate,
   formatClockDisplay,
   formatChatRichText,
@@ -11,10 +12,13 @@ import {
   MAX_CHAT_LOG,
   MAX_CHAT_HISTORY,
   MAX_MEMORIES,
+  getActiveCharacterProfile,
   addMemories,
   removeMemoryById,
+  extractOfflineMemories,
   buildMemoryPromptBlock,
   saveSessionState,
+  saveAffectiveState,
   expressionCache,
   getCacheKey,
   getActiveExpressionList,
@@ -32,11 +36,27 @@ import {
   deleteAiProfileById,
   getProviderKeyInfo,
   resolveGeminiRequest,
+  shouldUseCompactPrompt,
   callActiveChatModel,
+  callDeepAppraisalModel,
 } from '../ai/providerEngine.js';
 import { selectExpression } from '../character/portraitController.js';
 import { audioEngine } from '../audio/voiceAndLofiAudio.js';
-import { getSanitizedChatHistory, parseChatReply } from '../affective/chatMoodEngine.js';
+import { analyzeUserAffect } from '../affective/vadLexicon.js';
+import {
+  PLUTCHIK_AXES,
+  applyTimeDecay,
+  updateAffectiveState,
+  reconcileTurnAffect,
+  getBaselineForProfile,
+  moodToExpressionKey,
+} from '../affective/affectiveEngine.js';
+import {
+  getSanitizedChatHistory,
+  buildFullSystemPrompt,
+  buildCompactSystemPrompt,
+  parseChatReply,
+} from '../affective/chatMoodEngine.js';
 import {
   syncLayoutOrientationClass,
   getEmotionKinetics,
@@ -50,6 +70,7 @@ export function updateChatStatusUI() {
   const baseTitle = MODE_META[state.mode]?.title || 'Evening Decompress';
   const provLabel = isCanvasOnlyMode() ? 'Gemini Canvas' : (AI_PROVIDER_META[aiConfig?.provider || 'gemini']?.label || 'Gemini');
   const shortModel = (aiConfig?.chatModel || 'gemini-3-flash-preview').split('/').pop();
+  const compact = shouldUseCompactPrompt(aiConfig);
   if (state.aiOffline) {
     if (badge) {
       badge.textContent = 'Offline Mode';
@@ -60,14 +81,14 @@ export function updateChatStatusUI() {
     if (badge) {
       badge.textContent = isCanvasOnlyMode()
         ? 'Gemini Canvas'
-        : (aiConfig?.provider && aiConfig.provider !== 'gemini' ? provLabel : 'Reactive AI');
+        : (compact ? `${provLabel} · [tag]` : (aiConfig?.provider && aiConfig.provider !== 'gemini' ? provLabel : 'Reactive AI'));
       badge.className = 'text-xs px-2 py-0.5 rounded-full bg-rose-500/25 text-rose-200 border border-rose-300/25';
     }
     if (statusSub) statusSub.textContent = `${baseTitle} • ${shortModel}`;
   }
 }
 // =========================================================================
-// 12. REACTIVE LIVE CHAT WITH ALICE (MULTI-LINE RICH TEXT + STRUCTURED JSON)
+// 12. REACTIVE LIVE CHAT (AFFECTIVE PIPELINE + FULL JSON / COMPACT [TAG])
 // =========================================================================
 export const chatMessagesEl = document.getElementById('chat-messages');
 export const chatInput = document.getElementById('chat-input');
@@ -206,9 +227,9 @@ export function showTyping() {
   const el = document.createElement('div');
   el.id = 'typing-ind';
   el.className = 'flex justify-start items-end gap-2';
-  el.setAttribute('aria-label', 'Alice is typing');
+  el.setAttribute('aria-label', `${getActiveCharacterProfile().name} is typing`);
   el.innerHTML = `
-    <div class="w-6 h-6 rounded-full bg-rose-900/70 border border-rose-300/30 flex items-center justify-center text-xs shrink-0" aria-hidden="true">👩🏻</div>
+    <div class="w-6 h-6 rounded-full bg-rose-900/70 border border-rose-300/30 flex items-center justify-center text-xs shrink-0" aria-hidden="true">✨</div>
     <div class="px-3.5 py-2.5 rounded-2xl rounded-bl-sm bg-white/[0.08] border border-white/10 flex gap-1">
       <span class="typing-dot w-1.5 h-1.5 rounded-full bg-rose-300"></span>
       <span class="typing-dot w-1.5 h-1.5 rounded-full bg-rose-300"></span>
@@ -236,34 +257,65 @@ export async function sendChatMessage(text) {
   appendChatMessage('user', trimmed);
   showTyping();
 
+  const profile = getActiveCharacterProfile();
+  const compactMode = shouldUseCompactPrompt(aiConfig);
+  const localVad = analyzeUserAffect(trimmed);
+
+  // Optional 2-Pass Deep Appraisal (only when explicitly enabled in AI Settings for cloud models)
+  let effectiveVad = localVad;
+  if (aiConfig.deepAppraisal && !compactMode) {
+    const deepVad = await callDeepAppraisalModel({ userText: trimmed, cfg: aiConfig });
+    if (deepVad) {
+      effectiveVad = {
+        ...localVad,
+        valence: deepVad.valence,
+        arousal: deepVad.arousal,
+        control: deepVad.control,
+        detected_gew_tag: deepVad.gew_tag || localVad.detected_gew_tag,
+        source: 'deep_appraisal',
+      };
+    }
+  }
+
+  // Layer 2: Update character-scoped 8-axis Plutchik state with exponential decay + regulation
+  updateAffectiveState(state.affective, profile, effectiveVad, localVad.hints);
+  saveAffectiveState();
+
   const requestHistory = getSanitizedChatHistory(
     [...state.chatHistory, { role: 'user', parts: [{ text: trimmed }] }],
-    MAX_CHAT_HISTORY
+    compactMode ? 6 : MAX_CHAT_HISTORY
   );
 
   const allowedExprKeys = getActiveExpressionList().map((e) => e.key);
-  const exprSchemaDesc = state.expandedEmotions
-    ? `one of Plutchik's 32 emotions (${allowedExprKeys.join(' | ')}) that most accurately matches your nuanced emotional reaction`
-    : `"warm" | "happy" | "cozy" | "thinking" | "excited"`;
-
   const now = new Date();
   const clockInfo = formatClockDisplay(now);
   const schedItem = getScheduleItemForDate(now);
-  const memoryBlock = buildMemoryPromptBlock();
-  const memorySection = memoryBlock ? `\n${memoryBlock}\n` : '';
+  const memoryBlock = buildMemoryPromptBlock(Date.now(), { userText: trimmed });
   const customNote = (aiConfig?.customSystemPrompt || '').trim();
-  const customSection = customNote ? `\nUSER CUSTOM INSTRUCTIONS: ${customNote}\n` : '';
-  const memoryRule = state.memoryEnabled
-    ? `MEMORY RULE: Include "new_memories" as an array of 0-2 concise third-person facts ONLY if the user just shared a lasting personal detail (name, major/job, exams/goals, hobbies, favorites, pets, or meaningful life event) not already in your long-term memories. Return [] for casual banter.`
-    : `MEMORY RULE: Return "new_memories": [].`;
 
-  const sysPrompt = `You are Alice, a vivid, emotionally expressive, witty Indonesian undergraduate student sitting at her cozy dorm desk.
-Current local date & time: ${clockInfo.fullDateTime} (Scheduled: ${schedItem.day} — ${schedItem.vibe}).
-Current room state: Atmosphere=${MODE_META[state.mode].title}, Outfit=${OUTFIT_META[state.outfit].name}, Desk Lamp=${state.lampOn ? 'ON' : 'OFF'}, Fairy Lights=${state.fairyOn ? 'ON' : 'OFF'}, Lo-Fi Radio=${state.audioPlaying ? 'PLAYING' : 'OFF'}.${memorySection}${customSection}
-IMPORTANT EMOTIONAL RANGE RULE: Do NOT hover on "warm" or "serenity" or stay flatly polite. React authentically and vividly to the user's tone, mood, jokes, complaints, shocks, or compliments! Use the FULL emotional spectrum—including intense, playful, surprised, annoyed, disgusted, fearful, sad, or affectionate emotions—whenever the message calls for it.
-${memoryRule}
-Output ONLY a single valid JSON object starting with { and ending with } (no markdown fences, no text before {). Put your spoken reply INSIDE the "reply" string:
-{ "expression": ${exprSchemaDesc}, "reply": "2-3 concise, expressive natural sentences matching the chosen emotion. Light inline formatting (*actions/italics*, **bold**, \\n line breaks) is welcome.", "new_memories": [] }`;
+  const sysPrompt = compactMode
+    ? buildCompactSystemPrompt({
+        profile,
+        affective: state.affective,
+        memories: state.memories,
+        userText: trimmed,
+        customNote,
+      })
+    : buildFullSystemPrompt({
+        profile,
+        affective: state.affective,
+        clockInfo,
+        schedItem,
+        mode: state.mode,
+        outfit: state.outfit,
+        lampOn: state.lampOn,
+        fairyOn: state.fairyOn,
+        audioPlaying: state.audioPlaying,
+        memoryBlock,
+        customNote,
+        memoryEnabled: state.memoryEnabled,
+        allowedExprKeys,
+      });
 
   let parsed;
   try {
@@ -274,10 +326,21 @@ Output ONLY a single valid JSON object starting with { and ending with } (no mar
       cfg: aiConfig,
       timeoutMs: 20000,
       maxRetries: 2,
+      compactMode,
     });
-    parsed = parseChatReply(raw, trimmed, false);
+    parsed = parseChatReply(raw, trimmed, false, {
+      compactMode,
+      vad: effectiveVad,
+      affective: state.affective,
+      now,
+    });
   } catch (_) {
-    parsed = parseChatReply('', trimmed, true);
+    parsed = parseChatReply('', trimmed, true, {
+      compactMode,
+      vad: effectiveVad,
+      affective: state.affective,
+      now,
+    });
   }
 
   hideTyping();
@@ -296,6 +359,11 @@ Output ONLY a single valid JSON object starting with { and ending with } (no mar
   }
 
   const exprKey = parsed.expression;
+  // Post-turn hybrid reconciliation (corrects sarcasm/subtext + applies +0.35 acute turn impulse)
+  reconcileTurnAffect(state.affective, profile, parsed.userVad, exprKey);
+  saveAffectiveState();
+  renderMoodInspectorUI();
+
   const cacheKey = getCacheKey(state.outfit, exprKey);
   const isAICached = expressionCache.has(cacheKey) || hasPrebuiltRedPortrait(state.outfit, exprKey);
 
@@ -303,7 +371,10 @@ Output ONLY a single valid JSON object starting with { and ending with } (no mar
 
   // Never save offline fallback replies (or their unanswered turn) into memory, chatHistory, or persisted chatLog
   if (!parsed.isFallback) {
-    const savedNewMems = addMemories(parsed.newMemories || []);
+    const memCandidates = compactMode
+      ? extractOfflineMemories(trimmed)
+      : (parsed.newMemories || []);
+    const savedNewMems = addMemories(memCandidates);
     if (savedNewMems.length > 0) {
       showToast(`🧠 Remembered: ${savedNewMems[0].text}`);
     }
@@ -318,7 +389,7 @@ Output ONLY a single valid JSON object starting with { and ending with } (no mar
     updateMemoryBadgeUI();
   }
 
-  // Automatically crossfade Alice's 2.5D portrait and play her emotion voice cue!
+  // Automatically crossfade the 2.5D portrait and play the emotion voice cue!
   selectExpression(exprKey, { generateIfMissing: false, silent: true });
   spawnEmotionParticles(getEmotionKinetics(exprKey).particle, 5);
   if (state.voiceEnabled) {
@@ -609,6 +680,20 @@ export function renderAiSettingsModal() {
   if (tokSlider) tokSlider.value = aiSettingsDraft.maxTokens;
   if (tokVal) tokVal.textContent = String(aiSettingsDraft.maxTokens);
 
+  const activePromptProfile = aiSettingsDraft.promptProfile || 'auto';
+  document.querySelectorAll('.ai-prompt-profile-btn').forEach((btn) => {
+    const isAct = btn.dataset.promptProfile === activePromptProfile;
+    btn.classList.toggle('active', isAct);
+    btn.classList.toggle('text-amber-100/75', !isAct);
+    btn.setAttribute('aria-pressed', String(isAct));
+  });
+
+  const deepBtn = document.getElementById('btn-toggle-deep-appraisal');
+  const deepTrack = document.getElementById('deep-appraisal-track');
+  const deepOn = Boolean(aiSettingsDraft.deepAppraisal);
+  if (deepBtn) deepBtn.setAttribute('aria-checked', String(deepOn));
+  if (deepTrack) deepTrack.classList.toggle('on', deepOn);
+
   const promptEl = document.getElementById('ai-custom-prompt');
   if (promptEl) promptEl.value = aiSettingsDraft.customSystemPrompt || '';
 }
@@ -647,11 +732,97 @@ export function updateMemoryBadgeUI() {
   }
 }
 
+export function renderMoodInspectorUI() {
+  const prof = getActiveCharacterProfile();
+  const snapshot = {
+    user_perception: { ...(state.affective?.user_perception || {}) },
+    ai_internal_mood: { ...(state.affective?.ai_internal_mood || {}) },
+    last_updated_unix: state.affective?.last_updated_unix || Math.floor(Date.now() / 1000),
+  };
+  const decayed = applyTimeDecay(snapshot, prof);
+  const baseline = getBaselineForProfile(prof);
+  const archId = prof?.archetype && PERSONALITY_ARCHETYPES[prof.archetype]
+    ? prof.archetype
+    : 'cozy_study_buddy';
+  const arch = PERSONALITY_ARCHETYPES[archId];
+  const domKey = moodToExpressionKey(decayed, { profile: prof });
+  const domMeta = EXPRESSION_MAP[domKey] || EXPRESSION_MAP.warm;
+
+  const summaryEl = document.getElementById('mood-inspector-summary');
+  if (summaryEl) {
+    summaryEl.textContent = `${arch.emoji} ${arch.shortLabel} · Mood: ${domMeta.emoji} ${domMeta.label}`;
+  }
+
+  const vadEl = document.getElementById('mood-inspector-vad');
+  if (vadEl) {
+    const up = decayed.user_perception || {};
+    const fmt = (n) => `${Number(n || 0) >= 0 ? '+' : ''}${Number(n || 0).toFixed(2)}`;
+    const gew = up.detected_gew_tag || 'neutral';
+    const intentPart = up.intent ? ` · ${up.intent}` : '';
+    vadEl.textContent = `User VAD: V ${fmt(up.valence)} · A ${fmt(up.arousal)} · C ${fmt(up.control)} · ${gew}${intentPart}`;
+  }
+
+  const barsEl = document.getElementById('mood-inspector-bars');
+  if (barsEl) {
+    barsEl.innerHTML = '';
+    const petalMap = Object.fromEntries(PLUTCHIK_PETALS.map((p) => [p.id, p]));
+    PLUTCHIK_AXES.forEach((axis) => {
+      const val = Math.max(0, Math.min(1, Number(decayed.ai_internal_mood?.[axis] ?? 0)));
+      const base = Math.max(0, Math.min(1, Number(baseline?.[axis] ?? 0)));
+      const petal = petalMap[axis];
+      const color = petal?.colors?.primary || '#f7de48';
+      const label = petal?.name || axis;
+
+      const row = document.createElement('div');
+      row.className = 'flex items-center gap-2 text-xs';
+
+      const nameEl = document.createElement('span');
+      nameEl.className = 'w-20 shrink-0 text-amber-100/80 truncate';
+      nameEl.textContent = label;
+
+      const track = document.createElement('div');
+      track.className = 'relative flex-1 h-2 rounded-full bg-white/10 overflow-hidden';
+
+      const fill = document.createElement('div');
+      fill.className = 'h-full rounded-full transition-all duration-300';
+      fill.style.width = `${Math.round(val * 100)}%`;
+      fill.style.backgroundColor = color;
+      track.appendChild(fill);
+
+      const tick = document.createElement('div');
+      tick.title = `Baseline: ${base.toFixed(2)}`;
+      tick.className = 'absolute top-0 bottom-0 w-0.5 bg-white/80 pointer-events-none';
+      tick.style.left = `${Math.round(base * 100)}%`;
+      track.appendChild(tick);
+
+      const numEl = document.createElement('span');
+      numEl.className = 'w-9 shrink-0 text-right font-mono text-amber-100/75';
+      numEl.textContent = val.toFixed(2);
+
+      row.appendChild(nameEl);
+      row.appendChild(track);
+      row.appendChild(numEl);
+      barsEl.appendChild(row);
+    });
+  }
+
+  document.querySelectorAll('.archetype-btn').forEach((btn) => {
+    const isAct = btn.dataset.archetype === archId;
+    btn.classList.toggle('active', isAct);
+    btn.classList.toggle('text-amber-100/75', !isAct);
+    btn.setAttribute('aria-pressed', String(isAct));
+  });
+}
+
 export function renderMemoryModal() {
+  const charName = getActiveCharacterProfile()?.name || 'Alice';
   const toggleBtn = document.getElementById('btn-toggle-memory');
   const track = document.getElementById('memory-toggle-track');
   if (toggleBtn) toggleBtn.setAttribute('aria-checked', String(state.memoryEnabled));
   if (track) track.classList.toggle('on', state.memoryEnabled);
+
+  const headingEl = document.getElementById('memory-list-heading');
+  if (headingEl) headingEl.textContent = `What ${charName} Remembers`;
 
   const countLabel = document.getElementById('memory-count-label');
   if (countLabel) countLabel.textContent = `${state.memories.length} / ${MAX_MEMORIES}`;
@@ -662,6 +833,8 @@ export function renderMemoryModal() {
     metaEl.textContent = `${msgCount} saved chat message${msgCount === 1 ? '' : 's'} • Auto-saves on device`;
   }
 
+  renderMoodInspectorUI();
+
   const listEl = document.getElementById('memory-list');
   if (!listEl) return;
   listEl.innerHTML = '';
@@ -669,7 +842,7 @@ export function renderMemoryModal() {
   if (state.memories.length === 0) {
     const empty = document.createElement('div');
     empty.className = 'p-3 rounded-2xl border border-white/10 bg-white/[0.03] text-amber-100/60 text-center leading-relaxed';
-    empty.textContent = 'No saved memories yet. Chat with Alice about your name, studies, or favorites—or add one above!';
+    empty.textContent = `No saved memories yet. Chat with ${charName} about your name, studies, or favorites—or add one above!`;
     listEl.appendChild(empty);
     return;
   }

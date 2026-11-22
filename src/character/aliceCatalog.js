@@ -96,7 +96,8 @@ export const PLUTCHIK_EXPRESSIONS = [
   { key: 'optimism', label: 'Optimism', emoji: '🌟', petal: 'dyad', tier: 'dyad', angle: 247.5, color: '#f6c866', combo: 'Anticipation + Joy', faceStyle: 'happy', particle: 'sparkle', prompt: 'bright hopeful optimistic expression, uplifted chin, sparkling forward-looking eyes, encouraging confident smile radiating positivity' },
 ];
 
-export const EXPRESSION_MAP = Object.fromEntries([...EXPRESSIONS, ...PLUTCHIK_EXPRESSIONS].map((e) => [e.key, e]));
+export const ALL_EXPRESSIONS = [...EXPRESSIONS, ...PLUTCHIK_EXPRESSIONS];
+export const EXPRESSION_MAP = Object.fromEntries(ALL_EXPRESSIONS.map((e) => [e.key, e]));
 
 export const STD_TO_PLUTCHIK = {
   warm: 'serenity',
@@ -116,6 +117,140 @@ export function mapPlutchikToStandard(key) {
   if (['pensiveness', 'interest', 'vigilance', 'distraction', 'boredom'].includes(key)) return 'thinking';
   return 'warm';
 }
+
+export const PERSONALITY_ARCHETYPES = {
+  cozy_study_buddy: {
+    id: 'cozy_study_buddy',
+    label: 'Cozy Study Buddy',
+    shortLabel: 'Cozy Buddy',
+    emoji: '☕',
+    desc: 'Encouraging, witty, expressive across all 37 moods (~14m half-life)',
+    decay_rate: 0.05,
+    baseline_personality: {
+      joy: 0.45, trust: 0.60, fear: 0.05, surprise: 0.12,
+      sadness: 0.05, disgust: 0.00, anger: 0.00, anticipation: 0.35,
+    },
+  },
+  calm_counselor: {
+    id: 'calm_counselor',
+    label: 'Calm Counselor',
+    shortLabel: 'Calm Guide',
+    emoji: '🌿',
+    desc: 'Grounded, patient, low-arousal reassurance under stress (~23m half-life)',
+    decay_rate: 0.03,
+    baseline_personality: {
+      joy: 0.25, trust: 0.75, fear: 0.03, surprise: 0.08,
+      sadness: 0.05, disgust: 0.00, anger: 0.00, anticipation: 0.30,
+    },
+  },
+  energetic_sidekick: {
+    id: 'energetic_sidekick',
+    label: 'Energetic Sidekick',
+    shortLabel: 'Sidekick',
+    emoji: '⚡',
+    desc: 'Bouncy, punchy, quick emotional rebound (~9m half-life)',
+    decay_rate: 0.08,
+    baseline_personality: {
+      joy: 0.60, trust: 0.50, fear: 0.04, surprise: 0.25,
+      sadness: 0.03, disgust: 0.00, anger: 0.00, anticipation: 0.55,
+    },
+  },
+};
+
+export const DEFAULT_ALICE_APPEARANCE_PROMPT =
+  'Subject: Alice, a photorealistic Indonesian woman undergraduate student in her early 20s with smooth warm fair skin, compact heart-shaped face, sleek jet-black chin-length bob haircut curving inward with neat straight bangs, sharp black winged eyeliner, and striking deep ruby-crimson red irises.';
+
+export const DEFAULT_ALICE_IDENTITY_LOCK_PROMPT =
+  'STRICT FACE LOCK REFERENCE: Preserve the EXACT facial identity, face shape, eyes, nose, lips, eyebrows, sleek jet-black chin-length bob haircut with neat straight bangs, sharp black winged eyeliner, and striking deep ruby-crimson red irises of the Indonesian woman in the provided reference image. She must be unmistakably the exact same person.';
+
+export const DEFAULT_ALICE_PERSONA_PROMPT =
+  'a vivid, emotionally expressive, witty Indonesian undergraduate student sitting at her cozy dorm desk';
+
+export function createCharacterProfile({
+  id = 'alice',
+  name = '',
+  archetype = 'cozy_study_buddy',
+  personaPrompt = '',
+  appearancePrompt = '',
+  isDefault = id === 'alice',
+  photoName = '',
+  createdAt = new Date().toISOString(),
+} = {}) {
+  const archKey = PERSONALITY_ARCHETYPES[archetype] ? archetype : 'cozy_study_buddy';
+  const arch = PERSONALITY_ARCHETYPES[archKey];
+  const cleanId = String(id || 'alice').trim() || 'alice';
+  const defaultName = cleanId === 'alice' ? 'Alice' : 'Companion';
+  const cleanName = String(name || defaultName).replace(/\s+/g, ' ').trim().slice(0, 32) || defaultName;
+  const cleanPersona = String(personaPrompt || '').trim().slice(0, 300)
+    || (cleanId === 'alice'
+      ? DEFAULT_ALICE_PERSONA_PROMPT
+      : 'a warm, expressive, attentive study companion sitting at a cozy desk');
+  const cleanAppearance = String(appearancePrompt || '').trim().slice(0, 420)
+    || (cleanId === 'alice' ? DEFAULT_ALICE_APPEARANCE_PROMPT : '');
+
+  return {
+    id: cleanId,
+    name: cleanName,
+    archetype: arch.id,
+    decay_rate: arch.decay_rate,
+    baseline_personality: { ...arch.baseline_personality },
+    personaPrompt: cleanPersona,
+    appearancePrompt: cleanAppearance,
+    isDefault: Boolean(isDefault && cleanId === 'alice'),
+    photoName: String(photoName || '').slice(0, 80),
+    createdAt,
+  };
+}
+
+export function deriveCharacterNameFromFilename(filename = '') {
+  const stem = String(filename || '')
+    .replace(/\.[^.]+$/, '')
+    .replace(/(?:img|pxl|dsc|photo|pic|portrait|avatar|ref|screenshot)[-_ ]*\d*/gi, ' ')
+    .replace(/[_-]+/g, ' ')
+    .replace(/\b\d{4,}\b/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!stem || /^alice$/i.test(stem)) return 'New Companion';
+  return stem
+    .split(' ')
+    .slice(0, 3)
+    .map((w) => (w ? w.charAt(0).toUpperCase() + w.slice(1) : ''))
+    .join(' ')
+    .slice(0, 28) || 'New Companion';
+}
+
+export function createUniqueCharacterId(nameHint = '', existingIds = []) {
+  const used = new Set(Array.isArray(existingIds) ? existingIds : Object.keys(existingIds || {}));
+  let base = String(nameHint || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 20);
+  if (!base || base === 'alice' || base === 'default') base = 'companion';
+  let candidate = `char_${base}`;
+  if (!used.has(candidate)) return candidate;
+  for (let i = 2; i < 1000; i++) {
+    const next = `char_${base}_${i}`;
+    if (!used.has(next)) return next;
+  }
+  return `char_${base}_${Date.now().toString(36)}`;
+}
+
+/**
+ * Strips Alice-specific physical descriptors (crimson eyes, bangs, gendered pronouns)
+ * from expression prompts so custom uploaded 1-photo characters retain their own real appearance.
+ */
+export function sanitizeExpressionPromptForCustomRef(rawPrompt = '') {
+  return String(rawPrompt || '')
+    .replace(/\b(?:sparkling\s+bright|sparkling\s+wide|wide\s+round|glistening\s+tearful|intense\s+piercing|sharp\s+steady\s+unblinking)?\s*(?:ruby[-\s]*)?crimson\s+(?:red\s+)?eyes\b/gi, 'expressive eyes matching the reference photo')
+    .replace(/\b(?:intense\s+piercing\s+)?(?:ruby[-\s]*)?crimson\s+gaze\b/gi, 'intense focused gaze')
+    .replace(/\bbeneath\s+her\s+bangs\b/gi, 'softly from beneath their brow')
+    .replace(/\bher\b/gi, 'their')
+    .replace(/\bshe\b/gi, 'they')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 
 
 export const OUTFIT_META = {

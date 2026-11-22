@@ -1,8 +1,20 @@
-import { EXPRESSION_MAP, OUTFIT_META } from './aliceCatalog.js';
+import {
+  EXPRESSION_MAP,
+  OUTFIT_META,
+  DEFAULT_ALICE_APPEARANCE_PROMPT,
+  DEFAULT_ALICE_IDENTITY_LOCK_PROMPT,
+  deriveCharacterNameFromFilename,
+  sanitizeExpressionPromptForCustomRef,
+} from './aliceCatalog.js';
 import {
   state,
   appHooks,
   markActiveInteraction,
+  getActiveCharacterId,
+  getActiveCharacterProfile,
+  isCustomCharacterActive,
+  createCustomCharacterSlot,
+  switchCharacter,
   saveSessionState,
   expressionCache,
   getCacheKey,
@@ -10,13 +22,27 @@ import {
 } from './statePersistence.js';
 import {
   createStarterPortrait,
+  finalizeCutoutOutputs,
   processPortraitCutout,
   loadImageElement,
+  compressMobilePhoto,
+  loadDefaultReferencePhoto,
   hasPrebuiltRedPortrait,
   hydratePrebuiltRedPortrait,
 } from './portraitPipeline.js';
-import { AI_PROVIDER_META, aiConfig, fetchGeminiWithBackoff } from '../ai/providerEngine.js';
-import { audioEngine } from '../audio/voiceAndLofiAudio.js';
+import {
+  saveCharacterBasePhotoToDB,
+  loadCharacterBasePhotoFromDB,
+  saveCharacterPortraitToDB,
+  loadCharacterPortraitsFromDB,
+} from './portraitStore.js';
+import {
+  AI_PROVIDER_META,
+  aiConfig,
+  fetchGeminiWithBackoff,
+  hasImageGenerationCapability,
+} from '../ai/providerEngine.js';
+import { audioEngine, loadCustomVoicePackFromDB } from '../audio/voiceAndLofiAudio.js';
 import {
   getSceneHandles,
   applyPortraitTextureToBillboard,
@@ -25,10 +51,57 @@ import {
 
 let directCutoutCache = null;
 
+/**
+ * Pure, testable prompt builder for generateExpressionPortrait().
+ * Strictly strips all hardcoded Alice physical traits when a custom uploaded
+ * reference photo (refObj && !refObj.isDefault) or custom character profile is active.
+ */
+export function buildExpressionPortraitPrompt({
+  outfitKey = 'red',
+  exprKey = 'warm',
+  refObj = null,
+  characterProfile = getActiveCharacterProfile(),
+} = {}) {
+  const outfitInfo = OUTFIT_META[outfitKey] || OUTFIT_META.red;
+  const exprInfo = EXPRESSION_MAP[exprKey] || EXPRESSION_MAP.warm;
+  const isCustomRef = Boolean(refObj && !refObj.isDefault);
+  const isCustomChar = Boolean(isCustomRef || (characterProfile && !characterProfile.isDefault && characterProfile.id !== 'alice'));
+  const isMagenta = outfitInfo.chromaKey === 'magenta';
+
+  const chromaInstruction = isMagenta
+    ? `isolated against a completely flat, solid, evenly-lit pure neon magenta (#FF00FF) studio background with ZERO shadows on the background and ZERO magenta color spill on ${isCustomChar ? 'their' : 'her'} skin, hair, or forest green sweater`
+    : `isolated against a completely flat, solid, evenly-lit pure neon green (#00FF00) studio background with ZERO shadows on the background and ZERO green color spill on ${isCustomChar ? 'their' : 'her'} skin, hair, or clothing`;
+
+  let identityInstruction;
+  if (isCustomRef) {
+    // Strictly character-agnostic Face-Lock prompt: ZERO Alice physical traits!
+    identityInstruction = 'STRICT FACE LOCK REFERENCE: Preserve the EXACT facial identity, skin tone, face shape, hair color, hairstyle, eye color, eyebrows, nose, lips, and distinctive physical traits of the person in the provided reference image. They must be unmistakably the exact same person.';
+  } else if (refObj && refObj.isDefault) {
+    identityInstruction = DEFAULT_ALICE_IDENTITY_LOCK_PROMPT;
+  } else if (isCustomChar) {
+    const desc = (characterProfile?.appearancePrompt || '').trim()
+      || `Subject: ${characterProfile?.name || 'Companion'}, a photorealistic person preserving consistent facial identity and natural hair/eye traits.`;
+    identityInstruction = desc;
+  } else {
+    identityInstruction = characterProfile?.appearancePrompt || DEFAULT_ALICE_APPEARANCE_PROMPT;
+  }
+
+  const exprPrompt = isCustomChar
+    ? sanitizeExpressionPromptForCustomRef(exprInfo.prompt)
+    : exprInfo.prompt;
+
+  return `Photorealistic studio waist-up portrait photograph in a wide 1:1 square frame.
+${identityInstruction}
+Outfit: wearing ${outfitInfo.prompt}.
+Expression & Pose: ${exprPrompt}.
+Strict Consistency: Straight-on eye-level front camera angle, centered waist-up framing with consistent shoulder height (shoulders around 55% down from top, crown around 14% from top) and generous empty studio background space on BOTH left and right sides so outstretched arms, waving hands, peace signs, and elbows NEVER touch or get cut off at the frame edges. Soft even studio lighting, sharp realistic photography. Strictly ${chromaInstruction}. No desk, no chair, no background scenery, no text, no watermark.`;
+}
+
 export async function generateExpressionPortrait(outfitKey, exprKey, { force = false, applyImmediately = true } = {}) {
   const refObj = (state.referencePhoto && state.refUseMode === 'ai') ? state.referencePhoto : null;
   const refId = refObj ? refObj.id : 'default';
-  const cacheKey = getCacheKey(outfitKey, exprKey, refId);
+  const charId = getActiveCharacterId();
+  const cacheKey = getCacheKey(outfitKey, exprKey, refId, charId);
 
   if (!force && expressionCache.has(cacheKey)) {
     const cached = expressionCache.get(cacheKey);
@@ -48,22 +121,12 @@ export async function generateExpressionPortrait(outfitKey, exprKey, { force = f
   }
 
   const outfitInfo = OUTFIT_META[outfitKey];
-  const exprInfo = EXPRESSION_MAP[exprKey];
-  const isMagenta = outfitInfo.chromaKey === 'magenta';
-
-  const chromaInstruction = isMagenta
-    ? 'isolated against a completely flat, solid, evenly-lit pure neon magenta (#FF00FF) studio background with ZERO shadows on the background and ZERO magenta color spill on her skin, hair, or forest green sweater'
-    : 'isolated against a completely flat, solid, evenly-lit pure neon green (#00FF00) studio background with ZERO shadows on the background and ZERO green color spill on her skin, hair, or clothing';
-
-  const identityInstruction = refObj
-    ? `STRICT FACE LOCK REFERENCE: Preserve the EXACT facial identity, face shape, eyes, nose, lips, eyebrows, sleek jet-black chin-length bob haircut with neat straight bangs, sharp black winged eyeliner, and striking deep ruby-crimson red irises of the Indonesian woman in the provided reference image. She must be unmistakably the exact same person.`
-    : `Subject: Alice, a photorealistic Indonesian woman undergraduate student in her early 20s with smooth warm fair skin, compact heart-shaped face, sleek jet-black chin-length bob haircut curving inward with neat straight bangs, sharp black winged eyeliner, and striking deep ruby-crimson red irises.`;
-
-  const promptText = `Photorealistic studio waist-up portrait photograph in a wide 1:1 square frame.
-${identityInstruction}
-Outfit: wearing ${outfitInfo.prompt}.
-Expression & Pose: ${exprInfo.prompt}.
-Strict Consistency: Straight-on eye-level front camera angle, centered waist-up framing with consistent shoulder height (shoulders around 55% down from top, crown around 14% from top) and generous empty studio background space on BOTH left and right sides so outstretched arms, waving hands, peace signs, and elbows NEVER touch or get cut off at the frame edges. Soft even studio lighting, sharp realistic photography. Strictly ${chromaInstruction}. No desk, no chair, no background scenery, no text, no watermark.`;
+  const promptText = buildExpressionPortraitPrompt({
+    outfitKey,
+    exprKey,
+    refObj,
+    characterProfile: getActiveCharacterProfile(),
+  });
 
   const parts = [];
   if (refObj && refObj.base64) {
@@ -100,12 +163,21 @@ Strict Consistency: Straight-on eye-level front camera angle, centered waist-up 
       chromaHint: outfitInfo.chromaKey,
       texture: processed.texture,
       thumbUrl: processed.thumbUrl,
+      webpDataUrl: processed.webpDataUrl,
       aspect: processed.aspect,
       isAI: true,
     };
     expressionCache.set(cacheKey, entry);
 
-    if (applyImmediately && state.outfit === outfitKey && state.expression === exprKey && state.refUseMode === 'ai') {
+    // Persist generated 640x640 WebP expression under characterId so it survives reloads
+    if (processed.webpDataUrl) {
+      saveCharacterPortraitToDB(charId, outfitKey, exprKey, {
+        dataUrl: processed.webpDataUrl,
+        chromaHint: outfitInfo.chromaKey,
+      }).catch(() => {});
+    }
+
+    if (applyImmediately && state.activeCharacterId === charId && state.outfit === outfitKey && state.expression === exprKey && state.refUseMode === 'ai') {
       applyPortraitTextureToBillboard(entry.texture, entry.aspect, true);
       triggerAliceBounce();
     }
@@ -124,15 +196,22 @@ Strict Consistency: Straight-on eye-level front camera angle, centered waist-up 
  * Sequential Expression Pack Generator (Mobile-safe: 1 request at a time
  * prevents mobile network throttling & GPU spikes, skips already-cached slots
  * to conserve quota, and reports accurate succeeded/failed counts).
+ * Supports packType: 'starter' (Quick 5 Signature Poses) | 'full32' (Full 32 Plutchik Pack).
  */
-export async function generateFiveExpressionPack({ forceRegenerate = false } = {}) {
+export async function generateFiveExpressionPack({ packType = 'starter', forceRegenerate = false } = {}) {
   if (state.refUseMode === 'direct') {
     state.refUseMode = 'ai';
     appHooks.updateReferenceUI?.();
   }
 
+  if (isCustomCharacterActive() && !hasImageGenerationCapability(aiConfig)) {
+    appHooks.showToast?.('📷 Offline / no Gemini image key — using your uploaded photo cleanly across all 37 moods');
+    applyDirectUploadedCutout();
+    return;
+  }
+
   const outfitKey = state.outfit;
-  const targetList = getPackTargetExpressions();
+  const targetList = getPackTargetExpressions(packType);
   const missingList = forceRegenerate
     ? targetList
     : targetList.filter((expr) => {
@@ -151,13 +230,15 @@ export async function generateFiveExpressionPack({ forceRegenerate = false } = {
   const total = missingList.length;
   const skipped = targetList.length - total;
   const btn = document.getElementById('btn-generate-pack');
+  const btnFull = document.getElementById('btn-generate-pack-full');
   const progressWrap = document.getElementById('pack-progress-wrap');
   const progressText = document.getElementById('pack-progress-text');
   const progressBar = document.getElementById('pack-progress-bar');
 
-  btn.disabled = true;
-  progressWrap.classList.remove('hidden');
-  progressBar.style.width = '6%';
+  if (btn) btn.disabled = true;
+  if (btnFull) btnFull.disabled = true;
+  if (progressWrap) progressWrap.classList.remove('hidden');
+  if (progressBar) progressBar.style.width = '6%';
 
   const skipNote = skipped > 0 ? ` (${skipped} cached)` : '';
   appHooks.showToast?.(
@@ -173,7 +254,7 @@ export async function generateFiveExpressionPack({ forceRegenerate = false } = {
   for (let i = 0; i < missingList.length; i++) {
     if (runId !== state.packRunId) break;
     const expr = missingList[i];
-    progressText.textContent = `Generating ${i + 1}/${total}: ${expr.label}...`;
+    if (progressText) progressText.textContent = `Generating ${i + 1}/${total}: ${expr.label}...`;
     appHooks.setPortraitLoading?.(true, `Pack ${i + 1}/${total}: ${expr.label}...`);
 
     try {
@@ -184,7 +265,7 @@ export async function generateFiveExpressionPack({ forceRegenerate = false } = {
       if (runId !== state.packRunId) break;
       finished++;
       succeeded++;
-      progressBar.style.width = `${Math.round((finished / total) * 100)}%`;
+      if (progressBar) progressBar.style.width = `${Math.round((finished / total) * 100)}%`;
 
       // Apply only if this matches the currently selected expression, or if the active slot wasn't AI-ready yet
       const activeKey = getCacheKey(outfitKey, state.expression);
@@ -199,17 +280,18 @@ export async function generateFiveExpressionPack({ forceRegenerate = false } = {
       if (runId !== state.packRunId) break;
       finished++;
       failed++;
-      progressBar.style.width = `${Math.round((finished / total) * 100)}%`;
+      if (progressBar) progressBar.style.width = `${Math.round((finished / total) * 100)}%`;
     }
     appHooks.renderAllExpressionUIs?.();
   }
 
   if (runId === state.packRunId) {
     state.packRunning = false;
-    btn.disabled = false;
+    if (btn) btn.disabled = false;
+    if (btnFull) btnFull.disabled = false;
     appHooks.setPortraitLoading?.(false);
     setTimeout(() => {
-      if (!state.packRunning) progressWrap.classList.add('hidden');
+      if (!state.packRunning && progressWrap) progressWrap.classList.add('hidden');
     }, 1200);
     if (succeeded === 0 && failed > 0) {
       appHooks.showToast?.(`⚠️ Pack failed: 0/${total} generated — AI portrait service unreachable`);
@@ -222,6 +304,51 @@ export async function generateFiveExpressionPack({ forceRegenerate = false } = {
   }
 }
 
+/**
+ * Resolves the fallback portrait source for a given expression without EVER
+ * leaking Alice's portraits onto a custom character.
+ */
+export function resolveFallbackPortraitStrategy({
+  activeCharacterId = getActiveCharacterId(),
+  referencePhoto = state.referencePhoto,
+  outfitKey = state.outfit,
+  exprKey = state.expression,
+} = {}) {
+  const isCustom = activeCharacterId !== 'alice' || Boolean(referencePhoto && !referencePhoto.isDefault);
+  if (isCustom) {
+    return {
+      kind: referencePhoto?.imgElement || referencePhoto?.dataUrl ? 'uploaded_photo_fallback' : 'custom_placeholder',
+      leaksAlice: false,
+    };
+  }
+  if (hasPrebuiltRedPortrait(outfitKey, exprKey)) {
+    return { kind: 'alice_prebuilt', leaksAlice: false };
+  }
+  return { kind: 'alice_starter', leaksAlice: false };
+}
+
+export function applyDirectUploadedCutout() {
+  if (!state.referencePhoto?.imgElement) return null;
+  const processed = processPortraitCutout(
+    state.referencePhoto.imgElement,
+    state.cutoutAlgo,
+    state.tolerance,
+    state.feather,
+    'auto'
+  );
+  if (directCutoutCache?.texture && directCutoutCache.texture !== getSceneHandles().alicePortraitMat?.map && directCutoutCache.texture !== getSceneHandles().alicePrevMat?.map) {
+    directCutoutCache.texture.dispose();
+  }
+  directCutoutCache = {
+    refId: state.referencePhoto.id,
+    texture: processed.texture,
+    aspect: processed.aspect,
+    thumbUrl: processed.thumbUrl,
+  };
+  applyPortraitTextureToBillboard(processed.texture, processed.aspect, true);
+  return directCutoutCache;
+}
+
 export async function selectExpression(exprKey, { generateIfMissing = false, silent = false } = {}) {
   if (!EXPRESSION_MAP[exprKey]) return;
   markActiveInteraction();
@@ -232,6 +359,9 @@ export async function selectExpression(exprKey, { generateIfMissing = false, sil
   if (window.__ALICE_BOOTED__) saveSessionState();
 
   if (state.refUseMode === 'direct' && state.referencePhoto) {
+    if (!directCutoutCache || directCutoutCache.refId !== state.referencePhoto.id) {
+      applyDirectUploadedCutout();
+    }
     triggerAliceBounce();
     return;
   }
@@ -242,7 +372,37 @@ export async function selectExpression(exprKey, { generateIfMissing = false, sil
     applyPortraitTextureToBillboard(entry.texture, entry.aspect, true);
     triggerAliceBounce();
     if (!silent) audioEngine.playClick(740);
-  } else if (hasPrebuiltRedPortrait(state.outfit, exprKey)) {
+    return;
+  }
+
+  // Custom character path: NEVER fall back to Alice's prebuilt WebPs or illustrated Alice starter!
+  if (isCustomCharacterActive()) {
+    if (state.referencePhoto?.imgElement) {
+      if (directCutoutCache && directCutoutCache.refId === state.referencePhoto.id) {
+        applyPortraitTextureToBillboard(directCutoutCache.texture, directCutoutCache.aspect, true);
+      } else {
+        applyDirectUploadedCutout();
+      }
+      triggerAliceBounce();
+      if (!silent) audioEngine.playClick(680);
+    }
+
+    if (generateIfMissing && !state.generatingSlots.has(key)) {
+      if (!hasImageGenerationCapability(aiConfig)) {
+        appHooks.showToast?.('📷 Offline / no image key — keeping uploaded photo for this mood');
+        return;
+      }
+      try {
+        await generateExpressionPortrait(state.outfit, exprKey, { force: false, applyImmediately: true });
+      } catch (_) {
+        appHooks.showToast?.(`📷 Couldn't generate ${EXPRESSION_MAP[exprKey].label} — using uploaded photo fallback`);
+      }
+    }
+    return;
+  }
+
+  // Default "alice" path
+  if (hasPrebuiltRedPortrait(state.outfit, exprKey)) {
     try {
       const targetOutfit = state.outfit;
       const entry = await hydratePrebuiltRedPortrait(exprKey, targetOutfit);
@@ -254,7 +414,6 @@ export async function selectExpression(exprKey, { generateIfMissing = false, sil
       }
     } catch (_) {}
   } else {
-    // Show illustrated starter for this outfit+mood immediately so transition feels instant
     const starter = createStarterPortrait(state.outfit, exprKey);
     applyPortraitTextureToBillboard(starter.texture, starter.aspect, true);
     triggerAliceBounce();
@@ -268,22 +427,6 @@ export async function selectExpression(exprKey, { generateIfMissing = false, sil
       }
     }
   }
-}
-
-export function applyDirectUploadedCutout() {
-  if (!state.referencePhoto?.imgElement) return;
-  const processed = processPortraitCutout(
-    state.referencePhoto.imgElement,
-    state.cutoutAlgo,
-    state.tolerance,
-    state.feather,
-    'auto'
-  );
-  if (directCutoutCache?.texture && directCutoutCache.texture !== getSceneHandles().alicePortraitMat?.map && directCutoutCache.texture !== getSceneHandles().alicePrevMat?.map) {
-    directCutoutCache.texture.dispose();
-  }
-  directCutoutCache = { texture: processed.texture, aspect: processed.aspect };
-  applyPortraitTextureToBillboard(processed.texture, processed.aspect, true);
 }
 
 export function reprocessVisibleCutoutSettings() {
@@ -302,5 +445,133 @@ export function reprocessVisibleCutoutSettings() {
     applyPortraitTextureToBillboard(cached.texture, cached.aspect, false);
     if (oldTex && oldTex !== getSceneHandles().alicePrevMat?.map) oldTex.dispose();
     appHooks.renderAllExpressionUIs?.();
+  } else if (isCustomCharacterActive() && state.referencePhoto?.imgElement) {
+    applyDirectUploadedCutout();
   }
+}
+
+function createTextureFromSavedCutoutImage(img) {
+  const w = img.width || 640;
+  const h = img.height || 640;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d');
+  ctx.drawImage(img, 0, 0, w, h);
+  return finalizeCutoutOutputs(c, w, h);
+}
+
+/**
+ * Hydrates reference photo, saved generated portraits, and voice pack for the active characterId.
+ */
+export async function hydrateActiveCharacterAssets() {
+  const charId = getActiveCharacterId();
+  await loadCustomVoicePackFromDB(charId).catch(() => {});
+
+  if (charId === 'alice') {
+    try {
+      state.referencePhoto = await loadDefaultReferencePhoto();
+      state.refUseMode = 'ai';
+    } catch (_) {}
+    directCutoutCache = null;
+    return;
+  }
+
+  // Custom character: load persisted 640x640 WebP base photo + saved generated expressions
+  const savedBase = await loadCharacterBasePhotoFromDB(charId);
+  if (savedBase?.dataUrl) {
+    try {
+      const imgElement = await loadImageElement(savedBase.dataUrl);
+      state.referencePhoto = {
+        id: `base_${charId}`,
+        name: savedBase.name || `${getActiveCharacterProfile().name}.webp`,
+        base64: savedBase.dataUrl.split(',')[1] || '',
+        mimeType: savedBase.mimeType || 'image/webp',
+        dataUrl: savedBase.dataUrl,
+        imgElement,
+        isDefault: false,
+      };
+      state.refUseMode = 'ai';
+    } catch (_) {
+      state.referencePhoto = null;
+    }
+  } else {
+    state.referencePhoto = null;
+  }
+
+  // Rehydrate saved generated expressions into expressionCache for this characterId
+  const savedExprs = await loadCharacterPortraitsFromDB(charId);
+  const refId = state.referencePhoto?.id || 'default';
+  for (const rec of savedExprs) {
+    const cKey = getCacheKey(rec.outfit, rec.exprKey, refId, charId);
+    if (expressionCache.has(cKey)) continue;
+    try {
+      const img = await loadImageElement(rec.dataUrl);
+      const tex = createTextureFromSavedCutoutImage(img);
+      expressionCache.set(cKey, {
+        rawImage: img,
+        chromaHint: rec.chromaHint || 'green',
+        texture: tex.texture,
+        thumbUrl: tex.thumbUrl,
+        webpDataUrl: rec.dataUrl,
+        aspect: tex.aspect,
+        isAI: true,
+      });
+    } catch (_) {}
+  }
+
+  // Immediately render normalized shoulder-locked 1:1 uploaded photo if active expression isn't generated yet
+  const activeKey = getCacheKey(state.outfit, state.expression, refId, charId);
+  if (!expressionCache.has(activeKey) && state.referencePhoto?.imgElement) {
+    applyDirectUploadedCutout();
+  }
+}
+
+/**
+ * Full 4-Line Spec Flow when uploading 1 photo of a brand-new character:
+ * 1. Auto-resize/crop oversized or weird-ratio photo to 640x640 WebP.
+ * 2. Create a brand-new characterId slot (never overwriting "alice").
+ * 3. Persist base photo in IndexedDB under characterId & normalize to shoulder-locked 1:1 at the desk right away.
+ * 4. Load character-scoped empty voice pack (warns on Alice fallback) & sync UI.
+ * 5. Generate active expression matching the photo's real appearance if online/keyed; cleanly keep uploaded fallback if offline.
+ */
+export async function createCharacterFromUploadedPhoto(file, { nameOverride = '', personaPrompt = '' } = {}) {
+  const compressed = await compressMobilePhoto(file, 640);
+  const derivedName = (nameOverride || '').trim() || deriveCharacterNameFromFilename(file.name);
+  const rec = createCustomCharacterSlot({
+    name: derivedName,
+    personaPrompt,
+    photoName: compressed.name,
+  });
+  const charId = rec.profile.id;
+  compressed.id = `base_${charId}`;
+  state.referencePhoto = compressed;
+  state.refUseMode = 'ai';
+
+  await saveCharacterBasePhotoToDB(charId, compressed);
+  await loadCustomVoicePackFromDB(charId).catch(() => {});
+
+  // Immediately normalize & render shoulder-locked 1:1 portrait at the desk
+  applyDirectUploadedCutout();
+  saveSessionState();
+  appHooks.onCharacterSwitched?.(charId, { isNew: true });
+
+  const targetExpr = EXPRESSION_MAP[state.expression] ? state.expression : 'warm';
+  if (hasImageGenerationCapability(aiConfig)) {
+    appHooks.showToast?.(`✨ Created ${rec.profile.name}! Generating ${EXPRESSION_MAP[targetExpr].label} expression...`);
+    generateExpressionPortrait(state.outfit, targetExpr, { force: true, applyImmediately: true }).catch(() => {
+      appHooks.showToast?.(`📷 Using ${rec.profile.name}'s uploaded photo cleanly across all 37 moods`);
+    });
+  } else {
+    appHooks.showToast?.(`📷 Created ${rec.profile.name}! Offline / no image key — using uploaded photo across all 37 moods`);
+  }
+  return rec;
+}
+
+export async function switchActiveCharacterAndHydrate(characterId) {
+  const rec = switchCharacter(characterId);
+  if (!rec) return null;
+  await hydrateActiveCharacterAssets();
+  appHooks.onCharacterSwitched?.(rec.profile.id, { isNew: false });
+  return rec;
 }

@@ -9,6 +9,7 @@ import {
   bundleEntryModule,
   bundleModuleFiles,
   collectModuleGraph,
+  stripModuleSyntax,
 } from '../scripts/bundle-modules.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -28,6 +29,7 @@ const PURE_LOGIC_MODULES = [
   path.join(rootDir, 'src', 'character', 'aliceCatalog.js'),
   path.join(rootDir, 'src', 'character', 'statePersistence.js'),
   path.join(rootDir, 'src', 'character', 'portraitPipeline.js'),
+  path.join(rootDir, 'src', 'character', 'portraitStore.js'),
   path.join(rootDir, 'src', 'ai', 'providerEngine.js'),
   path.join(rootDir, 'src', 'audio', 'voiceAndLofiAudio.js'),
   path.join(rootDir, 'src', 'affective', 'chatMoodEngine.js'),
@@ -37,6 +39,9 @@ const { code: pureLogicBundle } = bundleModuleFiles(PURE_LOGIC_MODULES, {
   includeExternalImports: false,
   verifySyntax: true,
 });
+const portraitControllerStripped = stripModuleSyntax(
+  fs.readFileSync(path.join(rootDir, 'src', 'character', 'portraitController.js'), 'utf8')
+);
 
 /**
  * Evaluates the real modular pure logic files from src/ directly in an isolated
@@ -48,14 +53,23 @@ function loadRealAppHelpers({
   fetchImpl = globalThis.fetch,
   androidKey = '',
   storedKey = '',
+  initialStorage = null,
   innerWidth = 390,
   innerHeight = 844,
+  includePortraitController = false,
 } = {}) {
   const mockThree = {
     Vector2: class { constructor(x = 0, y = 0) { this.x = x; this.y = y; } },
+    CanvasTexture: class {
+      constructor(canvas) { this.image = canvas; this.needsUpdate = false; }
+      dispose() {}
+    },
+    SRGBColorSpace: 'srgb',
+    LinearFilter: 1006,
+    LinearMipmapLinearFilter: 1008,
   };
 
-  const storageMap = new Map();
+  const storageMap = initialStorage instanceof Map ? new Map(initialStorage) : new Map();
   if (storedKey) storageMap.set('alice_gemini_api_key', storedKey);
   const nativePrefsMap = new Map();
 
@@ -78,6 +92,19 @@ function loadRealAppHelpers({
     setInterval,
     clearInterval,
     performance: { now: () => Date.now() },
+    Image: class MockImage {
+      constructor() {
+        this.naturalWidth = 640;
+        this.naturalHeight = 640;
+        this.width = 640;
+        this.height = 640;
+      }
+      set src(v) {
+        this._src = v;
+        if (typeof this.onload === 'function') setTimeout(() => this.onload(), 0);
+      }
+      get src() { return this._src || ''; }
+    },
     window: {
       ALICE_API_PROXY: undefined,
       AndroidBridge: androidBridge,
@@ -99,17 +126,66 @@ function loadRealAppHelpers({
           canvasOnly: canvasOnly ? 'true' : undefined,
         },
       },
-      createElement: () => ({ getContext: () => ({}) }),
+      createElement: () => ({
+        width: 640,
+        height: 640,
+        getContext: () => ({
+          clearRect() {},
+          drawImage() {},
+          fillRect() {},
+          getImageData: (_x, _y, w, h) => ({ data: new Uint8ClampedArray((w || 4) * (h || 4) * 4) }),
+          putImageData() {},
+          save() {},
+          restore() {},
+          beginPath() {},
+          arc() {},
+          fill() {},
+          stroke() {},
+          createLinearGradient: () => ({ addColorStop() {} }),
+          createRadialGradient: () => ({ addColorStop() {} }),
+        }),
+        toDataURL: (mime = 'image/webp') => `data:${mime};base64,UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=`,
+      }),
       getElementById: () => null,
       querySelectorAll: () => [],
     },
     console,
   };
 
+  const controllerChunk = includePortraitController ? `
+    function getSceneHandles() { return { aliceMat: { map: null } }; }
+    function applyPortraitTextureToBillboard() {}
+    function triggerAliceBounce() {}
+    ${portraitControllerStripped}
+  ` : '';
+
+  const controllerExports = includePortraitController ? `
+      buildExpressionPortraitPrompt,
+      generateExpressionPortrait,
+      generateFiveExpressionPack,
+      resolveFallbackPortraitStrategy,
+      applyDirectUploadedCutout,
+      selectExpression,
+      hydrateActiveCharacterAssets,
+      createCharacterFromUploadedPhoto,
+      switchActiveCharacterAndHydrate,
+  ` : '';
+
   const wrapped = `
     ${pureLogicBundle}
+    ${controllerChunk}
     globalThis.__EXPORTS__ = {
       state,
+      appHooks,
+      EXPRESSIONS,
+      PLUTCHIK_EXPRESSIONS,
+      ALL_EXPRESSIONS,
+      EXPRESSION_MAP,
+      PERSONALITY_ARCHETYPES,
+      createCharacterProfile,
+      deriveCharacterNameFromFilename,
+      createUniqueCharacterId,
+      sanitizeExpressionPromptForCustomRef,
       SCHEDULE_DATA,
       getCurrentScheduleSlot,
       getScheduleItemForDate,
@@ -119,10 +195,14 @@ function loadRealAppHelpers({
       escapeHtmlText,
       formatChatRichText,
       isCanvasOnlyMode,
+      aiConfig,
       getEffectiveGeminiKey,
       resolveGeminiRequest,
       resolveGeminiUrl,
       fetchGeminiWithBackoff,
+      hasImageGenerationCapability,
+      shouldUseCompactPrompt,
+      callDeepAppraisalModel,
       loadAiConfig,
       saveAiConfig,
       resetAiConfig,
@@ -134,18 +214,58 @@ function loadRealAppHelpers({
       resolveOpenAICompatRequest,
       resolveAnthropicRequest,
       callActiveChatModel,
+      analyzeUserAffect,
+      classifyUserIntent,
+      PLUTCHIK_AXES,
+      PLUTCHIK_OPPOSITE_PAIRS,
+      PLUTCHIK_DYADS,
+      ROOM_AFFECTIVE_DELTAS,
+      getBaselineForProfile,
+      createInitialAffectiveState,
+      normalizeAffectiveState,
+      applyTimeDecay,
+      applySymmetricOppositeDampening,
+      updateAffectiveState,
+      applyRoomAffectiveEvent,
+      applyAcuteTurnImpulse,
+      moodToExpressionKey,
+      translateAffectToDirectives,
+      reconcileTurnAffect,
+      composeOfflineReply,
       inferMood,
+      estimateTokenCount,
+      buildFullSystemPrompt,
+      buildCompactSystemPrompt,
       parseChatReply,
       getSanitizedChatHistory,
       MobileCozyAudio,
+      audioEngine,
+      customVoiceClips,
+      saveCustomVoiceClipToDB,
+      loadCustomVoicePackFromDB,
+      clearCustomVoicePackFromDB,
       mapPlutchikToStandard,
       STD_TO_PLUTCHIK,
+      CHARACTERS_STORAGE_KEY,
+      SESSION_STORAGE_KEY,
+      MEMORY_STORAGE_KEY,
       storageGet,
       storageSet,
       storageRemove,
+      getActiveCharacterId,
+      getActiveCharacterProfile,
+      isCustomCharacterActive,
+      listCharacterProfiles,
+      createCustomCharacterSlot,
+      switchCharacter,
+      updateActiveCharacterProfile,
+      setActiveCharacterArchetype,
+      resetActiveCharacterMoodToBaseline,
+      deleteCustomCharacter,
       addMemories,
       removeMemoryById,
       extractOfflineMemories,
+      selectRelevantMemories,
       formatTimeAway,
       buildMemoryPromptBlock,
       buildSessionPayload,
@@ -153,19 +273,32 @@ function loadRealAppHelpers({
       buildBackupPayload,
       importBackupJson,
       saveSessionState,
+      saveAffectiveState,
       restorePersistedState,
+      getActiveExpressionList,
+      getPackTargetExpressions,
+      getCacheKey,
+      mapExprForMode,
       isPortraitViewport,
       isSideBySideLandscape,
       isCompactLandscape,
       getLandscapeSheetWidthPx,
       measurePortraitLandmarks,
       computeNormalizedPortraitTransform,
+      computeSafeSquareCrop,
+      hasPrebuiltRedPortrait,
+      saveCharacterBasePhotoToDB,
+      loadCharacterBasePhotoFromDB,
+      saveCharacterPortraitToDB,
+      loadCharacterPortraitsFromDB,
+      deleteCharacterPortraitsFromDB,
       PREBUILT_VOICE_CLIPS,
       VOICE_FALLBACK_MAP,
       VOICE_PITCH_HINT,
       ALL_VOICE_SLOTS,
       resolveVoiceSlot,
       matchVoiceFilenameToKey,
+      ${controllerExports}
     };
   `;
 
@@ -183,8 +316,11 @@ test('Static HTML, performance & accessibility audit (multi-file & single-file)'
     assert.ok(!html.includes('deskSpotLight.castShadow'), `${name}: point light shadow removed`);
     assert.ok(html.includes('@media (prefers-reduced-motion: reduce)'), `${name}: reduced motion CSS present`);
     assert.ok(html.includes(':focus-visible'), `${name}: keyboard focus-visible style present`);
-    assert.ok(html.includes('id="btn-toggle-plutchik" type="button" role="switch"'), `${name}: switch role on button`);
-    assert.ok(!html.includes('id="plutchik-toggle-track" class="toggle-track" role="switch"'), `${name}: no nested switch role`);
+    assert.ok(!html.includes('id="btn-toggle-plutchik"'), `${name}: 5-mood Plutchik toggle lock removed (all 37 always on)`);
+    assert.ok(html.includes('id="btn-toggle-deep-appraisal" type="button" role="switch"'), `${name}: switch role on deep appraisal button`);
+    assert.ok(html.includes('id="btn-toggle-mood-inspector" type="button" aria-expanded="false"'), `${name}: collapsible mood inspector ARIA`);
+    assert.ok(html.includes('id="btn-generate-pack"') && html.includes('id="btn-generate-pack-full"'), `${name}: Quick-5 and Full-32 pack buttons present`);
+    assert.ok(html.includes('id="character-switcher-list"') && html.includes('id="voice-alice-fallback-banner"'), `${name}: companion switcher and voice fallback banner present`);
     assert.ok(html.includes('id="selfie-preview-modal" role="dialog" aria-modal="true"'), `${name}: selfie modal ARIA`);
     assert.ok(html.includes('id="schedule-modal" role="dialog" aria-modal="true"'), `${name}: schedule modal ARIA`);
     assert.ok(html.includes('visibilitychange'), `${name}: visibilitychange handler present`);
@@ -1398,6 +1534,466 @@ test('Modular ES architecture: <1,500-line cap, acyclic graph, /src/ HTTP servin
     assert.ok(apkAscii.includes(`assets/www/${rel}`), `APK missing ES module: assets/www/${rel}`);
   }
 });
+
+test('Always-on 37 expressions (5 Signature Poses + 32 Plutchik), all 13 voice clips, and Quick-5 vs Full-32 packs', () => {
+  const { exports: ex } = loadRealAppHelpers();
+  assert.equal(ex.state.expandedEmotions, true, 'expandedEmotions defaults to true (always-on 37 moods)');
+  assert.equal(ex.ALL_EXPRESSIONS.length, 37, '37 total expressions (5 Signature + 32 Plutchik)');
+  assert.equal(ex.getActiveExpressionList().length, 37, 'getActiveExpressionList exposes all 37 expressions from boot');
+
+  // Core 5 Signature Poses and Plutchik keys pass through mapExprForMode without collapsing
+  for (const k of ['warm', 'happy', 'cozy', 'thinking', 'excited', 'joy', 'annoyance', 'ecstasy', 'awe', 'grief']) {
+    assert.equal(ex.mapExprForMode(k), k, `mapExprForMode preserves ${k}`);
+  }
+
+  // Quick-5 vs Full-32 vs All-37 pack generation targets
+  const starterPack = ex.getPackTargetExpressions('starter');
+  const full32Pack = ex.getPackTargetExpressions('full32');
+  const all37Pack = ex.getPackTargetExpressions('all37');
+  assert.equal(starterPack.length, 5, 'Quick Starter pack targets 5 Signature Poses');
+  assert.equal(full32Pack.length, 32, 'Full 32 pack targets all 32 Plutchik expressions');
+  assert.equal(all37Pack.length, 37, 'All 37 pack targets every expression');
+
+  // All 13 bundled voice clips are directly reachable and all 37 moods resolve cleanly
+  const bundledKeys = Object.keys(ex.PREBUILT_VOICE_CLIPS);
+  assert.equal(bundledKeys.length, 13, '13 bundled voice clips active by default');
+  for (const k of bundledKeys) {
+    const slot = ex.resolveVoiceSlot(k);
+    assert.equal(slot.sourceType, 'default', `bundled clip ${k} resolves directly`);
+    assert.equal(slot.resolvedKey, k);
+    assert.equal(slot.usedAliceFallback, false, 'Alice default character does not trigger fallback warning');
+  }
+  for (const expr of ex.ALL_EXPRESSIONS) {
+    const slot = ex.resolveVoiceSlot(expr.key);
+    assert.ok(slot && slot.url, `every one of 37 expressions (${expr.key}) resolves to a playable voice clip`);
+  }
+});
+
+test('Bilingual EN+ID VAD/GEW lexicon: negation flipping, modifiers, punctuation arousal, intent & zero false positives', () => {
+  const { exports: ex } = loadRealAppHelpers();
+
+  // Positive celebration in EN
+  const winEn = ex.analyzeUserAffect('I finally passed my calculus exam!!');
+  assert.ok(winEn.valence > 0.35, `expected positive valence, got ${winEn.valence}`);
+  assert.ok(winEn.arousal > 0.25, `expected elevated arousal, got ${winEn.arousal}`);
+  assert.equal(winEn.intent, 'celebration');
+
+  // Negation flipping in EN & ID
+  const posEn = ex.analyzeUserAffect('I feel happy today');
+  const negEn = ex.analyzeUserAffect('I am not happy at all today');
+  assert.ok(posEn.valence > 0.2 && negEn.valence < 0, `EN negation should flip valence (pos=${posEn.valence}, neg=${negEn.valence})`);
+
+  const posId = ex.analyzeUserAffect('Aku senang banget hari ini');
+  const negId = ex.analyzeUserAffect('Aku nggak senang sama sekali hari ini');
+  assert.ok(posId.valence > 0.2 && negId.valence < 0, `ID negation should flip valence (pos=${posId.valence}, neg=${negId.valence})`);
+
+  // Intensifiers vs diminishers (EN pre-modifier & ID post-modifier)
+  const mildTiredId = ex.analyzeUserAffect('agak capek dikit');
+  const veryTiredId = ex.analyzeUserAffect('capek banget hari ini');
+  assert.ok(
+    Math.abs(veryTiredId.valence) > Math.abs(mildTiredId.valence) || veryTiredId.arousal < mildTiredId.arousal,
+    'Indonesian intensifier "banget" strengthens signal relative to diminisher "agak/dikit"'
+  );
+  assert.equal(veryTiredId.isIndonesian, true, 'detects Indonesian language cue');
+
+  const mildStressEn = ex.analyzeUserAffect('slightly stressed about homework');
+  const veryStressEn = ex.analyzeUserAffect('extremely stressed about homework');
+  assert.ok(veryStressEn.valence < mildStressEn.valence, 'EN intensifier increases negative stress valence');
+
+  // Punctuation & ALL-CAPS arousal
+  const calmQ = ex.analyzeUserAffect('tell me about the schedule');
+  const loudQ = ex.analyzeUserAffect('TELL ME ABOUT THE SCHEDULE?!!');
+  assert.ok(loudQ.arousal > calmQ.arousal + 0.15, `ALL CAPS + ?!! boosts arousal (${calmQ.arousal} -> ${loudQ.arousal})`);
+
+  // Word-boundary safety (no substring false positives)
+  for (const benign of ['the grass is green', 'classroom desk', 'assessment rubric']) {
+    const res = ex.analyzeUserAffect(benign);
+    assert.ok(Math.abs(res.valence) < 0.15, `benign phrase "${benign}" should stay near-neutral (got ${res.valence})`);
+  }
+
+  // Distinct intent classifications
+  assert.equal(ex.analyzeUserAffect('I am stuck on this bug in my code, can you help?').intent, 'study_stuck');
+  assert.equal(ex.analyzeUserAffect('besok ujian fisika aku panik banget').intent, 'exam_prep');
+  assert.equal(ex.analyzeUserAffect('thanks so much for helping me tonight!').intent, 'affection');
+});
+
+test('Persistent 8-axis Plutchik decay, complementary VAD regulation, opposite dampening, 3D room deltas & moodToExpressionKey', () => {
+  const { exports: ex } = loadRealAppHelpers();
+  const now = 1_700_000_000;
+  const calmProf = ex.createCharacterProfile({ id: 'alice', archetype: 'calm_counselor' });
+  const sidekickProf = ex.createCharacterProfile({ id: 'alice', archetype: 'energetic_sidekick' });
+
+  // 1. Exponential time decay toward baseline (calm decays slower than energetic sidekick)
+  const affCalm = ex.createInitialAffectiveState(calmProf, now);
+  const affFast = ex.createInitialAffectiveState(sidekickProf, now);
+  affCalm.ai_internal_mood.anger = 0.85;
+  affFast.ai_internal_mood.anger = 0.85;
+  ex.applyTimeDecay(affCalm, calmProf, now + 15 * 60);
+  ex.applyTimeDecay(affFast, sidekickProf, now + 15 * 60);
+  assert.ok(affCalm.ai_internal_mood.anger < 0.85 && affCalm.ai_internal_mood.anger > 0.4, 'calm counselor decays gradually over 15m');
+  assert.ok(affFast.ai_internal_mood.anger < affCalm.ai_internal_mood.anger, 'energetic sidekick rebounds faster than calm counselor');
+
+  // 2. Complementary VAD regulation: overwhelmed user (Low V + Low C) increases trust rather than anger
+  const buddyProf = ex.createCharacterProfile({ id: 'alice', archetype: 'cozy_study_buddy' });
+  const affEmp = ex.createInitialAffectiveState(buddyProf, now);
+  const baseTrust = affEmp.ai_internal_mood.trust;
+  ex.updateAffectiveState(
+    affEmp,
+    buddyProf,
+    { valence: -0.75, arousal: 0.55, control: -0.65, detected_gew_tag: 'anxiety', intent: 'venting' },
+    {},
+    now + 10
+  );
+  assert.ok(affEmp.ai_internal_mood.trust > baseTrust, 'overwhelmed user raises companion trust (grounding empathy)');
+  assert.ok(affEmp.ai_internal_mood.anger < 0.25, 'overwhelmed user does not spike companion anger');
+
+  // 3. Symmetric 4-pair opposite dampening
+  const dampMood = { joy: 0.82, sadness: 0.50, trust: 0.30, disgust: 0.78, fear: 0.72, anger: 0.40, surprise: 0.20, anticipation: 0.80 };
+  ex.applySymmetricOppositeDampening(dampMood);
+  assert.ok(dampMood.sadness <= 0.26, 'high joy halves sadness');
+  assert.ok(dampMood.trust <= 0.16, 'high disgust halves trust');
+  assert.ok(dampMood.anger <= 0.21, 'high fear halves anger');
+  assert.ok(dampMood.surprise <= 0.11, 'high anticipation halves surprise');
+
+  // 4. All 5 exact 3D room affective deltas
+  assert.deepEqual(Object.keys(ex.ROOM_AFFECTIVE_DELTAS).sort(), [
+    'fairy_lights_on',
+    'lights_off_night',
+    'mug_tap',
+    'poke_rapid',
+    'sprint_complete',
+  ]);
+  const affRoom = ex.createInitialAffectiveState(buddyProf, now);
+  const prevAnger = affRoom.ai_internal_mood.anger;
+  ex.applyRoomAffectiveEvent(affRoom, buddyProf, 'poke_rapid', now + 5);
+  assert.ok(affRoom.ai_internal_mood.anger > prevAnger + 0.15, 'poke_rapid raises anger/annoyance');
+  const prevTrust = affRoom.ai_internal_mood.trust;
+  ex.applyRoomAffectiveEvent(affRoom, buddyProf, 'mug_tap', now + 10);
+  assert.ok(affRoom.ai_internal_mood.trust > prevTrust, 'mug_tap raises cozy trust');
+  const prevFear = affRoom.ai_internal_mood.fear;
+  ex.applyRoomAffectiveEvent(affRoom, buddyProf, 'lights_off_night', now + 15);
+  assert.ok(affRoom.ai_internal_mood.fear > prevFear, 'lights_off_night raises mild apprehension/fear');
+  const prevJoy = affRoom.ai_internal_mood.joy;
+  ex.applyRoomAffectiveEvent(affRoom, buddyProf, 'fairy_lights_on', now + 20);
+  assert.ok(affRoom.ai_internal_mood.joy > prevJoy, 'fairy_lights_on lifts joy');
+  ex.applyRoomAffectiveEvent(affRoom, buddyProf, 'sprint_complete', now + 25);
+  assert.ok(affRoom.ai_internal_mood.joy > 0.6 && affRoom.ai_internal_mood.anticipation > 0.45, 'sprint_complete boosts joy + anticipation');
+
+  // 5. moodToExpressionKey(): baseline -> warm, props -> Signature Poses, dyad -> love/optimism, peak -> tier
+  const affRest = ex.createInitialAffectiveState(buddyProf, now);
+  assert.equal(ex.moodToExpressionKey(affRest, { profile: buddyProf }), 'warm', 'baseline equilibrium maps to Signature warm');
+  assert.equal(ex.moodToExpressionKey(affRest, { prop: 'selfie' }), 'happy');
+  assert.equal(ex.moodToExpressionKey(affRest, { prop: 'mug' }), 'cozy');
+  assert.equal(ex.moodToExpressionKey(affRest, { prop: 'laptop' }), 'thinking');
+
+  const affDyad = ex.createInitialAffectiveState(buddyProf, now);
+  affDyad.ai_internal_mood = { joy: 0.72, trust: 0.70, fear: 0, surprise: 0, sadness: 0, disgust: 0, anger: 0, anticipation: 0.1 };
+  assert.equal(ex.moodToExpressionKey(affDyad, { profile: buddyProf }), 'love', 'co-active joy + trust resolves to primary dyad love');
+
+  const affPeak = ex.createInitialAffectiveState(buddyProf, now);
+  affPeak.ai_internal_mood = { joy: 0.1, trust: 0.1, fear: 0, surprise: 0, sadness: 0, disgust: 0, anger: 0.82, anticipation: 0 };
+  assert.equal(ex.moodToExpressionKey(affPeak, { profile: buddyProf }), 'rage', 'intense anger (>=0.75) maps to rage');
+
+  // 6. Post-turn user_vad reconciliation blends LLM perception with local VAD
+  const affRec = ex.createInitialAffectiveState(buddyProf, now);
+  affRec.user_perception.valence = 0.0;
+  ex.reconcileTurnAffect(affRec, buddyProf, { valence: -0.8, arousal: 0.6, control: -0.5, gew_tag: 'frustration' }, 'trust', now + 30);
+  assert.ok(affRec.user_perception.valence < -0.35, 'reconcileTurnAffect incorporates LLM user_vad');
+});
+
+test('3-layer composable offline reply engine, 8-turn anti-repeat buffer, and zero raw floats in prompt directives', () => {
+  const { exports: ex } = loadRealAppHelpers();
+  const prof = ex.createCharacterProfile({ id: 'alice', archetype: 'cozy_study_buddy' });
+  const aff = ex.createInitialAffectiveState(prof);
+  aff.ai_internal_mood.joy = 0.78;
+  aff.ai_internal_mood.trust = 0.66;
+  aff.ai_internal_mood.anger = 0.12;
+
+  // Vector-to-Prompt translator emits natural behavioral rules with ZERO raw float dumps
+  const directives = ex.translateAffectToDirectives(aff, prof, { maxDirectives: 4 });
+  assert.ok(directives.length >= 1 && directives.length <= 4, 'returns concise behavioral directives');
+  const joinedDirectives = directives.join(' ');
+  assert.ok(!/\b0\.\d+\b/.test(joinedDirectives), `directives must never leak raw floats: "${joinedDirectives}"`);
+  assert.ok(!/ai_internal_mood|valence|arousal/i.test(joinedDirectives), 'directives avoid raw schema variable names');
+
+  // 3-layer composable offline replies weave memories + avoid repeating openers for 8 turns
+  const recentOpeners = [];
+  const seenOpeners = new Set();
+  const memories = [{ id: 'm1', text: 'User is preparing for Organic Chemistry finals' }];
+  for (let i = 0; i < 8; i++) {
+    const userText = `I am stressed about Organic Chemistry chapter ${i + 1}!`;
+    const vad = ex.analyzeUserAffect(userText);
+    const out = ex.composeOfflineReply({
+      userText,
+      vad,
+      affective: aff,
+      memories,
+      roomState: { lampOn: true, fairyOn: true, mode: 'evening' },
+      now: new Date(2026, 3, 2, 23, 10),
+      recentOpeners,
+    });
+    assert.ok(out.reply.length > 20, 'composed reply is substantive');
+    assert.ok(ex.EXPRESSION_MAP[out.expression], `valid expression key: ${out.expression}`);
+    assert.ok(!seenOpeners.has(out.openerUsed), `turn ${i + 1} must not repeat opener "${out.openerUsed}" within 8-turn window`);
+    seenOpeners.add(out.openerUsed);
+    recentOpeners.push(out.openerUsed);
+  }
+
+  // parseChatReply offline path produces composable reply and keeps isFallback = true
+  const offlineParsed = ex.parseChatReply('', 'Aku capek banget kuliah hari ini', true);
+  assert.equal(offlineParsed.isFallback, true);
+  assert.ok(offlineParsed.reply.length > 15);
+  assert.ok(ex.EXPRESSION_MAP[offlineParsed.expression]);
+});
+
+test('Compact <=180-token [tag] mode for small 1B-3B local LLMs and callActiveChatModel compactMode', async () => {
+  const capturedBodies = [];
+  const { exports: ex } = loadRealAppHelpers({
+    fetchImpl: async (url, opts) => {
+      capturedBodies.push({ url, body: JSON.parse(opts.body) });
+      if (String(url).includes('/chat/completions')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ choices: [{ message: { content: '[optimism] Nice work! One step closer to finishing your notes.' } }] }),
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ candidates: [{ content: { parts: [{ text: '[joy] You got this!' }] } }] }),
+      };
+    },
+  });
+
+  // 1. Compact prompt stays <= 180 tokens even with 10 long memories and a custom note
+  const manyMemories = Array.from({ length: 10 }, (_, i) => ({
+    id: `mem_${i}`,
+    text: `User likes topic number ${i} and studies calculus and algorithms every evening`,
+  }));
+  const compactPrompt = ex.buildCompactSystemPrompt({
+    profile: ex.getActiveCharacterProfile(),
+    affective: ex.state.affective,
+    memories: manyMemories,
+    userText: 'Help me study calculus tonight',
+    customNote: 'Speak casually and keep replies super encouraging',
+  });
+  const estTokens = ex.estimateTokenCount(compactPrompt);
+  assert.ok(estTokens <= 180, `Compact system prompt must stay <= 180 tokens (got ${estTokens})`);
+  assert.ok(compactPrompt.includes('[emotion]'), 'compact prompt instructs [emotion] prefix format');
+  assert.ok(!/\b0\.\d+\b/.test(compactPrompt), 'compact prompt contains zero raw floats');
+
+  // 2. shouldUseCompactPrompt auto-detection for 1B-3B local LLMs vs cloud models + manual overrides
+  assert.equal(ex.shouldUseCompactPrompt({ provider: 'openai', chatModel: 'qwen2.5:1.5b', baseUrl: 'http://127.0.0.1:11434/v1', promptProfile: 'auto' }), true);
+  assert.equal(ex.shouldUseCompactPrompt({ provider: 'openai', chatModel: 'llama3.2:3b-instruct', baseUrl: 'http://localhost:11434/v1', promptProfile: 'auto' }), true);
+  assert.equal(ex.shouldUseCompactPrompt({ provider: 'gemini', chatModel: 'gemini-3-flash-preview', promptProfile: 'auto' }), false);
+  assert.equal(ex.shouldUseCompactPrompt({ provider: 'gemini', chatModel: 'gemini-3-flash-preview', promptProfile: 'compact' }), true);
+  assert.equal(ex.shouldUseCompactPrompt({ provider: 'openai', chatModel: 'qwen2.5:1.5b', baseUrl: 'http://127.0.0.1:11434/v1', promptProfile: 'full' }), false);
+
+  // 3. [tag] response parsing extracts emotion & clean reply without triggering fallback
+  const tagParsed = ex.parseChatReply('[joy] Yay, you nailed that integral!', 'I solved it!', false, { compactMode: true });
+  assert.equal(tagParsed.expression, 'joy');
+  assert.equal(tagParsed.reply, 'Yay, you nailed that integral!');
+  assert.equal(tagParsed.isFallback, false);
+
+  // 4. callActiveChatModel({ compactMode: true }) omits response_format on OpenAI-compat and responseSchema on Gemini
+  await ex.callActiveChatModel({
+    sysPrompt: compactPrompt,
+    history: [{ role: 'user', parts: [{ text: 'hi' }] }],
+    allowedExprKeys: ex.ALL_EXPRESSIONS.map((e) => e.key),
+    cfg: { provider: 'openai', chatModel: 'qwen2.5:1.5b', baseUrl: 'http://127.0.0.1:11434/v1', apiKeys: { openai: '' }, temperature: 0.7, maxTokens: 300 },
+    compactMode: true,
+  });
+  assert.equal(capturedBodies[0].body.response_format, undefined, 'OpenAI-compat compactMode omits response_format');
+
+  await ex.callActiveChatModel({
+    sysPrompt: compactPrompt,
+    history: [{ role: 'user', parts: [{ text: 'hi' }] }],
+    allowedExprKeys: ex.ALL_EXPRESSIONS.map((e) => e.key),
+    cfg: { provider: 'gemini', chatModel: 'gemini-3-flash-preview', apiKeys: { gemini: 'AIzaTestKey123456' }, temperature: 0.7, maxTokens: 300 },
+    compactMode: true,
+  });
+  assert.equal(capturedBodies[1].body.generationConfig?.responseSchema, undefined, 'Gemini compactMode omits responseSchema');
+});
+
+test('characterId namespacing, legacy migration, and 4-Line Spec for Custom 1-Photo Upload (zero Alice traits, 640x640 crop, clean offline fallback, voice warning, isolation)', async () => {
+  const capturedImagePayloads = [];
+  const h = loadRealAppHelpers({
+    includePortraitController: true,
+    storedKey: 'AIzaTestCustomCharKey999',
+    fetchImpl: async (_url, opts) => {
+      capturedImagePayloads.push(JSON.parse(opts.body));
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          candidates: [{
+            content: {
+              parts: [{ inlineData: { mimeType: 'image/png', data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=' } }],
+            },
+          }],
+        }),
+      };
+    },
+  });
+  const ex = h.exports;
+
+  // 1. Safe 640x640 1:1 crop for oversized & extreme-aspect-ratio photos (low-RAM phone safety)
+  for (const [w, hgt] of [[4000, 3000], [3000, 4000], [4000, 400], [400, 4000], [320, 320]]) {
+    const c = ex.computeSafeSquareCrop(w, hgt, 640);
+    assert.equal(c.outW, 640, `crop ${w}x${hgt} outputs 640w`);
+    assert.equal(c.outH, 640, `crop ${w}x${hgt} outputs 640h`);
+    assert.equal(c.sw, c.sh, `crop ${w}x${hgt} source rect is 1:1 square`);
+    assert.ok(c.sx >= 0 && c.sy >= 0 && c.sx + c.sw <= w && c.sy + c.sh <= hgt, `crop ${w}x${hgt} stays in bounds`);
+  }
+
+  // 2. Legacy v2.6.x storage migration into characters["alice"]
+  h.storageMap.set('alice_study_memories_v1', JSON.stringify({
+    version: 1,
+    enabled: true,
+    items: [{ id: 'legacy_1', text: 'User loves lofi jazz', createdAt: '2026-01-01T00:00:00Z' }],
+  }));
+  h.storageMap.set('alice_study_session_v1', JSON.stringify({
+    version: 1,
+    mode: 'morning',
+    outfit: 'denim',
+    expression: 'happy',
+    chatLog: [{ role: 'user', text: 'Morning Alice!', exprKey: null, ts: 1 }],
+    chatHistory: [{ role: 'user', parts: [{ text: 'Morning Alice!' }] }],
+  }));
+  assert.equal(ex.restorePersistedState(), true, 'migrates legacy v2.6.x session into v2 store');
+  assert.equal(ex.getActiveCharacterId(), 'alice');
+  assert.equal(ex.state.memories.length, 1);
+  assert.equal(ex.state.outfit, 'denim');
+  assert.ok(h.storageMap.has(ex.CHARACTERS_STORAGE_KEY), 'persists migrated alice_study_characters_v2');
+
+  // 3. Create brand-new custom character slot (simulating 1-photo upload of a clearly non-Alice person)
+  const customRec = ex.createCustomCharacterSlot({
+    name: 'Marcus',
+    personaPrompt: 'calm robotics grad student with short curly hair and glasses',
+    photoName: 'marcus_portrait.jpg',
+  });
+  const customId = customRec.profile.id;
+  assert.notEqual(customId, 'alice', 'custom upload gets its own characterId');
+  assert.equal(ex.getActiveCharacterId(), customId);
+
+  const customRef = {
+    id: `base_${customId}`,
+    name: 'marcus_portrait.jpg',
+    isDefault: false,
+    mimeType: 'image/webp',
+    base64: 'UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=',
+    dataUrl: 'data:image/webp;base64,UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=',
+  };
+  ex.state.referencePhoto = customRef;
+  ex.state.refUseMode = 'ai';
+  await ex.saveCharacterBasePhotoToDB(customId, customRef);
+
+  // 4. ZERO Alice physical traits injected by buildExpressionPortraitPrompt() AND live generateExpressionPortrait()
+  const FORBIDDEN_ALICE_TRAITS = /\b(alice|indonesian|jet-black|bob|bangs|eyeliner|ruby)\b|crimson\s+(?:eyes|gaze|irises)/i;
+  for (const exprKey of ['warm', 'ecstasy', 'surprise', 'grief', 'anger', 'vigilance', 'submission']) {
+    for (const outfitKey of ['red', 'denim']) {
+      const prompt = ex.buildExpressionPortraitPrompt({
+        outfitKey,
+        exprKey,
+        refObj: customRef,
+        characterProfile: customRec.profile,
+      });
+      assert.ok(
+        !FORBIDDEN_ALICE_TRAITS.test(prompt),
+        `custom ref prompt for "${outfitKey}/${exprKey}" must inject ZERO Alice traits, got: ${prompt}`
+      );
+    }
+  }
+
+  // Verify live generateExpressionPortrait() outgoing fetch payload also has ZERO Alice traits
+  await ex.generateExpressionPortrait('denim', 'ecstasy', { force: true, applyImmediately: false });
+  assert.equal(capturedImagePayloads.length, 1, 'generateExpressionPortrait sent 1 Gemini image request');
+  const sentParts = capturedImagePayloads[0].contents[0].parts;
+  assert.equal(sentParts[0].inlineData.data, customRef.base64, 'attached custom photo as inline reference');
+  assert.ok(
+    !FORBIDDEN_ALICE_TRAITS.test(sentParts[1].text),
+    `live generateExpressionPortrait() payload must contain ZERO Alice traits, got: ${sentParts[1].text}`
+  );
+
+  // Contrast: default Alice reference STILL retains Alice's identity description
+  const alicePrompt = ex.buildExpressionPortraitPrompt({
+    outfitKey: 'red',
+    exprKey: 'warm',
+    refObj: { id: 'default_alice', isDefault: true },
+    characterProfile: ex.createCharacterProfile({ id: 'alice', name: 'Alice', isDefault: true }),
+  });
+  assert.ok(
+    /Indonesian/i.test(alicePrompt) && /jet-black/i.test(alicePrompt) && /ruby-crimson/i.test(alicePrompt),
+    'default Alice still preserves Alice identity traits'
+  );
+
+  // 5. Offline / no-key custom character fallback NEVER leaks Alice's portraits across all 37 moods
+  for (const expr of ex.ALL_EXPRESSIONS) {
+    assert.equal(ex.hasPrebuiltRedPortrait('red', expr.key), false, `custom character must block Alice prebuilt portrait for ${expr.key}`);
+    const strat = ex.resolveFallbackPortraitStrategy({
+      activeCharacterId: customId,
+      referencePhoto: customRef,
+      outfitKey: 'red',
+      exprKey: expr.key,
+    });
+    assert.equal(strat.kind, 'uploaded_photo_fallback');
+    assert.equal(strat.leaksAlice, false);
+  }
+
+  // 6. Custom character with no custom voice clips plays Alice's voice WITH warning, and custom clip clears warning
+  const fallbackSlot = ex.resolveVoiceSlot('happy');
+  assert.equal(fallbackSlot.sourceType, 'default');
+  assert.equal(fallbackSlot.usedAliceFallback, true, 'flags Alice voice fallback for custom character without custom voices');
+
+  const warnedLog = [];
+  ex.appHooks.onAliceVoiceFallbackWarn = (cid, name) => warnedLog.push({ cid, name });
+  await ex.audioEngine.playEmotionVoice('happy', { force: true }).catch(() => {});
+  await ex.audioEngine.playEmotionVoice('warm', { force: true }).catch(() => {});
+  assert.equal(warnedLog.length, 1, 'triggers Alice voice fallback warning once per custom character session');
+  assert.equal(warnedLog[0].cid, customId);
+  assert.equal(warnedLog[0].name, 'Marcus');
+
+  await ex.saveCustomVoiceClipToDB({ key: 'happy', name: 'marcus_happy.mp3', dataUrl: 'data:audio/mpeg;base64,AAAA', updatedAt: 10 }, customId);
+  const customVoiceSlot = ex.resolveVoiceSlot('happy');
+  assert.equal(customVoiceSlot.sourceType, 'custom');
+  assert.equal(customVoiceSlot.usedAliceFallback, false, 'custom voice clip removes Alice fallback warning');
+
+  // 7. Chat + add memories + shift mood on Marcus, cold reload, and switch back to Alice with ZERO cross-contamination
+  ex.addMemories(['User is building a 6-DOF robot arm with Marcus'], { respectToggle: false });
+  ex.state.chatLog.push({ role: 'user', text: 'Hey Marcus, help me tune this PID loop', exprKey: null, ts: 20 });
+  ex.state.chatHistory.push({ role: 'user', parts: [{ text: 'Hey Marcus, help me tune this PID loop' }] });
+  ex.applyRoomAffectiveEvent(ex.state.affective, ex.getActiveCharacterProfile(), 'poke_rapid');
+  const marcusAngerAfterPoke = ex.state.affective.ai_internal_mood.anger;
+  ex.saveSessionState();
+
+  // Simulate full page reload from persisted localStorage
+  const reloaded = loadRealAppHelpers({ initialStorage: h.storageMap });
+  const rex = reloaded.exports;
+  assert.equal(rex.restorePersistedState(), true, 'cold reload restores v2 multi-character state');
+  assert.equal(rex.getActiveCharacterId(), customId, 'cold reload stays on active custom character Marcus');
+  assert.equal(rex.getActiveCharacterProfile().name, 'Marcus');
+  assert.equal(rex.state.memories.length, 1);
+  assert.ok(rex.state.memories[0].text.includes('6-DOF robot arm'));
+  assert.ok(Math.abs(rex.state.affective.ai_internal_mood.anger - marcusAngerAfterPoke) < 0.01, 'custom character affective state survives reload');
+
+  // Switch back to Alice -> verify ZERO contamination from Marcus
+  rex.switchCharacter('alice');
+  assert.equal(rex.getActiveCharacterId(), 'alice');
+  assert.equal(rex.state.outfit, 'denim', 'Alice outfit untouched');
+  assert.equal(rex.state.memories.length, 1, 'Alice memories untouched');
+  assert.equal(rex.state.memories[0].text, 'User loves lofi jazz');
+  assert.equal(rex.state.chatLog.length, 1, 'Alice chat log untouched');
+  assert.equal(rex.state.chatLog[0].text, 'Morning Alice!');
+  assert.ok(rex.state.affective.ai_internal_mood.anger < 0.15, 'Alice affective mood untouched by Marcus poke_rapid');
+
+  // Backup v2 roundtrip preserves both Alice and Marcus
+  const backupJson = JSON.stringify(rex.buildBackupPayload());
+  const parsedBackup = JSON.parse(backupJson);
+  assert.equal(parsedBackup.version, 2);
+  assert.ok(parsedBackup.characters.alice && parsedBackup.characters[customId], 'v2 backup contains all character slots');
+});
+
 
 
 

@@ -3,8 +3,8 @@ import {
   EXPRESSIONS,
   PLUTCHIK_PETALS,
   PLUTCHIK_EXPRESSIONS,
+  ALL_EXPRESSIONS,
   EXPRESSION_MAP,
-  STD_TO_PLUTCHIK,
   OUTFIT_META,
   MODE_META,
   SCHEDULE_DATA,
@@ -19,7 +19,12 @@ import {
   state,
   appHooks,
   markActiveInteraction,
+  getActiveCharacterId,
+  getActiveCharacterProfile,
+  isCustomCharacterActive,
+  listCharacterProfiles,
   saveSessionState,
+  saveAffectiveState,
   expressionCache,
   getCacheKey,
   getActiveExpressionList,
@@ -28,14 +33,15 @@ import {
   isCompactLandscape,
   getLandscapeSheetWidthPx,
 } from '../character/statePersistence.js';
+import { applyRoomAffectiveEvent } from '../affective/affectiveEngine.js';
 import {
-  PREBUILT_RED_PORTRAITS,
   getPrebuiltPortraitUrl,
   hasPrebuiltRedPortrait,
 } from '../character/portraitPipeline.js';
 import {
   generateExpressionPortrait,
   selectExpression,
+  switchActiveCharacterAndHydrate,
 } from '../character/portraitController.js';
 import {
   audioEngine,
@@ -76,18 +82,21 @@ export function toggleLamp() {
   updateAliceRelighting();
   showToast(state.lampOn ? '💡 Desk lamp ON' : '🌑 Desk lamp OFF');
   if (state.mode === 'evening') {
+    const prof = getActiveCharacterProfile();
     if (!state.lampOn && !state.fairyOn) {
-      const m = state.expandedEmotions ? 'fear' : 'thinking';
+      applyRoomAffectiveEvent(state.affective, prof, 'lights_off_night');
+      saveAffectiveState();
+      const m = 'fear';
       selectExpression(m, { generateIfMissing: false, silent: true });
       showSpeechBubble("Whoa—pitch black! Don't sneak up on me in the dark!", m);
       if (state.voiceEnabled) audioEngine.playEmotionVoice(m);
     } else if (!state.lampOn) {
-      const m = state.expandedEmotions ? 'apprehension' : 'thinking';
+      const m = 'apprehension';
       selectExpression(m, { generateIfMissing: false, silent: true });
       showSpeechBubble("Ooh, dim mood lighting? A little spooky, haha.", m);
       if (state.voiceEnabled) audioEngine.playEmotionVoice(m);
     } else {
-      const m = state.expandedEmotions ? 'serenity' : 'warm';
+      const m = 'serenity';
       selectExpression(m, { generateIfMissing: false, silent: true });
     }
   }
@@ -102,13 +111,18 @@ export function toggleFairy() {
   updateFairyVisuals();
   updateAliceRelighting();
   showToast(state.fairyOn ? '✨ Fairy lights glowing' : 'Fairy lights dimmed');
+  const prof = getActiveCharacterProfile();
   if (state.fairyOn) {
-    const m = state.expandedEmotions ? 'awe' : 'excited';
+    applyRoomAffectiveEvent(state.affective, prof, 'fairy_lights_on');
+    saveAffectiveState();
+    const m = 'awe';
     selectExpression(m, { generateIfMissing: false, silent: true });
     showSpeechBubble("Aww, I love how cozy the room looks with the fairy lights twinkling!", m);
     if (state.voiceEnabled) audioEngine.playEmotionVoice(m);
   } else if (!state.lampOn && state.mode === 'evening') {
-    const m = state.expandedEmotions ? 'apprehension' : 'thinking';
+    applyRoomAffectiveEvent(state.affective, prof, 'lights_off_night');
+    saveAffectiveState();
+    const m = 'fear';
     selectExpression(m, { generateIfMissing: false, silent: true });
     showSpeechBubble("Hey, all the lights are out! Turning it into a horror movie?", m);
     if (state.voiceEnabled) audioEngine.playEmotionVoice(m);
@@ -120,7 +134,9 @@ export function triggerMugAction() {
   markActiveInteraction();
   audioEngine.playClick(620);
   puffExtraSteam();
-  const mood = mapExprForMode('cozy');
+  applyRoomAffectiveEvent(state.affective, getActiveCharacterProfile(), 'mug_tap');
+  saveAffectiveState();
+  const mood = 'cozy'; // Signature Desk Pose: Tea Mug
   selectExpression(mood, { generateIfMissing: false, silent: true });
   spawnEmotionParticles('sparkle', 4, new THREE.Vector3(0.49, 0.96, 0.34));
   showSpeechBubble("Warm jasmine honey tea! Take a cozy sip and drop your shoulders for a minute.", mood);
@@ -172,29 +188,22 @@ export function handleInteractableTap(id) {
     state.aliceAnim.lastPokeTime = now;
 
     let mood, line;
-    if (state.expandedEmotions) {
-      if (state.aliceAnim.pokeCount >= 4) {
-        mood = 'annoyance';
-        line = "Hey! Stop poking me nonstop—I'm trying to look composed here! 😠";
-      } else {
-        const reactions = [
-          ['joy', "Hehe, hi! You caught me in a super good mood today!"],
-          ['surprise', "Whoa! You startled me—didn't expect a tap right there!"],
-          ['love', "Aww, checking in on me? You're honestly the sweetest."],
-          ['optimism', "Today's going to be a great one—I can feel it!"],
-          ['admiration', "You've been working so hard lately, I really admire that."],
-          ['anticipation', "Ooh, what are we doing next? Chatting or taking selfies?"],
-        ];
-        [mood, line] = reactions[Math.floor(Math.random() * reactions.length)];
-      }
+    if (state.aliceAnim.pokeCount >= 4) {
+      applyRoomAffectiveEvent(state.affective, getActiveCharacterProfile(), 'poke_rapid');
+      saveAffectiveState();
+      mood = 'annoyance';
+      line = "Hey! Stop poking me nonstop—I'm trying to look composed here! 😠";
     } else {
-      const stdReactions = [
+      const reactions = [
+        ['joy', "Hehe, hi! You caught me in a super good mood today!"],
+        ['surprise', "Whoa! You startled me—didn't expect a tap right there!"],
+        ['love', "Aww, checking in on me? You're honestly the sweetest."],
+        ['optimism', "Today's going to be a great one—I can feel it!"],
+        ['admiration', "You've been working so hard lately, I really admire that."],
+        ['anticipation', "Ooh, what are we doing next? Chatting or taking selfies?"],
         ['happy', "Hehe, hi! You're doing great today—ready for a cozy break?"],
-        ['excited', "Ooh, hi there! Want to chat or snap a 9:16 selfie together?"],
-        ['cozy', "Just vibing at my desk—come hang out with me for a bit!"],
-        ['warm', "Hey! Always happy to see you drop by my study room."],
       ];
-      [mood, line] = stdReactions[Math.floor(Math.random() * stdReactions.length)];
+      [mood, line] = reactions[Math.floor(Math.random() * reactions.length)];
     }
     selectExpression(mood, { generateIfMissing: false, silent: true });
     showSpeechBubble(line, mood);
@@ -211,10 +220,10 @@ export function handleInteractableTap(id) {
     triggerMugAction();
   } else if (id === 'laptop' || id === 'notebook') {
     audioEngine.playClick(700);
-    const mood = mapExprForMode('thinking');
+    const mood = 'thinking'; // Signature Desk Pose: Study Focus
     selectExpression(mood, { generateIfMissing: false, silent: true });
     spawnEmotionParticles('sparkle', 4, new THREE.Vector3(0.0, 0.96, 0.34));
-    showSpeechBubble("Just wrapping up my study notes! Open Room → Weekly Schedule anytime if you want to switch days.", mood);
+    showSpeechBubble("Just wrapping up study notes! Open Room → Weekly Schedule anytime if you want to switch days.", mood);
     if (state.voiceEnabled) audioEngine.playEmotionVoice(mood);
   } else if (id === 'radio') {
     toggleAmbientAudio();
@@ -415,7 +424,7 @@ export function updateMoodBadgeUI(exprKey) {
 
 export function renderPlutchikWheelSVG() {
   const svg = document.getElementById('plutchik-svg');
-  if (!svg || !state.expandedEmotions) return;
+  if (!svg) return;
 
   const cx = 180, cy = 180;
   const degToRad = (d) => (d * Math.PI) / 180;
@@ -518,31 +527,18 @@ export function renderPlutchikWheelSVG() {
       const tName = activeMeta.tier.charAt(0).toUpperCase() + activeMeta.tier.slice(1);
       metaEl.textContent = `${pName} Petal • ${tName} Intensity`;
     } else {
-      metaEl.textContent = 'Core Mood';
+      metaEl.textContent = 'Signature Desk Pose';
     }
   }
 }
 
 export function updateExpandedModeUI() {
-  const on = state.expandedEmotions;
-  const switchBtn = document.getElementById('btn-toggle-plutchik');
-  const track = document.getElementById('plutchik-toggle-track');
-  const panel = document.getElementById('plutchik-wheel-panel');
   const title = document.getElementById('pack-section-title');
-  const btnLbl = document.getElementById('btn-generate-pack-label');
-  const sub = document.getElementById('plutchik-mode-sub');
   const grid = document.getElementById('studio-expr-grid');
 
-  if (switchBtn) switchBtn.setAttribute('aria-checked', on ? 'true' : 'false');
-  if (track) track.classList.toggle('on', on);
-  if (panel) panel.classList.toggle('hidden', !on);
-  if (title) title.textContent = on ? '3. Plutchik 32-Emotion Studio' : '3. 5-Expression Pack';
-  if (btnLbl) btnLbl.textContent = on ? 'Generate Missing Wheel Moods' : 'Generate Missing Moods';
-  if (sub) sub.textContent = on
-    ? 'Active: 32 Plutchik emotions (tap wheel or list below)'
-    : 'Expand from 5 core moods to all 32 nuanced emotions';
+  if (title) title.textContent = '3. All 37 Expressions';
   if (grid) {
-    grid.className = on ? 'grid grid-cols-4 gap-1.5' : 'grid grid-cols-5 gap-1.5';
+    grid.className = state.wheelFilter === 'signature' ? 'grid grid-cols-5 gap-1.5' : 'grid grid-cols-4 gap-1.5';
   }
 
   document.querySelectorAll('.wheel-filter-btn').forEach((b) => {
@@ -554,7 +550,6 @@ export function updateExpandedModeUI() {
 
 export function updateExpressionSelectionUI() {
   const activeKey = state.expression;
-  // Update quick strip pills in-place without destroying DOM or resetting scroll
   document.querySelectorAll('#quick-expr-scroll [data-expr-pill]').forEach((el) => {
     const on = el.dataset.exprPill === activeKey;
     el.setAttribute('aria-pressed', String(on));
@@ -566,7 +561,6 @@ export function updateExpressionSelectionUI() {
     el.classList.toggle('border-white/10', !on);
     el.classList.toggle('text-amber-100/85', !on);
   });
-  // Update selfie pills in-place
   document.querySelectorAll('#selfie-expr-bar [data-selfie-expr]').forEach((el) => {
     const on = el.dataset.selfieExpr === activeKey;
     el.setAttribute('aria-pressed', String(on));
@@ -577,7 +571,6 @@ export function updateExpressionSelectionUI() {
     el.classList.toggle('border-white/20', !on);
     el.classList.toggle('text-white/85', !on);
   });
-  // Update studio cards in-place
   document.querySelectorAll('#studio-expr-grid [data-studio-card]').forEach((card) => {
     const on = card.dataset.studioCard === activeKey;
     card.classList.toggle('border-rose-400', on);
@@ -590,14 +583,14 @@ export function updateExpressionSelectionUI() {
     lbl.classList.toggle('text-rose-200', on);
     lbl.classList.toggle('text-amber-100/70', !on);
   });
-  // Update Plutchik wheel SVG selection & active header readout
-  if (state.expandedEmotions) renderPlutchikWheelSVG();
+  renderPlutchikWheelSVG();
 }
 
 export function renderAllExpressionUIs() {
   const quickStrip = document.getElementById('quick-expr-scroll');
   const studioGrid = document.getElementById('studio-expr-grid');
   const selfieBar = document.getElementById('selfie-expr-bar');
+  if (!quickStrip || !studioGrid || !selfieBar) return;
 
   const prevQuickScroll = quickStrip.scrollLeft;
   const prevSelfieScroll = selfieBar.scrollLeft;
@@ -607,31 +600,36 @@ export function renderAllExpressionUIs() {
   selfieBar.innerHTML = '';
 
   updateExpandedModeUI();
-  if (state.expandedEmotions) renderPlutchikWheelSVG();
+  renderPlutchikWheelSVG();
 
   const allActive = getActiveExpressionList();
-  const gridList = state.expandedEmotions
-    ? (state.wheelFilter === 'all' ? PLUTCHIK_EXPRESSIONS : PLUTCHIK_EXPRESSIONS.filter((e) => e.tier === state.wheelFilter))
-    : EXPRESSIONS;
+  let gridList;
+  if (state.wheelFilter === 'signature') {
+    gridList = EXPRESSIONS;
+  } else if (state.wheelFilter === 'all') {
+    gridList = ALL_EXPRESSIONS;
+  } else {
+    gridList = PLUTCHIK_EXPRESSIONS.filter((e) => e.tier === state.wheelFilter);
+  }
+
+  const isCustom = isCustomCharacterActive();
+  const customFallbackThumb = isCustom ? (state.referencePhoto?.dataUrl || null) : null;
 
   let aiReadyCount = 0;
   allActive.forEach((expr) => {
     if (expressionCache.has(getCacheKey(state.outfit, expr.key)) || hasPrebuiltRedPortrait(state.outfit, expr.key)) aiReadyCount++;
   });
 
-  // Quick strip: in Expanded Mode show a Wheel shortcut + active emotion + all 32 color-coded pills
-  if (state.expandedEmotions) {
-    const wheelChip = document.createElement('button');
-    wheelChip.type = 'button';
-    wheelChip.setAttribute('aria-label', 'Open Plutchik emotion wheel');
-    wheelChip.className = 'tap-btn shrink-0 px-2.5 py-1.5 rounded-full border border-amber-300/45 bg-amber-500/20 text-xs font-semibold text-amber-100 flex items-center gap-1';
-    wheelChip.innerHTML = '<span aria-hidden="true">🎡</span><span>Wheel</span>';
-    wheelChip.addEventListener('click', () => {
-      audioEngine.playClick(720);
-      setActiveSheet('face');
-    });
-    quickStrip.appendChild(wheelChip);
-  }
+  const wheelChip = document.createElement('button');
+  wheelChip.type = 'button';
+  wheelChip.setAttribute('aria-label', 'Open Plutchik emotion wheel');
+  wheelChip.className = 'tap-btn shrink-0 px-2.5 py-1.5 rounded-full border border-amber-300/45 bg-amber-500/20 text-xs font-semibold text-amber-100 flex items-center gap-1';
+  wheelChip.innerHTML = '<span aria-hidden="true">🎡</span><span>Wheel</span>';
+  wheelChip.addEventListener('click', () => {
+    audioEngine.playClick(720);
+    setActiveSheet('face');
+  });
+  quickStrip.appendChild(wheelChip);
 
   allActive.forEach((expr) => {
     const key = getCacheKey(state.outfit, expr.key);
@@ -640,9 +638,8 @@ export function renderAllExpressionUIs() {
     const isReady = Boolean(cached || prebuilt);
     const isGen = state.generatingSlots.has(key);
     const isActive = state.expression === expr.key;
-    const thumbSrc = cached?.thumbUrl || (prebuilt ? getPrebuiltPortraitUrl(state.outfit, expr.key) : null);
+    const thumbSrc = cached?.thumbUrl || (prebuilt ? getPrebuiltPortraitUrl(state.outfit, expr.key) : customFallbackThumb);
 
-    // 1. Floating Quick Expression Pill Strip
     const pill = document.createElement('button');
     pill.type = 'button';
     pill.dataset.exprPill = expr.key;
@@ -666,7 +663,6 @@ export function renderAllExpressionUIs() {
     pill.addEventListener('click', () => selectExpression(expr.key, { generateIfMissing: false }));
     quickStrip.appendChild(pill);
 
-    // 3. Selfie Mode Quick Expression Pill
     const sBtn = document.createElement('button');
     sBtn.type = 'button';
     sBtn.dataset.selfieExpr = expr.key;
@@ -679,7 +675,6 @@ export function renderAllExpressionUIs() {
     selfieBar.appendChild(sBtn);
   });
 
-  // 2. Face & Pack Studio Slot Grid (5 in Standard, filtered 8 or 32 in Expanded)
   gridList.forEach((expr) => {
     const key = getCacheKey(state.outfit, expr.key);
     const cached = expressionCache.get(key);
@@ -688,9 +683,8 @@ export function renderAllExpressionUIs() {
     const isGen = state.generatingSlots.has(key);
     const isFailed = state.failedSlots.has(key);
     const isActive = state.expression === expr.key;
-    const thumbSrc = cached?.thumbUrl || (prebuilt ? PREBUILT_RED_PORTRAITS[expr.key] : null);
+    const thumbSrc = cached?.thumbUrl || (prebuilt ? getPrebuiltPortraitUrl(state.outfit, expr.key) : customFallbackThumb);
 
-    // Studio Slot Card (with Regenerate ↻ and Retry)
     const slotWrap = document.createElement('div');
     slotWrap.className = 'flex flex-col items-center gap-1';
 
@@ -705,7 +699,7 @@ export function renderAllExpressionUIs() {
     mainTap.setAttribute('aria-label', `${expr.label} expression${isReady ? '' : ' (generate AI portrait)'}`);
     mainTap.className = 'tap-btn w-full h-full relative flex items-center justify-center';
     if (thumbSrc) {
-      mainTap.innerHTML = `<img src="${thumbSrc}" alt="${expr.label}" class="w-full h-full object-cover ${isReady ? '' : 'opacity-65'}" />`;
+      mainTap.innerHTML = `<img src="${thumbSrc}" alt="${expr.label}" class="w-full h-full object-cover ${isReady ? '' : 'opacity-70'}" />`;
     } else {
       const tintBg = expr.color ? `background: radial-gradient(circle at 50% 38%, ${expr.color}40, #1a1420 78%);` : '';
       mainTap.innerHTML = `<div class="w-full h-full flex items-center justify-center text-2xl" aria-hidden="true" style="${tintBg}">${expr.emoji}</div>`;
@@ -719,7 +713,6 @@ export function renderAllExpressionUIs() {
     mainTap.addEventListener('click', () => selectExpression(expr.key, { generateIfMissing: true }));
     card.appendChild(mainTap);
 
-    // Always-accessible Regenerate / Retry corner tap button (no hover-only on mobile!)
     if (!isGen && state.refUseMode === 'ai' && (isReady || isFailed)) {
       const regen = document.createElement('button');
       regen.type = 'button';
@@ -752,7 +745,68 @@ export function renderAllExpressionUIs() {
 
   quickStrip.scrollLeft = prevQuickScroll;
   selfieBar.scrollLeft = prevSelfieScroll;
-  document.getElementById('pack-ready-count').textContent = `${aiReadyCount}/${allActive.length} AI Ready`;
+  const readyCountEl = document.getElementById('pack-ready-count');
+  if (readyCountEl) readyCountEl.textContent = `${aiReadyCount}/${allActive.length} AI Ready`;
+}
+
+export function renderCharacterSwitcherUI() {
+  const listEl = document.getElementById('character-switcher-list');
+  const editorEl = document.getElementById('char-profile-editor');
+  const nameInp = document.getElementById('char-name-input');
+  const personaInp = document.getElementById('char-persona-input');
+  const delBtn = document.getElementById('btn-delete-char');
+  if (!listEl) return;
+
+  const activeId = getActiveCharacterId();
+  const profiles = listCharacterProfiles();
+  listEl.innerHTML = '';
+
+  profiles.forEach((prof) => {
+    const active = prof.id === activeId;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.dataset.characterId = prof.id;
+    btn.setAttribute('aria-pressed', String(active));
+    btn.className = `tap-btn shrink-0 px-2.5 py-1 rounded-full border text-xs font-semibold flex items-center gap-1 ${
+      active
+        ? 'bg-rose-500/35 border-rose-300/70 text-white'
+        : 'bg-white/[0.06] border-white/12 text-amber-100/80'
+    }`;
+    btn.textContent = `${prof.id === 'alice' ? '👩🏻' : '✨'} ${prof.name}`;
+    btn.addEventListener('click', async () => {
+      if (prof.id === getActiveCharacterId()) return;
+      audioEngine.playClick(720);
+      await switchActiveCharacterAndHydrate(prof.id);
+      showToast(`Switched to ${prof.name}`);
+    });
+    listEl.appendChild(btn);
+  });
+
+  const activeProf = getActiveCharacterProfile();
+  const isCustom = activeProf.id !== 'alice';
+  if (editorEl) editorEl.classList.toggle('hidden', !isCustom);
+  if (nameInp && document.activeElement !== nameInp) nameInp.value = activeProf.name;
+  if (personaInp && document.activeElement !== personaInp) personaInp.value = activeProf.personaPrompt || '';
+  if (delBtn) delBtn.classList.toggle('hidden', !isCustom);
+}
+
+export function updateCharacterIdentityUI() {
+  const prof = getActiveCharacterProfile();
+  const name = prof?.name || 'Alice';
+  const topName = document.getElementById('top-char-name');
+  const chatName = document.getElementById('chat-char-name');
+  const speechName = document.getElementById('speech-char-name');
+  const memTitle = document.getElementById('memory-modal-title');
+  const memHeading = document.getElementById('memory-list-heading');
+  const chatInp = document.getElementById('chat-input');
+
+  if (topName) topName.textContent = `${name}'s Room`;
+  if (chatName) chatName.textContent = name;
+  if (speechName) speechName.textContent = name;
+  if (memTitle) memTitle.textContent = `🧠 ${name}'s Memory & Session`;
+  if (memHeading) memHeading.textContent = `What ${name} Remembers`;
+  if (chatInp) chatInp.placeholder = `Message ${name}... (*italic*, **bold**)`;
+  renderCharacterSwitcherUI();
 }
 
 export function updateReferenceUI() {
@@ -771,7 +825,7 @@ export function updateReferenceUI() {
     topEmoji.classList.add('hidden');
     topDot.className = 'w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0';
     uploadCard.classList.add('hidden');
-    if (restoreBtn) restoreBtn.classList.add('hidden');
+    if (restoreBtn) restoreBtn.classList.toggle('hidden', getActiveCharacterId() === 'alice');
     activeCard.classList.remove('hidden');
     badge.classList.remove('hidden');
     document.getElementById('ref-preview-img').src = ref.dataUrl;
@@ -787,7 +841,7 @@ export function updateReferenceUI() {
     if (restoreBtn) restoreBtn.classList.remove('hidden');
     activeCard.classList.add('hidden');
     badge.classList.add('hidden');
-    document.getElementById('studio-sub').textContent = 'Upload 1 photo to lock Alice\'s face across 5 moods';
+    document.getElementById('studio-sub').textContent = 'Upload 1 photo to create a new character slot';
     chatAv.textContent = '👩🏻';
   }
 
@@ -796,6 +850,7 @@ export function updateReferenceUI() {
     b.classList.toggle('active', active);
     b.classList.toggle('text-amber-100/75', !active);
   });
+  updateCharacterIdentityUI();
   renderAllExpressionUIs();
 }
 
@@ -947,6 +1002,16 @@ export function updateVoiceControlsUI() {
     }
   }
 
+  const fallbackBanner = document.getElementById('voice-alice-fallback-banner');
+  if (fallbackBanner) {
+    const isCustomNoVoice = getActiveCharacterId() !== 'alice' && customCount === 0;
+    fallbackBanner.classList.toggle('hidden', !isCustomNoVoice);
+    if (isCustomNoVoice) {
+      const charName = getActiveCharacterProfile()?.name || 'this character';
+      fallbackBanner.textContent = `⚠️ No custom voice clips uploaded for ${charName} yet — playing Alice's default voice until you upload custom clips below.`;
+    }
+  }
+
   const countEl = document.getElementById('voice-slots-count');
   if (countEl) {
     countEl.textContent = `${directUniqueCount} unique · ${ALL_VOICE_SLOTS.length} mapped`;
@@ -979,8 +1044,9 @@ export function renderVoiceStudioUI() {
     return;
   }
 
+  const cid = getActiveCharacterId();
   slots.forEach((expr) => {
-    const info = resolveVoiceSlot(expr.key, customVoiceClips);
+    const info = resolveVoiceSlot(expr.key, customVoiceClips, cid);
     const hasCustom = customVoiceClips.has(expr.key);
     const row = document.createElement('div');
     row.className = `rounded-xl border px-2.5 py-2 flex items-center justify-between gap-2 ${
@@ -992,13 +1058,15 @@ export function renderVoiceStudioUI() {
     }`;
 
     let badgeClass = 'bg-white/10 text-amber-100/70 border-white/10';
-    let badgeText = `↳ ${info.resolvedKey}`;
+    let badgeText = info.usedAliceFallback ? `↳ Alice:${info.resolvedKey}` : `↳ ${info.resolvedKey}`;
     if (info.sourceType === 'custom') {
       badgeClass = 'bg-rose-500/25 text-rose-100 border-rose-300/35';
       badgeText = 'Custom';
     } else if (info.sourceType === 'default') {
-      badgeClass = 'bg-emerald-500/20 text-emerald-200 border-emerald-400/30';
-      badgeText = 'Default';
+      badgeClass = info.usedAliceFallback
+        ? 'bg-amber-500/20 text-amber-100 border-amber-300/35'
+        : 'bg-emerald-500/20 text-emerald-200 border-emerald-400/30';
+      badgeText = info.usedAliceFallback ? 'Alice Fallback' : 'Default';
     } else if (info.sourceType === 'fallback-custom') {
       badgeClass = 'bg-amber-500/20 text-amber-100 border-amber-300/35';
       badgeText = `↳ ${info.resolvedKey} (Custom)`;
@@ -1100,7 +1168,7 @@ export function applyScheduleItem(item, { announce = false, resetLights = false 
   state.outfit = item.outfit;
   updateOutfitUI(item.outfit);
   applyAtmosphereMode(item.mode, { silent: true, resetLights });
-  const mappedExpr = state.expandedEmotions ? (STD_TO_PLUTCHIK[item.expr] || 'serenity') : item.expr;
+  const mappedExpr = mapExprForMode(item.expr);
   selectExpression(mappedExpr, { generateIfMissing: false, silent: true });
   updateClockUI();
   saveSessionState();
