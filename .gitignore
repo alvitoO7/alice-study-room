@@ -8,9 +8,12 @@ android/java/com/alicestudyroom/app/ApiConfig.java
 # Dependencies
 node_modules/
 
-# Build outputs (regenerated via npm run build:singlefile & npm run build:apk)
+# Build outputs & archives (regenerated via npm run build:singlefile & npm run build:apk)
 android/build/
 dist/
+*.apk
+*.idsig
+*.zip
 
 # OS, Editor & Temp/Cache junk
 .DS_Store
