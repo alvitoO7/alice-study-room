@@ -8,9 +8,9 @@
 ## 1. Current Baseline & Canonical Repository
 
 - **Canonical Repo:** `alice-study-room` (`main` branch holds Checkpoint A; Checkpoint B implemented on `feat/v2.7-affective-core`)
-- **Current Release:** `v2.7.0` (Checkpoint B on `feat/v2.7-affective-core`, `Android versionCode 14`) · **Automated Tests:** `tests/evaluation.test.mjs` (`27/27` passing)
+- **Current Release:** `v2.7.0-beta` (Checkpoint B on `feat/v2.7-affective-core`, `Android versionCode 15`) · **Automated Tests:** `tests/evaluation.test.mjs` (`27/27` passing)
 - **Deliverables:**
-  - Native Android APK: `dist/AliceStudyRoom-v2.apk` (zero-CDN local bundle including `assets/www/src/**/*.js` + `AndroidBridge` for `SharedPreferences`, CORS-free `httpPostJsonAsync`, `MediaStore` selfie saving, multi-file image/audio/JSON picker)
+  - Native Android APK: `dist/AliceStudyRoom-v2.apk` (zero-CDN local bundle including `assets/www/src/**/*.js` + `AndroidBridge` for `SharedPreferences`, CORS-free `httpPostJsonAsync`, `MediaStore` selfie saving, multi-file image/audio/JSON picker; signed via persistent user-space keystore `~/.android/alice-study-room-debug.keystore` or `ANDROID_KEYSTORE_PATH`)
   - Portable Gemini Canvas / Web Single-File HTML: `dist/alice_s_study_room_mobile_2_5d_edition.html` (`scripts/build-singlefile.mjs` + `scripts/bundle-modules.mjs`, `data-canvas-only="true"`)
 - **Already Shipped in `v2.6.2` – `v2.7.0` (Do Not Regress):**
   - Always-on 37-expression pool (Core 5 as Signature Desk Poses + 32 Plutchik wheel) + Quick-5 & Full-32 batch pack generators + 148 prebuilt Alice WebP portraits (`4 outfits × 37 expressions`: keys `red`, `cream`, `denim`, `green`)

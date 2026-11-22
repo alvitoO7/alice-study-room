@@ -3,6 +3,8 @@
 .env.*
 !.env.example
 android/debug.keystore
+*.keystore
+*.jks
 android/java/com/alicestudyroom/app/ApiConfig.java
 
 # Dependencies

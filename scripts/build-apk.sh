@@ -65,8 +65,8 @@ echo "==> Linking APK skeleton with aapt2..."
   --java "$BUILD_DIR/gen" \
   --min-sdk-version 24 \
   --target-sdk-version 34 \
-  --version-code 14 \
-  --version-name 2.6.2 \
+  --version-code 15 \
+  --version-name 2.7.0-beta \
   -o "$BUILD_DIR/unaligned.apk" \
   "$BUILD_DIR/res.zip"
 
@@ -123,22 +123,39 @@ PY
 echo "==> Aligning APK with zipalign..."
 "$ZIPALIGN" -f -p 4 "$BUILD_DIR/unaligned.apk" "$BUILD_DIR/aligned.apk"
 
-# 9. Generate signing keystore if not present
-KEYSTORE="$ANDROID_DIR/debug.keystore"
-KEY_ALIAS="alicestudyroom"
-KEY_PASS="android"
+# 9. Resolve persistent user-space signing keystore (never committed to repo)
+#    Precedence: $ANDROID_KEYSTORE_PATH -> ~/.android/alice-study-room-debug.keystore
+#    (auto-migrates legacy android/debug.keystore on first run if present)
+PERSISTENT_KEYSTORE_DIR="$HOME/.android"
+DEFAULT_KEYSTORE="$PERSISTENT_KEYSTORE_DIR/alice-study-room-debug.keystore"
+LEGACY_KEYSTORE="$ANDROID_DIR/debug.keystore"
+KEYSTORE="${ANDROID_KEYSTORE_PATH:-$DEFAULT_KEYSTORE}"
+KEY_ALIAS="${ANDROID_KEY_ALIAS:-alicestudyroom}"
+KEYSTORE_PASS="${ANDROID_KEYSTORE_PASS:-android}"
+KEY_PASS="${ANDROID_KEY_PASS:-$KEYSTORE_PASS}"
+
+mkdir -p "$(dirname "$KEYSTORE")"
+if [[ ! -f "$KEYSTORE" && -z "${ANDROID_KEYSTORE_PATH:-}" && -f "$LEGACY_KEYSTORE" ]]; then
+  echo "==> Migrating legacy keystore $LEGACY_KEYSTORE -> $KEYSTORE..."
+  cp "$LEGACY_KEYSTORE" "$KEYSTORE"
+  chmod 600 "$KEYSTORE"
+fi
+
 if [[ ! -f "$KEYSTORE" ]]; then
-  echo "==> Generating signing keystore at $KEYSTORE..."
+  echo "==> Generating persistent signing keystore at $KEYSTORE..."
   keytool -genkeypair \
     -v \
     -keystore "$KEYSTORE" \
-    -storepass "$KEY_PASS" \
+    -storepass "$KEYSTORE_PASS" \
     -keypass "$KEY_PASS" \
     -alias "$KEY_ALIAS" \
     -keyalg RSA \
     -keysize 2048 \
     -validity 10000 \
     -dname "CN=Alice Study Room, OU=Mobile, O=AliceStudyRoom, L=Study, S=Cozy, C=US"
+  chmod 600 "$KEYSTORE"
+else
+  echo "==> Reusing persistent signing keystore: $KEYSTORE"
 fi
 
 # 10. Sign APK (v1 + v2 + v3 schemes)
@@ -146,7 +163,7 @@ echo "==> Signing APK with apksigner..."
 "$APKSIGNER" sign \
   --ks "$KEYSTORE" \
   --ks-key-alias "$KEY_ALIAS" \
-  --ks-pass "pass:$KEY_PASS" \
+  --ks-pass "pass:$KEYSTORE_PASS" \
   --key-pass "pass:$KEY_PASS" \
   --v1-signing-enabled true \
   --v2-signing-enabled true \
@@ -154,9 +171,9 @@ echo "==> Signing APK with apksigner..."
   --out "$OUT_APK" \
   "$BUILD_DIR/aligned.apk"
 
-# 11. Verify signature
+# 11. Verify signature & print signer certificate SHA-256
 echo "==> Verifying APK signature..."
-"$APKSIGNER" verify --verbose "$OUT_APK"
+"$APKSIGNER" verify --verbose --print-certs "$OUT_APK"
 
 ls -lh "$OUT_APK"
 echo "==> Successfully built signed APK: $OUT_APK"
