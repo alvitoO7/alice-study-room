@@ -1271,9 +1271,20 @@ export function syncAutoSchedule(now = new Date(), { force = false, announce = f
   return { applied: true, item };
 }
 
+export function armModalGhostClickGuard(ms = 450) {
+  const until = performance.now() + Math.max(0, Number(ms) || 450);
+  state.modalGhostGuardUntil = Math.max(Number(state.modalGhostGuardUntil) || 0, until);
+  return state.modalGhostGuardUntil;
+}
+
+export function isModalGhostClickBlocked(nowMs = performance.now()) {
+  return nowMs < (Number(state.modalGhostGuardUntil) || 0);
+}
+
 // Schedule Modal
 export const schedModal = document.getElementById('schedule-modal');
-export function openScheduleModal(tab = getCurrentScheduleSlot().tab) {
+export function openScheduleModal(tab = getCurrentScheduleSlot().tab, { guardMs = 450 } = {}) {
+  armModalGhostClickGuard(guardMs);
   updateClockUI();
   schedModal.classList.remove('hidden');
   schedModal.classList.add('flex');
@@ -1311,7 +1322,12 @@ export function renderScheduleTab(tab) {
       </div>
       <span class="shrink-0 text-xs px-2.5 py-1 rounded-xl bg-white/10 text-amber-50">Apply</span>
     `;
-    btn.addEventListener('click', () => {
+    btn.addEventListener('click', (e) => {
+      if (isModalGhostClickBlocked()) {
+        e?.preventDefault?.();
+        e?.stopPropagation?.();
+        return;
+      }
       // Record current clock slot so auto-schedule respects this manual choice until the next time boundary
       state.lastAutoSlotId = getScheduleItemForDate().slotId;
       applyScheduleItem(item, { announce: false, resetLights: false });

@@ -189,6 +189,7 @@ export class AbyssalFilmicComposer {
 
     this.rtType = hasHalfFloatRT ? THREE.HalfFloatType : THREE.UnsignedByteType;
     this._isWebGL2 = isWebGL2;
+    this.embeddedDesktopIframe = Boolean(opts.embeddedDesktopIframe);
     this._maxHardwareSamples = (isWebGL2 && gl && typeof gl.getParameter === 'function')
       ? Math.max(0, Number(gl.getParameter(gl.MAX_SAMPLES)) || 0)
       : 0;
@@ -280,9 +281,12 @@ export class AbyssalFilmicComposer {
 
   _resolveMsaaSamples() {
     if (!this._isWebGL2) return 0;
+    const baseDesired = this.qualityTier === 0
+      ? (this.embeddedDesktopIframe ? 2 : 4)
+      : 2;
     const desired = this._msaaOverride !== null
       ? this._msaaOverride
-      : (this.qualityTier === 0 ? 4 : 2);
+      : baseDesired;
     return Math.min(desired, this._maxHardwareSamples);
   }
 
@@ -403,13 +407,18 @@ export class AbyssalFilmicComposer {
   setSize(width, height) {
     const w = Math.max(2, Math.floor(width));
     const h = Math.max(2, Math.floor(height));
+    const hasExpectedRTs = this.bypassHDR ? !this.sceneRT : Boolean(this.sceneRT);
+    if (this._width === w && this._height === h && hasExpectedRTs) {
+      return false;
+    }
     this._width = w;
     this._height = h;
     if (this.bypassHDR) {
       this._disposeRenderTargets();
-      return;
+      return true;
     }
     this._allocateRenderTargets();
+    return true;
   }
 
   setAtmosphereGrade({ bloomStrength, exposure, vignette }) {

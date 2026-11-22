@@ -11,7 +11,7 @@ export const MAX_RENDER_PIXELS = 2_200_000;
 export const MOBILE_MAX_RENDER_PIXELS = 1_450_000; // Lean mobile/Android WebView FBO budget (~half GPU PSS vs 2.2 MP)
 export const LOW_RAM_MAX_RENDER_PIXELS = 1_100_000; // Conservative budget during local WebLLM / LiteRT-LM coexistence
 export const STEP_DOWN_FRAME_MS = 18.5; // ~54 FPS threshold to defend locked 60 FPS
-export const STEP_UP_FRAME_MS = 13.5;   // Sustained headroom before stepping DPR back up
+export const STEP_UP_FRAME_MS = 12.5;   // Sustained ~80 FPS headroom required before stepping DPR back up
 
 export function isMobileRuntime() {
   if (typeof window === 'undefined') return false;
@@ -42,8 +42,10 @@ export class AbyssalSurvivalController {
    * @param {number} [options.minDpr=0.75] Minimum dynamic DPR floor on large desktop viewports
    * @param {number} [options.mobileMinDpr=1.0] Minimum dynamic DPR floor on compact mobile viewports
    * @param {number} [options.stepDownMs=18.5] EWMA frame-time (ms) above which DPR steps down (~54 FPS)
-   * @param {number} [options.stepUpMs=13.5] EWMA frame-time (ms) below which DPR recovers upward
-   * @param {number} [options.adjustIntervalFrames=45] Frames between dynamic DPR hysteresis evaluations
+   * @param {number} [options.stepUpMs=12.5] EWMA frame-time (ms) below which DPR recovers upward (~80 FPS)
+   * @param {number} [options.adjustIntervalFrames=90] Frames between dynamic DPR hysteresis evaluations
+   * @param {number} [options.stepDownCooldownMs=2000] Minimum cooldown (ms) between DPR step adjustments
+   * @param {number} [options.stepUpCooldownMs=6000] Minimum cooldown (ms) after a step-down before recovering DPR upward
    * @param {boolean} [options.lowRamMode=false] Start in conservative local-LLM VRAM/fill-rate mode
    * @param {boolean} [options.mobile] Explicit mobile runtime override (defaults to isMobileRuntime())
    * @param {string} [options.storagePrefix='aliceAbyssalV3'] Namespace prefix for localStorage watchdog keys
@@ -67,10 +69,12 @@ export class AbyssalSurvivalController {
     this.mobileMinDpr = Math.max(0.5, Number(opts.mobileMinDpr) || 1.0);
     this.stepDownMs = Math.max(12.0, Number(opts.stepDownMs) || STEP_DOWN_FRAME_MS);
     this.stepUpMs = Math.max(8.0, Number(opts.stepUpMs) || STEP_UP_FRAME_MS);
-    this.adjustIntervalFrames = Math.max(15, Math.floor(Number(opts.adjustIntervalFrames) || 45));
+    this.adjustIntervalFrames = Math.max(15, Math.floor(Number(opts.adjustIntervalFrames) || 90));
+    this.stepDownCooldownMs = Math.max(0, Number.isFinite(opts.stepDownCooldownMs) ? Number(opts.stepDownCooldownMs) : 2000);
+    this.stepUpCooldownMs = Math.max(0, Number.isFinite(opts.stepUpCooldownMs) ? Number(opts.stepUpCooldownMs) : 6000);
     this.lowRamMode = Boolean(opts.lowRamMode);
 
-    // Tier 0 (Desktop default): WebGL2 4x MSAA + 4-level Karis Dual-Kawase HDR Bloom + ACES + IGN Dither
+    // Tier 0 (Desktop default): WebGL2 MSAA + 4-level Karis Dual-Kawase HDR Bloom + ACES + IGN Dither
     // Tier 1 (Mobile default):  WebGL2 2x MSAA + 2-level Karis Bloom (~50% lower HDR FBO RAM!) + ACES + IGN Dither
     // Tier 2 (OOM recovery):    WebGL2 2x MSAA + Direct ACES + IGN Dither
     const minTier = this.isMobile ? 1 : 0;
@@ -102,6 +106,9 @@ export class AbyssalSurvivalController {
 
     this.ewmaMs = 16.67;
     this.framesSinceAdjust = 0;
+    this._elapsedMs = 0;
+    this._lastStepDownAtMs = -1e9;
+    this._lastStepAtMs = -1e9;
     this.shadowBakes = 0;
     this.hudVisible = false;
     this.lastHudUpdate = 0;
@@ -223,25 +230,32 @@ export class AbyssalSurvivalController {
     }
 
     const ms = Math.min(100, Math.max(4, dtSeconds * 1000));
+    this._elapsedMs += ms;
     this.ewmaMs = this.ewmaMs * 0.90 + ms * 0.10;
     this.framesSinceAdjust++;
 
-    // Closed-loop 60 FPS Dynamic DPR: step down immediately when sustained frame time exceeds 18.5 ms (~54 FPS)
+    // Closed-loop 60 FPS Dynamic DPR with asymmetric hysteresis + cooldown (prevents ping-pong resizes!)
     if (this.framesSinceAdjust >= this.adjustIntervalFrames) {
       this.framesSinceAdjust = 0;
       const bounds = this.getViewportBounds();
       this.minDpr = bounds.minDpr;
       this.maxDpr = bounds.maxDpr;
       let nextDpr = Math.max(this.minDpr, Math.min(this.maxDpr, this.currentDpr));
+      const canStep = (this._elapsedMs - this._lastStepAtMs) >= this.stepDownCooldownMs;
+      const canRecoverUp = canStep && (this._elapsedMs - this._lastStepDownAtMs) >= this.stepUpCooldownMs;
+      let steppedDown = false;
 
-      if (this.ewmaMs > this.stepDownMs && nextDpr > this.minDpr + 0.03) {
+      if (canStep && this.ewmaMs > this.stepDownMs && nextDpr > this.minDpr + 0.04) {
         nextDpr = Math.max(this.minDpr, nextDpr - 0.10);
-      } else if (this.ewmaMs < this.stepUpMs && nextDpr < this.maxDpr - 0.03) {
+        steppedDown = true;
+      } else if (canRecoverUp && this.ewmaMs < this.stepUpMs && nextDpr < this.maxDpr - 0.04) {
         nextDpr = Math.min(this.maxDpr, nextDpr + 0.06);
       }
 
-      if (Math.abs(nextDpr - this.currentDpr) > 0.03) {
+      if (Math.abs(nextDpr - this.currentDpr) > 0.05) {
         this.currentDpr = Number(nextDpr.toFixed(2));
+        this._lastStepAtMs = this._elapsedMs;
+        if (steppedDown) this._lastStepDownAtMs = this._elapsedMs;
         this._userScaleRatio = Math.min(1.0, Math.max(0.5, this.currentDpr / Math.max(0.5, this.maxDpr)));
         _watchdogSet(this._dprKey, this._userScaleRatio.toFixed(2));
         this.onDprChange?.(this.currentDpr);

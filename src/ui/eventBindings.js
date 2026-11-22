@@ -108,6 +108,8 @@ import {
   openScheduleModal,
   closeScheduleModal,
   renderScheduleTab,
+  armModalGhostClickGuard,
+  isModalGhostClickBlocked,
 } from './roomAndStudioUI.js';
 import {
   updateChatStatusUI,
@@ -1052,9 +1054,16 @@ export function bindEvents() {
     }
   });
 
-  // Schedule Modal & Clock-Driven Auto-Schedule Controls
+  // Schedule Modal & Clock-Driven Auto-Schedule Controls (with mobile touch ghost-click capture guard)
+  schedModal?.addEventListener('click', (e) => {
+    if (isModalGhostClickBlocked()) {
+      e.preventDefault();
+      e.stopImmediatePropagation?.();
+      e.stopPropagation();
+    }
+  }, true);
   document.getElementById('btn-close-schedule').addEventListener('click', closeScheduleModal);
-  schedModal.addEventListener('click', (e) => { if (e.target === schedModal) closeScheduleModal(); });
+  schedModal.addEventListener('click', (e) => { if (e.target === schedModal && !isModalGhostClickBlocked()) closeScheduleModal(); });
   document.querySelectorAll('.sched-tab').forEach((b) => b.addEventListener('click', () => renderScheduleTab(b.dataset.schedTab)));
   document.getElementById('btn-toggle-autoschedule')?.addEventListener('click', () => {
     state.autoSchedule = !state.autoSchedule;
@@ -1289,6 +1298,8 @@ export function bindEvents() {
     // In side-by-side landscape mode (PC, tablet & mobile), Alice & desk objects remain directly tappable on the left!
     if (state.activeSheet) {
       if (isSideBySideLandscape() && hitId) {
+        if (typeof e.preventDefault === 'function') e.preventDefault();
+        if (hitId === 'time_calendar') armModalGhostClickGuard(450);
         handleInteractableTap(hitId);
       } else {
         setActiveSheet(null);
@@ -1297,6 +1308,8 @@ export function bindEvents() {
     }
 
     if (hitId) {
+      if (typeof e.preventDefault === 'function') e.preventDefault();
+      if (hitId === 'time_calendar') armModalGhostClickGuard(450);
       handleInteractableTap(hitId);
     }
   });

@@ -91,12 +91,29 @@ const WINDOW_SKY_FRAG = /* glsl */ `
     vec2 dropPos = vec2(f.x - xOff, f.y - sin(t * 0.9 + cellSeed * 12.0) * 0.14);
 
     float bead = smoothstep(0.16, 0.03, length(dropPos * vec2(1.0, 1.65)));
-    float trail = smoothstep(0.055, 0.01, abs(f.x - xOff))
-                * smoothstep(-0.45, 0.12, f.y)
-                * smoothstep(0.48, 0.05, f.y) * 0.42;
-    float mask = clamp(bead + trail, 0.0, 1.0) * step(0.46, cellSeed);
-    vec2 refractOff = dropPos * bead * 0.16;
+    float trail = smoothstep(0.062, 0.012, abs(f.x - xOff))
+                * smoothstep(-0.46, 0.10, f.y)
+                * smoothstep(0.49, 0.04, f.y) * 0.56;
+    float mask = clamp(bead + trail, 0.0, 1.0) * step(0.42, cellSeed);
+    vec2 refractOff = dropPos * bead * 0.18;
     return vec2(mask, refractOff.x + refractOff.y);
+  }
+
+  // Exterior air falling rain streak curtain (readable against dark Night/Evening & bright Morning/Afternoon!)
+  float rainStreakCurtain(vec2 uv, float t, float densityX, float densityY, float tilt, float fallSpeed, float thresh) {
+    vec2 ruv = vec2(uv.x + uv.y * tilt, uv.y);
+    vec2 st = ruv * vec2(densityX, densityY);
+    vec2 id0 = floor(st);
+    float colSeed = hash12(vec2(id0.x, densityX));
+    st.y += t * (fallSpeed * (0.85 + colSeed * 0.35)) + colSeed * 19.7;
+    vec2 id = floor(st);
+    vec2 f = fract(st) - 0.5;
+
+    float cellRnd = hash12(id + densityY * 29.0);
+    float xOff = (cellRnd - 0.5) * 0.62;
+    float streakX = smoothstep(0.13, 0.02, abs(f.x - xOff));
+    float streakY = smoothstep(-0.48, -0.04, f.y) * smoothstep(0.48, 0.10, f.y);
+    return streakX * streakY * step(thresh, cellRnd);
   }
 
   void main() {
@@ -106,13 +123,18 @@ const WINDOW_SKY_FRAG = /* glsl */ `
     vec3 viewDir = normalize(vWorldPos - cameraPosition);
     vec2 parallax = vec2(viewDir.x, viewDir.y) * 0.06;
 
-    // Two layers of animated rain-on-glass droplets (strong in evening, dry in morning/weekend)
-    vec2 r1 = rainLayer(wuv, uTime * 0.85, 9.5);
-    vec2 r2 = rainLayer(wuv + vec2(0.37, 0.19), uTime * 0.62, 16.5);
-    float rainVis = clamp((r1.x * 0.78 + r2.x * 0.55) * uRainStrength, 0.0, 1.0);
-    vec2 suv = clamp(wuv + parallax * 0.35 + vec2(r1.y + r2.y * 0.6, -(r1.x + r2.x) * 0.018) * uRainStrength, 0.0, 1.0);
+    // Two layers of animated rain-on-glass droplets + exterior falling rain streak curtain
+    vec2 r1 = rainLayer(wuv, uTime * 0.90, 9.5);
+    vec2 r2 = rainLayer(wuv + vec2(0.37, 0.19), uTime * 0.68, 16.5);
+    float rainVis = clamp((r1.x * 0.85 + r2.x * 0.62) * uRainStrength, 0.0, 1.25);
 
-    // 1. EVENING SKY (Deep twilight indigo -> dusty plum horizon, stars, crescent moon)
+    float fall1 = rainStreakCurtain(wuv, uTime, 46.0, 4.2, 0.10, 3.6, 0.54);
+    float fall2 = rainStreakCurtain(wuv + vec2(0.19, 0.41), uTime, 76.0, 6.0, 0.11, 2.7, 0.62);
+    float fallingStreaks = clamp((fall1 * 0.85 + fall2 * 0.60) * uRainStrength, 0.0, 1.2);
+
+    vec2 suv = clamp(wuv + parallax * 0.35 + vec2(r1.y + r2.y * 0.6, -(r1.x + r2.x) * 0.020) * uRainStrength, 0.0, 1.0);
+
+    // 1. EVENING / NIGHT SKY (Deep twilight indigo -> backlit misty rainy night when Rain is ON)
     vec3 eveSky = mix(vec3(0.11, 0.052, 0.115), vec3(0.018, 0.028, 0.082), smoothstep(0.0, 0.72, suv.y));
     eveSky = mix(eveSky, vec3(0.006, 0.011, 0.036), smoothstep(0.65, 1.0, suv.y));
 
@@ -122,9 +144,15 @@ const WINDOW_SKY_FRAG = /* glsl */ `
     if (sRnd > 0.942 && suv.y > 0.34) {
       float twinkle = 0.45 + 0.55 * sin(uTime * (1.8 + sRnd * 3.5) + sRnd * 62.0);
       float star = smoothstep(0.24, 0.02, length(starF)) * twinkle;
-      // Clear night (uRainStrength == 0) reveals brighter crisp stars; rainy overcast softens them
-      eveSky += vec3(0.95, 0.92, 1.0) * star * mix(1.45, 0.85, uRainStrength);
+      // Clear night reveals crisp bright stars; rainy night dims stars gently behind thin rain clouds
+      eveSky += vec3(0.95, 0.92, 1.0) * star * mix(1.55, 0.32, uRainStrength);
     }
+
+    // Subtle misty night rain haze + drifting storm clouds catching moon/city backlight
+    float cloudE = fbm(vec2(suv.x * 2.8 - uTime * 0.015, suv.y * 3.6 + 2.1));
+    vec3 eveRainHaze = mix(vec3(0.12, 0.13, 0.24), vec3(0.04, 0.06, 0.13), smoothstep(0.0, 0.85, suv.y));
+    eveSky = mix(eveSky, eveRainHaze, uRainStrength * (0.36 + 0.30 * (1.0 - suv.y)));
+    eveSky += vec3(0.09, 0.12, 0.22) * smoothstep(0.35, 0.78, cloudE) * uRainStrength * 0.48;
 
     // Crescent Moon + Soft Atmospheric Halo (HDR > 1.0 catches Dual-Kawase bloom!)
     vec2 moonPos = vec2(0.73, 0.78);
@@ -133,29 +161,29 @@ const WINDOW_SKY_FRAG = /* glsl */ `
     float moonCut = smoothstep(0.068, 0.052, length(mp - vec2(0.032, 0.020)));
     float crescent = clamp(moonDisk - moonCut, 0.0, 1.0);
     float moonGlow = exp(-length(mp) * 6.4) * 0.42;
-    eveSky += vec3(1.30, 1.18, 0.92) * crescent * mix(1.55, 1.18, uRainStrength) + vec3(0.30, 0.42, 0.78) * moonGlow;
+    eveSky += vec3(1.30, 1.18, 0.92) * crescent * mix(1.55, 0.92, uRainStrength) + vec3(0.30, 0.42, 0.78) * moonGlow;
 
-    // 2. MORNING SKY (Crisp azure sky -> soft overcast slate-mist when Rain is ON)
+    // 2. MORNING SKY (Crisp azure sky -> distinct cool pewter-slate overcast mist when Rain is ON)
     vec3 mornSky = mix(vec3(0.96, 0.90, 0.78), vec3(0.36, 0.68, 0.97), smoothstep(0.0, 0.62, suv.y));
     mornSky = mix(mornSky, vec3(0.15, 0.44, 0.85), smoothstep(0.58, 1.0, suv.y));
     float cloudM = fbm(vec2(suv.x * 3.2 - uTime * 0.022, suv.y * 4.4 + 1.2));
-    float cloudMaskM = smoothstep(mix(0.45, 0.24, uRainStrength), mix(0.76, 0.64, uRainStrength), cloudM) * smoothstep(0.12, 0.45, suv.y);
-    vec3 mornRainSky = mix(vec3(0.42, 0.48, 0.56), vec3(0.24, 0.31, 0.42), smoothstep(0.0, 0.85, suv.y));
-    mornSky = mix(mornSky, mornRainSky, uRainStrength * 0.72);
-    mornSky = mix(mornSky, mix(vec3(1.16, 1.12, 1.06), vec3(0.54, 0.58, 0.65), uRainStrength * 0.78), cloudMaskM * mix(0.82, 0.92, uRainStrength));
+    float cloudMaskM = smoothstep(mix(0.45, 0.20, uRainStrength), mix(0.76, 0.62, uRainStrength), cloudM) * smoothstep(0.08, 0.42, suv.y);
+    vec3 mornRainSky = mix(vec3(0.36, 0.43, 0.51), vec3(0.18, 0.25, 0.35), smoothstep(0.0, 0.85, suv.y));
+    mornSky = mix(mornSky, mornRainSky, uRainStrength * 0.86);
+    mornSky = mix(mornSky, mix(vec3(1.16, 1.12, 1.06), vec3(0.44, 0.49, 0.56), uRainStrength * 0.86), cloudMaskM * mix(0.82, 0.94, uRainStrength));
 
-    // 3. WEEKEND GOLDEN HOUR SKY (Rose-amber sunset -> moody dusty-plum storm clouds when Rain is ON)
+    // 3. WEEKEND AFTERNOON / GOLDEN HOUR SKY (Amber sunset -> moody slate-plum storm overcast when Rain is ON)
     vec3 wkSky = mix(vec3(1.30, 0.74, 0.38), vec3(0.78, 0.36, 0.40), smoothstep(0.0, 0.50, suv.y));
     wkSky = mix(wkSky, vec3(0.18, 0.28, 0.56), smoothstep(0.45, 1.0, suv.y));
     vec2 sunPos = vec2(0.58, 0.44);
     float sunDist = length((suv - sunPos) * vec2(1.0, 1.20));
-    float sunVis = 1.0 - uRainStrength * 0.72;
+    float sunVis = 1.0 - uRainStrength * 0.84;
     wkSky += vec3(1.55, 1.08, 0.55) * exp(-sunDist * 4.2) * 0.82 * sunVis;
     wkSky += vec3(1.95, 1.60, 1.05) * smoothstep(0.10, 0.02, sunDist) * 0.78 * sunVis;
     float cloudW = fbm(vec2(suv.x * 3.6 - uTime * 0.016, suv.y * 4.2 + 3.4));
-    vec3 wkRainSky = mix(vec3(0.46, 0.34, 0.38), vec3(0.16, 0.20, 0.32), smoothstep(0.0, 0.85, suv.y));
-    wkSky = mix(wkSky, wkRainSky, uRainStrength * 0.65);
-    wkSky = mix(wkSky, mix(vec3(1.24, 0.84, 0.58), vec3(0.42, 0.36, 0.44), uRainStrength * 0.75), smoothstep(mix(0.50, 0.28, uRainStrength), 0.78, cloudW) * smoothstep(0.12, 0.5, suv.y) * mix(0.56, 0.85, uRainStrength));
+    vec3 wkRainSky = mix(vec3(0.36, 0.29, 0.35), vec3(0.14, 0.18, 0.28), smoothstep(0.0, 0.85, suv.y));
+    wkSky = mix(wkSky, wkRainSky, uRainStrength * 0.82);
+    wkSky = mix(wkSky, mix(vec3(1.24, 0.84, 0.58), vec3(0.34, 0.32, 0.40), uRainStrength * 0.86), smoothstep(mix(0.50, 0.24, uRainStrength), 0.76, cloudW) * smoothstep(0.10, 0.48, suv.y) * mix(0.56, 0.90, uRainStrength));
 
     vec3 sky = eveSky * uModeWeights.x + mornSky * uModeWeights.y + wkSky * uModeWeights.z;
 
@@ -196,9 +224,19 @@ const WINDOW_SKY_FRAG = /* glsl */ `
       sky = bldgCol;
     }
 
-    // Fine rain droplet specular glints catching moonlight & warm interior lamp spill
-    vec3 rainGlint = mix(vec3(0.48, 0.62, 0.96), vec3(1.05, 0.78, 0.50), uLampStrength * 0.42);
-    sky += rainGlint * rainVis * 0.24;
+    // Exterior falling silver/moonlit rain streaks + misty depth veil (readable across ALL times of day!)
+    vec3 eveStreakCol = mix(vec3(0.46, 0.60, 0.92), vec3(0.88, 0.74, 0.58), uLampStrength * 0.25);
+    vec3 mornStreakCol = vec3(0.82, 0.89, 0.96);
+    vec3 wkStreakCol = vec3(0.78, 0.74, 0.84);
+    vec3 streakCol = eveStreakCol * uModeWeights.x + mornStreakCol * uModeWeights.y + wkStreakCol * uModeWeights.z;
+    float streakGain = uModeWeights.x * 0.42 + uModeWeights.y * 0.48 + uModeWeights.z * 0.45;
+    sky += streakCol * fallingStreaks * streakGain;
+
+    // Fine rain-on-glass droplet specular glints catching moonlight, daylight & warm interior lamp spill
+    vec3 dayGlassGlint = vec3(0.88, 0.93, 1.0);
+    vec3 nightGlassGlint = mix(vec3(0.56, 0.70, 1.04), vec3(1.08, 0.82, 0.54), uLampStrength * 0.42);
+    vec3 rainGlint = nightGlassGlint * uModeWeights.x + dayGlassGlint * (uModeWeights.y + uModeWeights.z);
+    sky += rainGlint * rainVis * (uModeWeights.x * 0.36 + (uModeWeights.y + uModeWeights.z) * 0.34);
 
     // Subtle glass reflection diagonal & gentle mullion recess shadow
     float glassDiag = smoothstep(0.42, 0.68, wuv.x * 0.6 + wuv.y * 0.4) * 0.028;

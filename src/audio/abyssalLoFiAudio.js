@@ -62,6 +62,7 @@ export class AbyssalLoFiAudioEngine {
     this.reverbDecay = Math.max(0.5, Number(opts.reverbDecay) || 3.6);
     this.defaultDuckLevel = Math.max(0.05, Math.min(1.0, Number(opts.defaultDuckLevel) || 0.28));
     this.defaultVoiceReverbWet = Math.max(0.0, Math.min(1.0, Number(opts.defaultVoiceReverbWet ?? 0.065)));
+    this.rainHighpassHz = Math.max(320, Math.min(520, Number(opts.rainHighpassHz) || 410));
 
     this.ctx = null;
     this.musicMaster = null;        // Independent Lo-Fi music fade-in/out gain (0.0001 <-> 0.82)
@@ -79,6 +80,7 @@ export class AbyssalLoFiAudioEngine {
 
     this.rainPanner = null;
     this.musicPanner = null;
+    this.rainHpFilter = null;       // ~410 Hz high-pass preventing desktop bass rumble masking Rhodes
     this.rainFilter = null;
     this.rainGain = null;
     this.vinylGain = null;
@@ -368,16 +370,16 @@ export class AbyssalLoFiAudioEngine {
 
   _resolveRainTarget() {
     if (this.rainMode === 'off') {
-      return { freq: 420, gain: 0.0001, droplets: false, active: false };
+      return { freq: 520, gain: 0.0001, droplets: false, active: false };
     }
     if (this.rainMode === 'on') {
-      return { freq: 960, gain: 0.165, droplets: true, active: true };
+      return { freq: 1120, gain: 0.105, droplets: true, active: true };
     }
     // 'auto' follows room atmosphere: raining on Evening even if Lo-Fi Music is OFF;
-    // soft room breeze / morning birds only layer subtly while Music is playing.
-    if (this.mode === 'evening') return { freq: 940, gain: 0.16, droplets: true, active: true };
-    if (this.mode === 'morning') return { freq: 560, gain: 0.055, droplets: false, active: this.playing };
-    return { freq: 680, gain: 0.075, droplets: false, active: this.playing };
+    // soft room breeze / morning birds only layer subtly while Music is playing (~64% gain for desktop clarity).
+    if (this.mode === 'evening') return { freq: 1080, gain: 0.102, droplets: true, active: true };
+    if (this.mode === 'morning') return { freq: 660, gain: 0.036, droplets: false, active: this.playing };
+    return { freq: 760, gain: 0.048, droplets: false, active: this.playing };
   }
 
   shouldRainAudioPlay() {
@@ -558,10 +560,15 @@ export class AbyssalLoFiAudioEngine {
     this.rainSource.buffer = this._rainBuffer;
     this.rainSource.loop = true;
 
+    this.rainHpFilter = ctx.createBiquadFilter();
+    this.rainHpFilter.type = 'highpass';
+    this.rainHpFilter.frequency.value = this.rainHighpassHz;
+    if (this.rainHpFilter.Q) this.rainHpFilter.Q.value = 0.707;
+
     this.rainFilter = ctx.createBiquadFilter();
     this.rainFilter.type = 'bandpass';
     this.rainFilter.frequency.value = rainTarget.freq;
-    this.rainFilter.Q.value = 0.68;
+    if (this.rainFilter.Q) this.rainFilter.Q.value = 0.72;
 
     this.rainGain = ctx.createGain();
     this.rainGain.gain.value = rainTarget.gain;
@@ -576,11 +583,12 @@ export class AbyssalLoFiAudioEngine {
     this.lfo2 = ctx.createOscillator();
     this.lfo2.frequency.value = 0.113;
     const lfo2Gain = ctx.createGain();
-    lfo2Gain.gain.value = 0.028;
+    lfo2Gain.gain.value = 0.018;
     this.lfo2.connect(lfo2Gain);
     lfo2Gain.connect(this.rainGain.gain);
 
-    this.rainSource.connect(this.rainFilter);
+    this.rainSource.connect(this.rainHpFilter);
+    this.rainHpFilter.connect(this.rainFilter);
     this.rainFilter.connect(this.rainGain);
     this.rainGain.connect(this.rainPanner);
     this.rainSource.start(now);

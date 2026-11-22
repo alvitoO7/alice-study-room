@@ -39,6 +39,7 @@ let gpuSteam = null;
 let gpuDust = null;
 let emotionPool = null;
 let steamBoost = 0;
+let pendingDprResize = null;
 
 // 2.5D Single-Mesh Alice Portrait handles
 let alicePivotGroup, aliceMotionGroup;
@@ -417,9 +418,10 @@ function _applySmoothedAtmosphere(t, blendDt) {
   liveAtm.radioGlow = expDamp(liveAtm.radioGlow, targetAtm.radioTarget, rate * 1.4, blendDt);
 
   const alpha = blendDt >= 1.0 ? 1.0 : (1 - Math.exp(-blendDt * rate));
-  // Cohesive rainy overcast modulation on Morning & Weekend (clear Evening naturally sharpens night stars!)
+  // Cohesive rainy overcast modulation on Morning & Weekend + subtle misty haze on rainy Evening
+  const eveRain = liveAtm.rain * liveAtm.weights.x;
   const dayRain = liveAtm.rain * (liveAtm.weights.y + liveAtm.weights.z);
-  const rainMist = liveAtm.rain * 0.012;
+  const rainMist = liveAtm.rain * 0.014;
 
   liveAtm.bgColor.lerp(_tBg.setHex(m.bgHex), alpha);
   liveAtm.fogColor.lerp(_tFog.setHex(m.fogHex), alpha);
@@ -430,13 +432,17 @@ function _applySmoothedAtmosphere(t, blendDt) {
       liveAtm.weights.y * 0.40 + liveAtm.weights.z * 0.22,
       liveAtm.weights.y * 0.48 + liveAtm.weights.z * 0.29,
     );
-    scene.background.copy(liveAtm.bgColor).lerp(_tRainSlate, dayRain * 0.55);
-    scene.fog.color.copy(liveAtm.fogColor).lerp(_tRainSlate, dayRain * 0.50);
+    scene.background.copy(liveAtm.bgColor).lerp(_tRainSlate, dayRain * 0.58);
+    scene.fog.color.copy(liveAtm.fogColor).lerp(_tRainSlate, dayRain * 0.52);
+  } else if (eveRain > 0.005) {
+    _tRainSlate.setRGB(0.06, 0.075, 0.14);
+    scene.background.copy(liveAtm.bgColor).lerp(_tRainSlate, eveRain * 0.24);
+    scene.fog.color.copy(liveAtm.fogColor).lerp(_tRainSlate, eveRain * 0.26);
   } else {
     scene.background.copy(liveAtm.bgColor);
     scene.fog.color.copy(liveAtm.fogColor);
   }
-  scene.fog.density = liveAtm.fogDensity + dayRain * 0.014 + rainMist * 0.25;
+  scene.fog.density = liveAtm.fogDensity + dayRain * 0.016 + eveRain * 0.006 + rainMist * 0.28;
 
   const rainSunDim = 1.0 - dayRain * 0.52;
   const rainWinDim = 1.0 - dayRain * 0.24;
@@ -598,10 +604,20 @@ export function initThree() {
   renderer.shadowMap.autoUpdate = false;
   container.appendChild(renderer.domElement);
 
+  let embeddedDesktopIframe = false;
+  if (!survival.isMobile && typeof window !== 'undefined') {
+    try {
+      embeddedDesktopIframe = window.self !== window.top;
+    } catch (_) {
+      embeddedDesktopIframe = true;
+    }
+  }
+
   composer = new AbyssalFilmicComposer(renderer, {
     qualityTier: survival.qualityTier,
     bypassHDR: initialBypassHDR,
     lowRamMode: initialLowRam,
+    embeddedDesktopIframe,
   });
   // Sync state if GPU automatically fell back to bypassHDR (WebGL1 / missing HalfFloat RT)
   if (composer.isBypassingHDR()) {
@@ -680,8 +696,8 @@ export function initThree() {
   // Register ONLY alicePortraitMesh (NOT aliceRimHalo) so alpha-aware hit testing stays exact!
   registerInteractable(alicePortraitMesh, 'alice');
 
-  // Zero-CPU GPU Particles (Mug Steam, Dust Motes, Emotion Pool)
-  gpuSteam = createGpuMugSteam(new THREE.Vector3(0.49, 0.895, 0.34));
+  // Zero-CPU GPU Particles (Mug Steam spawned strictly above 0.902 mug rim, Dust Motes, Emotion Pool)
+  gpuSteam = createGpuMugSteam(new THREE.Vector3(0.49, 0.922, 0.34));
   scene.add(gpuSteam.points);
 
   gpuDust = createGpuDustMotes(110);
@@ -690,9 +706,9 @@ export function initThree() {
   emotionPool = new EmotionParticlePool(48);
   scene.add(emotionPool.points);
 
-  // Dynamic DPR callback from AbyssalSurvivalController (18.5 ms watchdog)
+  // Queue Dynamic DPR resizes so they apply strictly BEFORE composer.render(), never clearing after render!
   survival.onDprChange = (nextDpr) => {
-    resizeStudyRoom(nextDpr);
+    pendingDprResize = nextDpr;
   };
 
   // WebGL context loss/restore guard on canvas
@@ -814,6 +830,7 @@ export function puffExtraSteam() {
   if (state.reducedMotion) return;
   markActiveInteraction();
   steamBoost = 1.0;
+  gpuSteam?.triggerPuff?.();
 }
 
 export function spawnEmotionParticles(type = 'sparkle', count = 5, origin) {
@@ -900,18 +917,41 @@ export function syncAffectiveToSceneAndAudio(affective = state.affective) {
   audioEngine.setAffectiveState(affective);
 }
 
-export function resizeStudyRoom(dpr) {
-  if (!camera || !renderer || !composer) return;
+export function resizeStudyRoom(dpr = survival?.currentDpr, { renderImmediately = true } = {}) {
+  if (!camera || !renderer || !composer) return false;
   const w = Math.max(1, window.innerWidth);
   const h = Math.max(1, window.innerHeight);
   const safeDpr = survival?.clampDprForViewport
     ? survival.clampDprForViewport(dpr, w, h)
     : (Number.isFinite(dpr) ? dpr : 1.0);
-  camera.aspect = w / h;
-  camera.updateProjectionMatrix();
-  renderer.setPixelRatio(safeDpr);
-  renderer.setSize(w, h);
-  composer.setSize(w * safeDpr, h * safeDpr);
+  const targetPxW = Math.max(2, Math.floor(w * safeDpr));
+  const targetPxH = Math.max(2, Math.floor(h * safeDpr));
+  const curDpr = typeof renderer.getPixelRatio === 'function' ? renderer.getPixelRatio() : safeDpr;
+  const curAspect = w / h;
+  const dom = renderer.domElement;
+  const canvasMatches = Boolean(dom && dom.width === targetPxW && dom.height === targetPxH);
+  const dprMatches = Math.abs(curDpr - safeDpr) < 0.005;
+
+  if (Math.abs(camera.aspect - curAspect) > 0.0005) {
+    camera.aspect = curAspect;
+    camera.updateProjectionMatrix();
+  }
+
+  let didResize = false;
+  if (!dprMatches || !canvasMatches) {
+    renderer.setPixelRatio(safeDpr);
+    renderer.setSize(w, h, false);
+    didResize = true;
+  }
+  const composerResized = composer.setSize(targetPxW, targetPxH);
+  if (didResize || composerResized) {
+    if (renderImmediately && scene && !document.hidden) {
+      _syncDirectOutputShaders();
+      composer.render(scene, camera);
+    }
+    return true;
+  }
+  return false;
 }
 
 /**
@@ -1155,7 +1195,14 @@ export function animate(nowMs = performance.now()) {
   updateWallClockHands(new Date());
   appHooks.update3DOverlays?.();
 
-  // 7. Single-MSAA Filmic HDR Composite (or Direct bypassHDR) + 60 FPS Watchdog Tick
+  // 7. Flush any pending dynamic DPR resize strictly BEFORE rendering so the canvas is never left blank!
+  if (pendingDprResize !== null) {
+    const nextDpr = pendingDprResize;
+    pendingDprResize = null;
+    resizeStudyRoom(nextDpr, { renderImmediately: false });
+  }
+
+  // 8. Single-MSAA Filmic HDR Composite (or Direct bypassHDR) + 60 FPS Watchdog Tick
   composer.render(scene, camera);
   survival?.tick(frameDeltaMs / 1000, {
     sceneDrawCalls: composer.lastSceneDrawCalls,

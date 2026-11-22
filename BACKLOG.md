@@ -22,7 +22,7 @@
 
 ---
 
-## Milestone 3 — Abyssal `v3` Engine & Stabilization Pass *(Checkpoint C · Active on `feat/abyssal-v3-engine`, `v2.8.0-beta.2` / `vc18`)*
+## Milestone 3 — Abyssal `v3` Engine & Stabilization Pass *(Checkpoint C · Active on `feat/abyssal-v3-engine`, `v2.8.0-beta.3` / `vc19`)*
 
 ### Core Checkpoint C Integration (`v2.8.0-beta` / `vc17`)
 - [x] Enclosed 3D PBR room architecture (`Et` beveled furniture + Vertex AO) + 10/10 GLSL Window Sky & Rain-on-Glass shader.
@@ -30,14 +30,14 @@
 - [x] Dual-mode (HDR & Fast Direct) 9:16 selfie capture + Rhodes/Reverb/Foley audio layered under 13-clip Voice Pack.
 - [x] **[P2 - Build DX] Versioned build output filenames:** `scripts/build-apk.sh` and `scripts/build-singlefile.mjs` automatically emit `AliceStudyRoom-v<ver>-vc<code>.apk` and `alice_study_room_v<ver>.html`.
 
-### Real-Device Stabilization Pass (`v2.8.0-beta.2` / `vc18` — Ready for Re-Test)
+### Real-Device Stabilization Pass (`v2.8.0-beta.2` / `vc18` → `v2.8.0-beta.3` / `vc19` — Ready for Final Verification)
 - [x] **[Blocker 1 - Mobile RAM]** Reduced mobile WebView RAM footprint without degrading visuals: mobile `10`-slot portrait LRU (`6` in Low-RAM), `1.45 MP` mobile pixel cap (`1.1 MP` Low-RAM), Tier 1 `2× MSAA` HDR FBO, `512×512` mobile shadow maps, `256×256` mobile PBR maps, no-mipmap portraits with explicit `THREE.LinearFilter` (WebGL2 safe), skipped redundant WebP/thumb encodes & `rawImage` retention on prebuilt Alice portraits, immediate Canvas2D backing-store release on cutout finish & LRU eviction, bounded `starterCache` (`4`), and cached shorter `6s` rain / `5s` vinyl PCM buffers.
-- [x] **[Blocker 2 - Swap Lag & Black Blinks]** Eliminated outfit-swap freezes, rapid-pose black blinks, and laptop-tap black stutter: pre-upload textures via `renderer.initTexture(tex)` BEFORE assigning `uTexCurr`, removed shadow-map re-bakes & redundant geometry rebuilds from `applyPortraitTextureToBillboard()`, deduplicated in-flight prebuilt hydrations, added cancellable `outfitSwitchSeq` sequential idle pre-warming, debounced `scheduleExpressionUIRender()`, and skipped offscreen Plutchik SVG DOM rebuilds while the Face sheet is closed.
+- [x] **[Blocker 2 - Swap Lag & Black Blinks]** Eliminated outfit-swap freezes, rapid-pose black blinks, laptop-tap black stutter, and desktop Gemini Canvas DPR/resize black blinks: pre-upload textures via `renderer.initTexture(tex)` BEFORE assigning `uTexCurr`, removed shadow-map re-bakes & redundant geometry rebuilds from `applyPortraitTextureToBillboard()`, deduplicated in-flight prebuilt hydrations, added cancellable `outfitSwitchSeq` sequential idle pre-warming, queued DPR resizes (`pendingDprResize`) strictly BEFORE `composer.render()`, added `2s`/`6s` DPR cooldowns + `12.5 ms` step-up hysteresis + `0.05` deadband, capped embedded desktop iframes at `2× MSAA` (retaining 4-level Karis bloom), skipped unchanged `setSize()` FBO reallocations, and rendered synchronously after external resizes.
 - [x] **[Blocker 3 - Dorm Room Reverb]** Replaced cave-like `4.5s` hall reverb with a cozy `0.85s` dorm room impulse (`reverbDecay: 3.6`, warm `2.2 kHz` LP damping, gentler return `0.34` / ambient send `0.24`, and subtle `5–8%` voice wet blend).
-- [x] **[Blocker 4 - Mug Steam]** Softened idle mug steam to delicate faint wisps (`16` particles, `0.042` idle alpha) with a crisp interactive puff burst on mug tap (`+0.24` alpha, `+1.15×` size, smooth `0.45` decay).
+- [x] **[Blocker 4 - Mug Steam]** Spawned steam strictly above the `0.902` ceramic mug rim (`y = 0.922`, `depthTest: true`, `depthWrite: false`) with delicate `16`-wisp idle curl (`0.042` alpha) and dedicated `8`-wisp pre-Abyssal billowing tap puff (`triggerPuff`).
 - [x] **[Blocker 5 - Curtain Clipping & Desk Lamp]** Moved curtain rod (`2.26`), brass wall brackets, and drapes (`x = ±0.98`) forward to `z = +0.185` clearing the `+0.16` windowsill lip; angled desk lamp inward (`rotation.y = -0.48` at `(-0.76, 0.782, 0.14)`), disabled `shadeOuter.castShadow`, and aligned `deskLampSpotLight` cleanly beneath the shade mouth onto the workspace.
-- [x] **[Blocker 6 - Decoupled Rain Audio & Rainy Weather]** Split `AbyssalLoFiAudioEngine` into independent `musicMaster` (Lo-Fi Music) and `rainMaster` (Rain `AUTO / ON / OFF`) buses so Rain plays independently with Music OFF (and vice versa), plus cohesive overcast rainy sky/sun-shaft/fog modulation on Morning & Weekend and crisp starry skies on clear Evening.
-- [x] **[Blocker 7 - Alpha-Aware 2.5D Alice Hitbox]** Added compact `64×64` (`4 KB`) `alphaMask` on portrait textures, excluded `aliceRimHalo` from raycasting, and wired `resolveInteractableHit(hits, activeTexture, 0.2)` so transparent margins pass taps straight through to props behind Alice.
+- [x] **[Blocker 6 - Decoupled Rain Audio & Window Scenery]** Split `AbyssalLoFiAudioEngine` into independent `musicMaster` and `rainMaster` buses, added a `410 Hz` high-pass filter & `~64%` gain balance so desktop Rhodes rings clearly alongside rain, added exterior falling `rainStreakCurtain` + misty Night/Evening rain haze and overcast silver streaks on Morning & Weekend Afternoon.
+- [x] **[Blocker 7 - Alpha-Aware Hitbox & Calendar Ghost-Click Guard]** Added compact `64×64` (`4 KB`) `alphaMask` pass-through (`resolveInteractableHit`) excluding `aliceRimHalo`, plus `450 ms` ghost-click capture guard (`armModalGhostClickGuard` + `preventDefault()`) preventing double-tapped mobile 3D Calendar opens from auto-selecting Monday.
 
 ---
 

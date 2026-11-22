@@ -2221,14 +2221,14 @@ test('Tolerant third-party API emotion parsing (pawan.krd), mobile chat scroll/k
 // CHECKPOINT C (ABYSSAL v3 ENGINE) EVALUATION TESTS (Tests 30-35)
 // =========================================================================
 
-test('AbyssalSurvivalController enforces 2.2 MP desktop cap, 18.5 ms 60 FPS DPR step-down, low-RAM budget & OOM boot watchdog', () => {
+test('AbyssalSurvivalController enforces 2.2 MP desktop cap, 18.5 ms 60 FPS DPR step-down, cooldown anti-ping-pong, low-RAM budget & OOM boot watchdog', () => {
   const { exports: ex, sandbox } = loadRealAppHelpers();
 
   assert.equal(ex.MAX_RENDER_PIXELS, 2_200_000);
   assert.equal(ex.MOBILE_MAX_RENDER_PIXELS, 1_450_000);
   assert.equal(ex.LOW_RAM_MAX_RENDER_PIXELS, 1_100_000);
   assert.equal(ex.STEP_DOWN_FRAME_MS, 18.5);
-  assert.equal(ex.STEP_UP_FRAME_MS, 13.5);
+  assert.equal(ex.STEP_UP_FRAME_MS, 12.5);
 
   // 1. 4K/QHD HiDPI desktop viewport caps DPR so rendered pixels <= 2.2 MP
   sandbox.window.innerWidth = 2560;
@@ -2239,7 +2239,7 @@ test('AbyssalSurvivalController enforces 2.2 MP desktop cap, 18.5 ms 60 FPS DPR 
   assert.ok(renderedPixels <= ex.MAX_RENDER_PIXELS * 1.03, `QHD 2x DPR must stay within 2.2 MP pixel cap (got ${Math.round(renderedPixels)})`);
   assert.equal(ctrl.qualityTier, 0, 'clean first boot starts at Tier 0');
 
-  // 2. Sustained slow frames (>18.5 ms) trigger DPR step-down; sustained fast frames (<13.5 ms) recover upward
+  // 2. Sustained slow frames (>18.5 ms) trigger DPR step-down; cooldown blocks rapid ping-pong; sustained <12.5 ms after cooldown recovers
   sandbox.window.innerWidth = 1280;
   sandbox.window.innerHeight = 720;
   sandbox.window.devicePixelRatio = 2.0;
@@ -2253,8 +2253,13 @@ test('AbyssalSurvivalController enforces 2.2 MP desktop cap, 18.5 ms 60 FPS DPR 
   assert.ok(ctrl.bootCleared, '15+ completed frames clear the OOM boot crash lock');
   const loweredDpr = ctrl.currentDpr;
 
-  for (let i = 0; i < 60; i++) ctrl.tick(0.010); // 10 ms (100 FPS headroom)
-  assert.ok(ctrl.currentDpr > loweredDpr, `sustained 10 ms frames recover DPR upward (${loweredDpr} -> ${ctrl.currentDpr})`);
+  // Within the 6s stepUpCooldownMs window, fast frames must NOT ping-pong DPR right back up
+  for (let i = 0; i < 120; i++) ctrl.tick(0.010); // 1.2s elapsed
+  assert.equal(ctrl.currentDpr, loweredDpr, 'stepUpCooldownMs prevents rapid desktop DPR ping-pong');
+
+  // After >6s of sustained <12.5 ms headroom, DPR recovers gently
+  for (let i = 0; i < 600; i++) ctrl.tick(0.010); // +6.0s elapsed
+  assert.ok(ctrl.currentDpr > loweredDpr, `sustained <12.5 ms frames after cooldown recover DPR upward (${loweredDpr} -> ${ctrl.currentDpr})`);
 
   // 3. Low-RAM mode tightens pixel budget & DPR immediately
   const beforeLowRamDpr = ctrl.currentDpr;
@@ -2630,7 +2635,7 @@ test('AbyssalLoFiAudioEngine uses cozy 0.7-1.0s dorm reverb, 5-8% voice wet, dec
   assert.ok(audio.reverbSeconds >= 0.7 && audio.reverbSeconds <= 1.0, `expected cozy dorm reverbSeconds in 0.7..1.0s, got ${audio.reverbSeconds}`);
   assert.ok(audio.defaultVoiceReverbWet >= 0.05 && audio.defaultVoiceReverbWet <= 0.08, `expected voice reverb wet in 0.05..0.08, got ${audio.defaultVoiceReverbWet}`);
 
-  // 2. Decoupled Rain plays cleanly even when Lo-Fi Music is OFF!
+  // 2. Decoupled Rain plays cleanly even when Lo-Fi Music is OFF, with 380-450 Hz highpass & balanced gain!
   audio.setAtmosphere('morning');
   audio.setRainMode('on', { syncAudio: true, allowUnlock: true });
   assert.equal(audio.rainPlaying, true, 'rain audio starts independently with music OFF');
@@ -2640,7 +2645,15 @@ test('AbyssalLoFiAudioEngine uses cozy 0.7-1.0s dorm reverb, 5-8% voice wet, dec
   assert.equal(audio.convolver.buffer.numberOfChannels, 2, 'reverb impulse is stereo');
   assert.ok(audio.convolver.buffer.duration >= 0.7 && audio.convolver.buffer.duration <= 1.0, 'convolver IR matches 0.7-1.0s cozy dorm tail');
   assert.ok(audio.reverbLp.frequency.value <= 2500, 'reverb LP filter warms high frequencies like a cozy bedroom');
-  assert.ok(audio.rainGain.gain.value >= 0.15, 'rainMode=on forces rain wash even in morning mode');
+  assert.equal(audio.rainHpFilter?.type, 'highpass', 'rain bed inserts dedicated high-pass filter');
+  assert.ok(
+    audio.rainHpFilter?.frequency?.value >= 380 && audio.rainHpFilter?.frequency?.value <= 450,
+    `rain high-pass sits in 380-450 Hz (got ${audio.rainHpFilter?.frequency?.value})`,
+  );
+  assert.ok(
+    audio.rainGain.gain.value >= 0.085 && audio.rainGain.gain.value <= 0.125,
+    `rainMode=on scales gain to ~60-70% of old 0.165 ceiling (got ${audio.rainGain.gain.value})`,
+  );
 
   // 3. Lo-Fi Music starts & stops cleanly without killing forced-ON Rain; Rain OFF stops Rain without killing Music
   audio.startAmbient();
@@ -2688,10 +2701,10 @@ test('AbyssalLoFiAudioEngine uses cozy 0.7-1.0s dorm reverb, 5-8% voice wet, dec
   if (audio.rainStopTimer) clearTimeout(audio.rainStopTimer);
 });
 
-test('Checkpoint C Stabilization Pass versioned outputs (v2.8.0-beta.2 / vc18), Milestones 1-8 docs & strict <1,500-line acyclic module graph', () => {
+test('Checkpoint C Stabilization Pass versioned outputs (v2.8.0-beta.3 / vc19), Milestones 1-8 docs & strict <1,500-line acyclic module graph', () => {
   // 1. Exact versioned build files exist
-  assert.equal(path.basename(distHtmlPath), 'alice_study_room_v2.8.0-beta.2.html');
-  assert.equal(path.basename(distApkPath), 'AliceStudyRoom-v2.8.0-beta.2-vc18.apk');
+  assert.equal(path.basename(distHtmlPath), 'alice_study_room_v2.8.0-beta.3.html');
+  assert.equal(path.basename(distApkPath), 'AliceStudyRoom-v2.8.0-beta.3-vc19.apk');
   assert.ok(fs.existsSync(distHtmlPath), 'versioned single-file HTML must exist');
   assert.ok(fs.existsSync(distApkPath), 'versioned signed APK must exist');
 
@@ -2829,10 +2842,149 @@ test('Stabilization Pass v2.8.0-beta.2: mobile RAM budgets, WebGL2 LinearFilter,
   assert.ok(archSrc.includes('drape.position.set(cx, -0.05, 0.185)'), 'curtains placed forward at z=+0.185 clear of +0.16 windowsill');
   assert.ok(archSrc.includes('lamp.rotation.y = -0.48'), 'desk lamp angled inward toward the study desk');
   assert.ok(archSrc.includes('shadeOuter.castShadow = false'), 'lamp shade does not self-shadow the desk spotlight');
-  assert.ok(steamSrc.includes('const count = 16;') && steamSrc.includes('0.042'), 'idle mug steam uses faint delicate wisps');
+  assert.ok(steamSrc.includes('const idleCount = 16;') && steamSrc.includes('0.042'), 'idle mug steam uses faint delicate wisps');
   assert.ok(skySrc.includes('mornRainSky') && skySrc.includes('wkRainSky') && roomV2Src.includes('rainSunDim'), 'rainy weather casts cohesive overcast sky and dims direct sun');
   assert.ok(eventsSrc.includes('outfitSwitchSeq') && eventsSrc.includes('resolveInteractableHit('), 'eventBindings wires cancellable outfit switching & alpha-aware hitbox');
 });
+
+test('Stabilization Pass v2.8.0-beta.3: desktop Canvas stability, calendar ghost-click guard, rain high-pass balance, rim-safe steam puff & night/day rain streaks', () => {
+  // 1. Desktop Gemini Canvas black-frame blink prevention:
+  //    a) embeddedDesktopIframe caps Tier 0 MSAA at 2x while preserving 4-level bloom, and setSize skips no-op reallocation
+  const postSrc = stripModuleSyntax(fs.readFileSync(path.join(rootDir, 'src', 'engine', 'postProcessing.js'), 'utf8'));
+  const rtCalls = { created: 0, disposed: 0 };
+  const mockThree = {
+    HalfFloatType: 1016,
+    UnsignedByteType: 1009,
+    LinearFilter: 1006,
+    NoToneMapping: 0,
+    ACESFilmicToneMapping: 4,
+    SRGBColorSpace: 'srgb',
+    LinearSRGBColorSpace: 'srgb-linear',
+    Vector2: class { constructor(x = 0, y = 0) { this.x = x; this.y = y; } set(x, y) { this.x = x; this.y = y; } },
+    OrthographicCamera: class {},
+    PlaneGeometry: class { dispose() {} },
+    ShaderMaterial: class { constructor(o) { Object.assign(this, o); } dispose() {} },
+    Mesh: class { constructor(g, m) { this.geometry = g; this.material = m; } },
+    Scene: class { add() {} },
+    WebGLRenderTarget: class {
+      constructor(w, h, opts) { this.width = w; this.height = h; this.options = opts; this.texture = { generateMipmaps: true }; rtCalls.created++; }
+      dispose() { rtCalls.disposed++; }
+    },
+  };
+  const postSandbox = { THREE: mockThree };
+  vm.runInNewContext(`${postSrc}\nglobalThis.AbyssalFilmicComposer = AbyssalFilmicComposer;`, postSandbox);
+  const iframeRenderer = {
+    capabilities: { isWebGL2: true },
+    getContext: () => ({ MAX_SAMPLES: 0x8D57, getExtension: () => ({}), getParameter: () => 4 }),
+    getDrawingBufferSize: (v) => { v.x = 1280; v.y = 720; return v; },
+    setRenderTarget() {},
+    render() {},
+  };
+  const iframeComp = new postSandbox.AbyssalFilmicComposer(iframeRenderer, {
+    qualityTier: 0,
+    bypassHDR: false,
+    embeddedDesktopIframe: true,
+  });
+  assert.equal(iframeComp.msaaSamples, 2, 'desktop embedded iframe caps Tier 0 MSAA to 2x to prevent WebGL2 blit flicker');
+  assert.equal(iframeComp.getStats().rtCount, 9, 'keeps full 4-level Karis bloom on desktop');
+  const createdBeforeNoop = rtCalls.created;
+  assert.equal(iframeComp.setSize(1280, 720), false, 'setSize() skips redundant FBO reallocation when dimensions match');
+  assert.equal(rtCalls.created, createdBeforeNoop, 'zero extra RTs allocated on matching dimensions');
+
+  //    b) studyRoomV2 applies queued DPR changes BEFORE composer.render() (never wiping post-render buffer)
+  const roomV2Src = fs.readFileSync(path.join(rootDir, 'src', 'scene', 'studyRoomV2.js'), 'utf8');
+  assert.ok(roomV2Src.includes('pendingDprResize = nextDpr'), 'onDprChange queues resize instead of wiping buffer after render');
+  const queueIdx = roomV2Src.indexOf('if (pendingDprResize !== null)');
+  const renderIdx = roomV2Src.indexOf('composer.render(scene, camera);', queueIdx);
+  assert.ok(queueIdx > 0 && renderIdx > queueIdx, 'pending DPR resize flushes strictly BEFORE composer.render()');
+
+  // 2. Mobile Calendar ghost-click protection: Monday auto-trigger is blocked during 450ms open guard, allowed afterward
+  const catalogSrc = stripModuleSyntax(fs.readFileSync(path.join(rootDir, 'src', 'character', 'aliceCatalog.js'), 'utf8'));
+  const roomUiRaw = fs.readFileSync(path.join(rootDir, 'src', 'ui', 'roomAndStudioUI.js'), 'utf8');
+  const guardSliceStart = roomUiRaw.indexOf('export function armModalGhostClickGuard(');
+  const guardSliceEnd = roomUiRaw.indexOf('\nexport function getPendingVoiceSlotKey(');
+  assert.ok(guardSliceStart >= 0 && guardSliceEnd > guardSliceStart);
+  const guardSliceSrc = stripModuleSyntax(roomUiRaw.slice(guardSliceStart, guardSliceEnd));
+
+  let fakeNowMs = 1000;
+  let appliedDay = null;
+  let modalHidden = true;
+  const createdButtons = [];
+  const makeClassList = (onToggle) => ({
+    tokens: new Set(['hidden']),
+    add(cls) { this.tokens.add(cls); onToggle?.(cls, true); },
+    remove(cls) { this.tokens.delete(cls); onToggle?.(cls, false); },
+    toggle() {},
+    contains(cls) { return this.tokens.has(cls); },
+  });
+  const schedModalEl = { classList: makeClassList((cls, added) => { if (cls === 'hidden') modalHidden = added; }) };
+  const schedWrapEl = {
+    innerHTML: '',
+    appendChild(btn) { createdButtons.push(btn); },
+  };
+  const uiSandbox = {
+    performance: { now: () => fakeNowMs },
+    state: { uiCooldownUntil: 0, modalGhostGuardUntil: 0, lastAutoSlotId: '' },
+    document: {
+      getElementById: (id) => (id === 'schedule-modal' ? schedModalEl : id === 'schedule-content' ? schedWrapEl : null),
+      querySelectorAll: () => [],
+      createElement: () => ({
+        type: 'button',
+        className: '',
+        innerHTML: '',
+        listeners: {},
+        addEventListener(ev, fn) { this.listeners[ev] = fn; },
+        click() {
+          this.listeners.click?.({ preventDefault() {}, stopPropagation() {} });
+        },
+      }),
+    },
+    getCurrentScheduleSlot: () => ({ tab: 'evening', dayIdx: 1 }),
+    updateClockUI: () => {},
+    applyScheduleItem: (item) => { appliedDay = item.day; },
+    getScheduleItemForDate: () => ({ slotId: 'evening:1' }),
+    showToast: () => {},
+  };
+  vm.runInNewContext(
+    `${catalogSrc}\n${guardSliceSrc}\nglobalThis.openScheduleModal = openScheduleModal;\nglobalThis.isModalGhostClickBlocked = isModalGhostClickBlocked;\nglobalThis.createdButtons = undefined;`,
+    uiSandbox,
+  );
+  uiSandbox.openScheduleModal('evening');
+  assert.equal(modalHidden, false, 'schedule modal opens cleanly');
+  assert.equal(uiSandbox.isModalGhostClickBlocked(fakeNowMs), true, 'ghost-click guard arms immediately on open');
+  assert.ok(createdButtons.length === 7 && createdButtons[0].innerHTML.includes('Monday'), 'renders Monday card first');
+
+  // Immediate ghost click at +120ms after finger lift MUST NOT trigger Monday Evening or close modal!
+  fakeNowMs = 1120;
+  createdButtons[0].click();
+  assert.equal(appliedDay, null, 'ghost click within 450ms window does NOT auto-select Monday');
+  assert.equal(modalHidden, false, 'schedule modal remains open after blocked ghost click');
+
+  // Intentional human tap at +600ms succeeds cleanly
+  fakeNowMs = 1600;
+  createdButtons[0].click();
+  assert.equal(appliedDay, 'Monday Evening', 'real user click after 450ms guard applies selected schedule day');
+  assert.equal(modalHidden, true, 'schedule modal closes after real user selection');
+
+  const eventsSrc = fs.readFileSync(path.join(rootDir, 'src', 'ui', 'eventBindings.js'), 'utf8');
+  assert.ok(
+    eventsSrc.includes('schedModal?.addEventListener(\'click\'') && eventsSrc.includes('e.stopImmediatePropagation?.()'),
+    'eventBindings registers capture-phase click guard on #schedule-modal',
+  );
+
+  // 3. Rim-safe mug steam (y = 0.922 > mug rim 0.902, depthTest: true, dedicated billowing puff)
+  const steamSrc = fs.readFileSync(path.join(rootDir, 'src', 'shaders', 'atmosphereShaders.js'), 'utf8');
+  assert.ok(roomV2Src.includes('new THREE.Vector3(0.49, 0.922, 0.34)'), 'mug steam spawns strictly above 0.902 ceramic mug rim');
+  assert.ok(steamSrc.includes('depthTest: true') && steamSrc.includes('const puffCount = 8;'), 'mug steam uses depthTest and dedicated pre-Abyssal puff burst particles');
+  assert.ok(steamSrc.includes('triggerPuff') && roomV2Src.includes('gpuSteam?.triggerPuff?.()'), 'mug tap fires smooth triggerPuff() without phase jitter');
+
+  // 4. Rainy window scenery across Night/Evening, Morning & Weekend Afternoon
+  const skySrc = fs.readFileSync(path.join(rootDir, 'src', 'shaders', 'windowSkyShader.js'), 'utf8');
+  assert.ok(skySrc.includes('rainStreakCurtain('), 'windowSkyShader renders diagonal exterior falling rain streaks');
+  assert.ok(skySrc.includes('eveRainHaze') && skySrc.includes('mornStreakCol') && skySrc.includes('wkStreakCol'), 'windowSkyShader shows visible rain across Night/Evening, Morning, and Afternoon');
+  assert.ok(roomV2Src.includes('eveRain'), 'studyRoomV2 modulates misty atmosphere when Evening rain is active');
+});
+
 
 
 

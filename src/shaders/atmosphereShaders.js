@@ -80,27 +80,33 @@ export function createVolumetricSunShafts(originPos) {
   return { group, uniforms };
 }
 
-// 2. STATELESS GPU MUG STEAM (Faint delicate idle wisps + crisp interactive tap puff!)
+// 2. STATELESS GPU MUG STEAM (Faint rim-safe idle wisps + soft billowing pre-Abyssal tap puff!)
 export function createGpuMugSteam(originPos) {
-  const count = 16;
+  const idleCount = 16;
+  const puffCount = 8;
+  const totalCount = idleCount + puffCount;
   const geo = new THREE.BufferGeometry();
-  const seeds = new Float32Array(count * 3);
-  const positions = new Float32Array(count * 3);
+  const seeds = new Float32Array(totalCount * 4);
+  const positions = new Float32Array(totalCount * 3);
 
-  for (let i = 0; i < count; i++) {
-    seeds[i * 3] = i / count;
-    seeds[i * 3 + 1] = ((i * 73) % 100) / 100;
-    seeds[i * 3 + 2] = 0.28 + (((i * 31) % 100) / 100) * 0.14;
+  for (let i = 0; i < totalCount; i++) {
+    const isPuff = i >= idleCount;
+    const idx = isPuff ? (i - idleCount) : i;
+    seeds[i * 4] = isPuff ? (idx / puffCount) * 0.28 : i / idleCount;
+    seeds[i * 4 + 1] = ((i * 73) % 100) / 100;
+    seeds[i * 4 + 2] = 0.24 + (((i * 31) % 100) / 100) * 0.12;
+    seeds[i * 4 + 3] = isPuff ? 1.0 : 0.0;
     positions[i * 3] = originPos.x;
     positions[i * 3 + 1] = originPos.y;
     positions[i * 3 + 2] = originPos.z;
   }
 
   geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  geo.setAttribute('aSeed', new THREE.BufferAttribute(seeds, 3));
+  geo.setAttribute('aSeed', new THREE.BufferAttribute(seeds, 4));
 
   const uniforms = {
     uTime: { value: 0 },
+    uPuffTime: { value: -100.0 },
     uBoost: { value: 0 },
     uPixelRatio: { value: 1 },
     uTint: { value: new THREE.Color(0xfff4ea) },
@@ -109,32 +115,68 @@ export function createGpuMugSteam(originPos) {
   const mat = new THREE.ShaderMaterial({
     uniforms,
     vertexShader: /* glsl */ `
-      attribute vec3 aSeed;
+      attribute vec4 aSeed;
       uniform float uTime;
+      uniform float uPuffTime;
       uniform float uBoost;
       uniform float uPixelRatio;
 
       varying float vLife;
       varying float vCurl;
+      varying float vIsPuff;
+      varying float vActive;
 
       void main() {
-        float speed = aSeed.z * (1.0 + uBoost * 0.85);
-        float life = fract(uTime * speed + aSeed.x);
-        vLife = life;
-        vCurl = aSeed.y * 6.2831;
-
+        vIsPuff = aSeed.w;
         float angle = aSeed.y * 6.2831;
-        float spread = (0.008 + life * 0.032) * (1.0 + uBoost * 0.95);
+
+        if (vIsPuff > 0.5) {
+          float age = uTime - uPuffTime - aSeed.x;
+          float dur = 2.05;
+          float p = age / dur;
+          if (p < 0.0 || p >= 1.0) {
+            vActive = 0.0;
+            vLife = 0.0;
+            vCurl = angle;
+            gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+            gl_PointSize = 0.0;
+            return;
+          }
+          vActive = 1.0;
+          vLife = p;
+          vCurl = angle;
+
+          float spread = 0.008 + p * 0.044;
+          vec3 pos = position;
+          pos.x += cos(angle + p * 2.6 + uTime * 0.65) * spread;
+          pos.z += sin(angle + p * 2.3 - uTime * 0.55) * spread;
+          // Strictly start above ceramic rim & expand softly like pre-Abyssal billowing puffs
+          pos.y += 0.012 + p * 0.255;
+
+          vec4 mvPos = modelViewMatrix * vec4(pos, 1.0);
+          gl_Position = projectionMatrix * mvPos;
+          float puffSize = (26.0 + p * 38.0);
+          gl_PointSize = clamp((puffSize * uPixelRatio) / max(0.35, -mvPos.z), 4.0, 96.0);
+          return;
+        }
+
+        vActive = 1.0;
+        // Steady continuous phase prevents idle wisps from jittering on boost
+        float life = fract(uTime * aSeed.z + aSeed.x);
+        vLife = life;
+        vCurl = angle;
+
+        float spread = 0.006 + life * 0.026;
         vec3 p = position;
-        p.x += cos(angle + life * 3.4 + uTime * 0.9) * spread;
-        p.z += sin(angle + life * 2.9 - uTime * 0.8) * spread;
-        p.y += life * (0.16 + uBoost * 0.22);
+        p.x += cos(angle + life * 3.1 + uTime * 0.75) * spread;
+        p.z += sin(angle + life * 2.7 - uTime * 0.68) * spread;
+        // Clear ceramic rim lip completely even with billboard sprite radius
+        p.y += 0.014 + life * 0.165;
 
         vec4 mvPos = modelViewMatrix * vec4(p, 1.0);
         gl_Position = projectionMatrix * mvPos;
-        // Faint delicate idle wisps (16..34) that blossom into a rich puff burst when mug is tapped!
-        float baseSize = (16.0 + life * 18.0) * (1.0 + uBoost * 1.15);
-        gl_PointSize = clamp((baseSize * uPixelRatio) / max(0.35, -mvPos.z), 3.0, 96.0);
+        float baseSize = 15.0 + life * 20.0;
+        gl_PointSize = clamp((baseSize * uPixelRatio) / max(0.35, -mvPos.z), 3.0, 64.0);
       }
     `,
     fragmentShader: /* glsl */ `
@@ -143,21 +185,27 @@ export function createGpuMugSteam(originPos) {
       uniform float uBoost;
       varying float vLife;
       varying float vCurl;
+      varying float vIsPuff;
+      varying float vActive;
 
       void main() {
+        if (vActive < 0.5) discard;
         vec2 uv = gl_PointCoord - 0.5;
         float r = length(uv);
         if (r > 0.5) discard;
-        float ang = atan(uv.y, uv.x) + vCurl + vLife * 2.2;
-        float wisp = 0.82 + 0.18 * sin(ang * 2.0);
-        float soft = exp(-r * r * 16.5) * wisp;
-        float env = sin(vLife * 3.14159) * (1.0 - vLife * 0.30);
-        // Subtle ambient tea wisp (0.042) with strong tap-puff burst (+0.24)
-        float alpha = soft * env * (0.042 + uBoost * 0.24);
+        float ang = atan(uv.y, uv.x) + vCurl + vLife * 2.0;
+        float wisp = 0.85 + 0.15 * sin(ang * 2.0);
+        float soft = exp(-r * r * (vIsPuff > 0.5 ? 12.5 : 16.5)) * wisp;
+        float env = sin(vLife * 3.14159) * (1.0 - vLife * 0.22);
+        // Idle wisps stay delicate (0.042); dedicated puff billows cleanly at ~0.27 peak like pre-Abyssal steam
+        float peakAlpha = vIsPuff > 0.5 ? 0.275 : (0.042 + uBoost * 0.035);
+        float alpha = soft * env * peakAlpha;
+        if (alpha < 0.003) discard;
         gl_FragColor = vec4(uTint, alpha);
       }
     `,
     transparent: true,
+    depthTest: true,
     depthWrite: false,
     toneMapped: false,
   });
@@ -165,7 +213,10 @@ export function createGpuMugSteam(originPos) {
   const points = new THREE.Points(geo, mat);
   points.frustumCulled = false;
   points.renderOrder = 6;
-  return { points, uniforms };
+  const triggerPuff = (atTime) => {
+    uniforms.uPuffTime.value = Number.isFinite(atTime) ? atTime : uniforms.uTime.value;
+  };
+  return { points, uniforms, triggerPuff };
 }
 
 // 3. INFINITE-WRAP GPU SUNLIT DUST MOTES (0 CPU work!)

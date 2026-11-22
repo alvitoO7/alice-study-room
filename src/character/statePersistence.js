@@ -125,6 +125,7 @@ export const state = {
   packRunId: 0,
   selectionSeq: 0,
   uiCooldownUntil: 0,
+  modalGhostGuardUntil: 0,
   packRunning: false,
   generatingSlots: new Set(),
   failedSlots: new Set(),
