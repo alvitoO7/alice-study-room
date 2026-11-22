@@ -1,0 +1,173 @@
+# Alice's Study Room (Mobile 2.5D Edition) — Project History, Design Rationale & Changelog
+
+**Repository:** [alice-study-room](file:///home/antigravity/alice-study-room) · **Current Release:** **v2.6.2 (`versionCode 14`)** · **Verification Suite:** [evaluation.test.mjs](file:///home/antigravity/alice-study-room/tests/evaluation.test.mjs) (**20/20 tests passing**)  
+**Deliverables:** [AliceStudyRoom-v2.apk](file:///home/antigravity/alice-study-room/dist/AliceStudyRoom-v2.apk) (`3.2 MB`) · [alice_s_study_room_mobile_2_5d_edition.html](file:///home/antigravity/alice-study-room/dist/alice_s_study_room_mobile_2_5d_edition.html) (`3.7 MB`)  
+**Forward Roadmap:** [docs/offline_emotion_and_local_llm_roadmap.md](file:///home/antigravity/alice-study-room/docs/offline_emotion_and_local_llm_roadmap.md)
+
+---
+
+## 1. Project Genesis & Core Design Philosophy
+
+### 1.1 The Original Vision (`v1.0.0` Prototype)
+Alice's Study Room began as an ambitious single-file HTML prototype ([alice_s_study_room_mobile_2_5d_edition.html](file:///home/antigravity/upload/alice_s_study_room_mobile_2_5d_edition.html), `911 KB`, `4,682` lines) created for **Gemini Canvas**. The goal was to build a cozy, tactile virtual dorm study room where an AI companion—**Alice**, a witty Indonesian undergraduate student with a jet-black bob, blunt bangs, winged eyeliner, and ruby-crimson eyes—sits at her desk to study, chat, react emotionally, and take 9:16 selfies with the user.
+
+### 1.2 The Core Architectural Bet: Why "2.5D Billboard" Instead of Full 3D?
+A pivotal early design decision was how to render Alice inside a Three.js 3D room on mobile hardware:
+- **The Problem with Full 3D Characters on Mobile WebGL:** Fully rigged 3D avatars (glTF/VRM with skeletal facial blendshapes, hair physics, and cloth simulation) are heavy to download, expensive on mobile GPUs, hard to customize with a user's own reference photo, and frequently suffer from stiff "uncanny valley" facial expressions.
+- **The 2.5D Solution:** Render the **study room in true 3D** (desk, warm lamp, fairy lights, steaming ceramic tea mug, bookshelves, window sky, dust motes, and orbiting camera), while rendering **Alice as a curved 2.5D chroma-keyed portrait billboard** ([`createCurvedPortraitGeo()`](file:///home/antigravity/alice-study-room/public/index.html#L5507)) that:
+  1. **Curves gently in 3D space** (`PlaneGeometry` deformed along a parabolic Z-curve) so orbiting the camera feels dimensional rather than paper-flat.
+  2. **Relights dynamically** ([`updateAliceRelighting()`](file:///home/antigravity/alice-study-room/public/index.html#L5609)) to match the 3D room's atmosphere (Evening Decompress, Morning Focus, Weekend Golden Hour) and active lights (desk lamp + fairy lights).
+  3. **Breathes and moves procedurally** via emotion-driven kinetics (`breatheRate`, `breatheAmp`, `tilt`, `droop`, `shake`, `hop`, and dual-mesh opacity crossfading).
+  4. **Supports live AI Face Lock** ([`generateExpressionPortrait()`](file:///home/antigravity/alice-study-room/public/index.html#L3848)) by generating studio portraits against a pure `#00FF00` green screen (or `#FF00FF` magenta screen for the green sweater) and stripping the background in real time via a flood-fill + spill-suppression chroma-key pipeline ([`processPortraitCutout()`](file:///home/antigravity/alice-study-room/public/index.html#L2716)).
+
+---
+
+## 2. Evolutionary Timeline at a Glance
+
+```mermaid
+flowchart TD
+    V1["v1.0.0: Gemini Canvas Single-File Prototype (4.7k lines, 37 Red Portraits)"] --> E0["Phase 0: Technical Evaluation & 10-Point Audit"]
+    E0 --> V20["v2.0.0 (vc 1-2): Hardened Core, Zero-CDN Bundle, Node Proxy & Native Android APK"]
+    V20 --> V21["v2.1.0 (vc 3-4): Complete 148-Portrait Offline Wardrobe (4 Outfits x 37 Moods)"]
+    V21 --> V22["v2.2.0 (vc 5-6): Persistent Session & Long-Term Memory System (SharedPreferences)"]
+    V22 --> V23["v2.3.0 (vc 7-8): Multi-Provider AI (Gemini / OpenAI / Claude / Ollama) + Native HTTP Bridge"]
+    V23 --> V24["v2.4.0 (vc 9): 20 Saved API Profiles + Offline Reply Memory Isolation"]
+    V24 --> V25["v2.5.0-2.5.3 (vc 10-11): Rich-Text Chat, 3D Wall Clock & Calendar, Feathered Sunbeam & Auto-Schedule"]
+    V25 --> V26["v2.6.0-2.6.2 (vc 12-14): 13-Clip Voice Pack (37 Slots), Shoulder-Locked 1:1 Framing, JSON Backup & PC/Mobile Landscape"]
+    V26 --> V27["v2.7.0+ (Next): Unified 37-Mood Affective Engine (VAD + Plutchik Decay), Offline PWA & Local LLMs"]
+```
+
+---
+
+## 3. Chronological Changelog & The Thought Behind Every Milestone
+
+### Phase 0 — Initial Evaluation & Architectural Audit ([evaluation.md](file:///home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p/5947ec9e-11fa-4f11-851c-89906ae14a9b/evaluation.md))
+Before writing new features, the original `v1.0.0` prototype was audited statically and in headless Chromium.
+- **Key Findings:**
+  1. **Silent API Failures & 4xx Retry Bug:** Client errors (`HTTP 400/401/403`) were thrown inside the retry `try` block and caught by the backoff loop, wasting ~7 seconds retrying fatal auth errors before silently substituting a canned regex reply—leaving users unaware the AI was offline.
+  2. **Substring Regex False Positives:** [`inferMood()`](file:///home/antigravity/alice-study-room/public/index.html#L7324) lacked word boundaries (`\b`), causing `"What's new?"` to match `ew` (`disgust`), `"I made dinner"` to match `mad` (`anger`), and `"I won't"` to match `won` (`ecstasy`).
+  3. **Mobile GPU & Battery Drain:** A shadow-casting `PointLight` rendered a 6-face cubemap shadow every frame (7 total shadow passes per frame), `preserveDrawingBuffer: true` penalized mobile tile GPUs, and the WebGL loop ran at 60 FPS even when idle or backgrounded.
+  4. **Hard CDN & Canvas Lock-In:** Blocking `cdn.tailwindcss.com` or `jsDelivr` broke the page completely, and `const apiKey = ""` only functioned inside Gemini Canvas.
+  5. **Accessibility & UX Gaps:** Pinch-zoom was locked out (`user-scalable=no`), fonts dropped to `8–11px`, 67 of 68 buttons lacked ARIA attributes, rain audio loops stacked on rapid toggle, and `"Thursday Evening (Now)"` was hardcoded in the schedule.
+
+---
+
+### `v2.0.0` (`versionCode 1–2`) — Production Hardening, Zero-CDN Bundle & Native Android APK
+- **What Changed:**
+  - **Asset Extraction & Dual Build Pipeline:** Extracted 38 base64 images (~74% of HTML size) into `public/assets/`, created a zero-dependency Node.js server & Gemini proxy ([server.mjs](file:///home/antigravity/alice-study-room/server.mjs)), and built [build-singlefile.mjs](file:///home/antigravity/alice-study-room/scripts/build-singlefile.mjs) to compile back to a standalone single-file HTML whenever needed.
+  - **Zero-CDN Vendor Bundle:** Compiled Tailwind CSS locally (`public/vendor/tailwind.css`) and vendored Three.js r160 + `OrbitControls` (`public/vendor/three/`) so the app boots 100% offline.
+  - **All 10 Evaluation Fixes:** Fast-fail on non-429 4xx errors + `Retry-After` + `AbortController` timeouts ([`fetchGeminiWithBackoff()`](file:///home/antigravity/alice-study-room/public/index.html#L3573)); honest `Offline Mode` badge + toast; `\b` word-bounded regexes in [`inferMood()`](file:///home/antigravity/alice-study-room/public/index.html#L7324); rain-loop token cancellation in [`MobileCozyAudio`](file:///home/antigravity/alice-study-room/public/index.html#L3989); removal of point-light shadows + single static shadow bake (`renderer.shadowMap.autoUpdate = false`); `visibilitychange` render/audio pause + idle frame throttling; full WCAG ARIA roles, `:focus-visible`, `>=12px` typography, and `prefers-reduced-motion`.
+  - **Standalone Signed Android APK:** Created a custom native Android WebView wrapper ([MainActivity.java](file:///home/antigravity/alice-study-room/android/java/com/alicestudyroom/app/MainActivity.java), [build-apk.sh](file:///home/antigravity/alice-study-room/scripts/build-apk.sh)) serving bundled assets from `https://appassets.androidplatform.net/` with native gallery selfie saving (`MediaStore` → `Pictures/AliceStudyRoom/`), native file chooser, hardware Back navigation, and `AndroidBridge` API key support (including Vertex AI Express `AQ.` key auto-failover).
+- **The Thought Behind It:**
+  > To move beyond a fragile browser demo, the app needed a **single source of truth (`public/index.html`)** that compiles cleanly into both a **zero-CDN native Android APK** and a **single-file HTML**, while treating mobile battery life and user trust (never faking online AI replies silently) as first-class requirements.
+
+---
+
+### `v2.1.0` (`versionCode 3–4`) — Full 148-Portrait Offline Wardrobe (4 Outfits × 37 Expressions)
+- **What Changed:**
+  - Expanded prebuilt offline portraits from 37 (Red Turtleneck only) to **148 WebP portraits** (`4 outfits × 37 expressions`) in `public/assets/portraits/`:
+    1. **Red Turtleneck** (`37` portraits, `#00FF00` chroma key)
+    2. **Cream Cardigan** (`37` portraits, `#00FF00` chroma key)
+    3. **Denim Jacket** (`37` portraits, `#00FF00` chroma key)
+    4. **Forest Green Sweater** (`37` portraits, `#FF00FF` magenta chroma key to prevent green sweater erosion)
+  - Wired [`PREBUILT_OUTFIT_PORTRAITS`](file:///home/antigravity/alice-study-room/public/index.html#L2380) and [`hydratePrebuiltRedPortrait()`](file:///home/antigravity/alice-study-room/public/index.html#L3154) so all 4 outfits load instantaneously offline across both 5-Core and 32-Plutchik modes.
+- **The Thought Behind It:**
+  > In `v1.0–2.0`, switching Alice's outfit to Cream, Denim, or Green degraded her from a photorealistic 2.5D portrait to a fallback 2D canvas drawing unless the user spent 37 live Gemini Image API calls per outfit. Pre-generating and bundling all 148 portraits made wardrobe changes and schedule outfit transitions instant, free, and 100% offline.
+
+---
+
+### `v2.2.0` (`versionCode 5–6`) — Persistent Session & Long-Term Memory System (`🧠 Alice's Memory`)
+- **What Changed:**
+  - Built a dual-backed storage layer ([`storageGet()`](file:///home/antigravity/alice-study-room/public/index.html#L1913), [`storageSet()`](file:///home/antigravity/alice-study-room/public/index.html#L1925)) that writes atomically to both `localStorage` and Android native `SharedPreferences` (`AndroidBridge.getPersistentItem` / `setPersistentItem`).
+  - Added **Long-Term Memory extraction & management** ([`addMemories()`](file:///home/antigravity/alice-study-room/public/index.html#L1972), [`buildMemoryPromptBlock()`](file:///home/antigravity/alice-study-room/public/index.html#L2058)): Alice automatically extracts 0–2 concise third-person facts (`new_memories`) when the user shares lasting personal details (name, major, exams, hobbies, favorites), deduplicating near-identical entries up to 40 memories.
+  - Added the **🧠 Alice's Memory & Session** modal (`#memory-modal`) allowing users to view, manually teach (`+ Add`), delete individual memories, toggle Auto-Remember, clear chat while keeping memories, or reset all data.
+  - Added time-aware welcome-back greetings ([`formatTimeAway()`](file:///home/antigravity/alice-study-room/public/index.html#L2045)).
+- **The Thought Behind It:**
+  > A companion app lives or dies by continuity. Having Alice remember your name, what exam you're studying for, and how you left the desk lamp last night transforms her from a stateless chatbot into a persistent companion. Backing storage with Android `SharedPreferences` ensures memories survive even if Android WebView clears browser cache.
+
+---
+
+### `v2.3.0` (`versionCode 7–8`) — Multi-Provider AI Engine & Native CORS-Free Android HTTP Bridge
+- **What Changed:**
+  - Replaced the Gemini-only chat pipeline with a **3-Provider AI Engine** ([`callActiveChatModel()`](file:///home/antigravity/alice-study-room/public/index.html#L3752)):
+    1. **Google Gemini** (`gemini-3-flash-preview`, `gemini-2.5-flash`, `gemini-2.5-pro`, or any custom model + image model).
+    2. **OpenAI-Compatible APIs** ([`resolveOpenAICompatRequest()`](file:///home/antigravity/alice-study-room/public/index.html#L3727)) with 1-tap presets for **OpenAI, OpenRouter, Groq, DeepSeek, and local Ollama** (`http://127.0.0.1:11434/v1`), plus automatic retry without `response_format` if a custom model returns `HTTP 400`.
+    3. **Anthropic Claude** ([`resolveAnthropicRequest()`](file:///home/antigravity/alice-study-room/public/index.html#L3739)).
+  - Added [`AndroidBridge.httpPostJsonAsync()`](file:///home/antigravity/alice-study-room/android/java/com/alicestudyroom/app/MainActivity.java#L298) in Java so the Android APK executes cross-origin API requests natively on a background thread pool without browser CORS restrictions.
+  - Built the **🤖 AI Model & Provider Settings** modal with Temperature, Max Output Tokens, Custom Persona/Language Instructions, and a live **Test Connection** latency checker.
+- **The Thought Behind It:**
+  > Free or single-provider API keys hit quota limits (`HTTP 429`), and many users prefer specific roleplay models on OpenRouter, ultra-fast inference on Groq, Claude Sonnet, or local models via Ollama. Moving the HTTP transport into Java `HttpURLConnection` on Android eliminated CORS headaches permanently.
+
+---
+
+### `v2.4.0` (`versionCode 9`) — Saved API Profiles & Offline Reply Memory Isolation
+- **What Changed:**
+  - Added **📁 Saved API Profiles** ([`saveCurrentAsAiProfile()`](file:///home/antigravity/alice-study-room/public/index.html#L3263), [`applyAiProfileById()`](file:///home/antigravity/alice-study-room/public/index.html#L3317)): users can save up to 20 named configurations (e.g., *"Gemini Default"*, *"OpenRouter RP"*, *"Groq Fast"*, *"Local Ollama"*), each preserving its own dedicated API key, endpoint, model, and parameters for 1-tap switching.
+  - **Strict Offline Reply Isolation:** Updated [`sendChatMessage()`](file:///home/antigravity/alice-study-room/public/index.html#L7520) and [`saveSessionState()`](file:///home/antigravity/alice-study-room/public/index.html#L2099) so offline fallback replies (`parsed.isFallback === true`) are **never** written to `state.memories`, `state.chatHistory`, or persisted `state.chatLog`.
+- **The Thought Behind It:**
+  > First, users initially thought saving a profile only bookmarked the model name while sharing one global key; binding the API key *inside* each profile made 1-tap provider switching seamless. Second, when an API call failed offline, saving the canned fallback reply into `chatHistory` caused the real LLM to imitate canned one-liners once it came back online and wasted precious memory slots.
+
+---
+
+### `v2.5.0–v2.5.3` (`versionCode 10–11`) — Expanded Rich-Text Chat, 3D Wall Clock & Calendar Station, Feathered Sunbeam & Auto-Schedule
+- **What Changed:**
+  - **Expanded Multi-Line Rich-Text Chat:** Replaced the single-line `<input>` with an auto-resizing multi-line `<textarea>` (`Enter` = newline, `Ctrl/Cmd+Enter` or Send button = submit), added the `⤢` Expand Chat view toggle, and built [`formatChatRichText()`](file:///home/antigravity/alice-study-room/public/index.html#L1868) + a formatting toolbar supporting `**bold**`, `*italic/action*`, `~~strikethrough~~`, `` `inline code` ``, and line breaks with strict XSS HTML escaping.
+  - **Physical 3D Wall Clock & Wall Calendar Station:** Built an interactable 3D analog Wall Clock (`wallClockGroup` with live hour/minute hands) paired side-by-side with a dynamic 3D tear-off Wall Calendar (`wallCalendarMesh` rendering live month, weekday, date number, and schedule slot onto a 2D canvas texture) on the upper-left back wall (`wallTimeStationGroup`, interactable `'time_calendar'`).
+    - **Single-tap:** Alice looks up and speaks the current time, full date, and what she's working on ([`buildTimeAndDateSpeechLine()`](file:///home/antigravity/alice-study-room/public/index.html#L1854)).
+    - **Second tap within 5.5s:** Opens the full **📅 Weekly Schedule** modal.
+  - **Automated Clock-Driven Weekly Schedule:** Added [`syncAutoSchedule()`](file:///home/antigravity/alice-study-room/public/index.html#L7033) (checked every 15s and on tab resume) so Alice automatically transitions her outfit, room atmosphere, and mood across Morning (`05:00–16:59`), Evening (`17:00–04:59`), and Weekend (`Sat/Sun 05:00–16:59`) slots while respecting manual overrides until the next schedule boundary.
+  - **Visual Polish:** Replaced the harsh, untextured rectangular window sunbeam box with a soft radial- and vertical-feathered gradient texture ([`createSunShaftTexture()`](file:///home/antigravity/alice-study-room/public/index.html#L4770)), restored the missing `<span class="toggle-thumb"></span>` knobs on toggle switches, and iteratively tuned the wall decorations + clock/calendar placement away from the window frame based on live device screenshots.
+- **The Thought Behind It:**
+  > Companion chat naturally involves multi-paragraph messages and `*roleplay action cues*`. On the 3D side, putting a digital clock pill in the top HUD crowded small phone screens; turning the clock and calendar into **physical 3D objects hanging on Alice's study room wall** decluttered the UI and rewarded users for exploring the 3D space.
+
+---
+
+### `v2.6.0–v2.6.2` (`versionCode 12–14`) — Emotion Voice Pack System, Shoulder-Locked `1:1` Framing, JSON Backup & Universal Landscape Mode
+- **What Changed:**
+  1. **Alice Emotion Voice Pack System (13 Bundled Clips → 37 Emotion Slots + Custom Pack Upload):**
+     - Processed, silence-trimmed, and loudness-normalized (`-15.4..-19.2 dB` mean) all 13 user-provided vocal cues from `alice_sound.zip` (`annoyance`, `cozy`, `disgust`, `ecstasy`, `excited`, `fear`, `happy`, `joy`, `sadness`, `serenity`, `surprise`, `thinking`, `warm`, `122.6 KB` total) into `public/assets/voices/`.
+     - Built [`resolveVoiceSlot()`](file:///home/antigravity/alice-study-room/public/index.html#L4511) and [`MobileCozyAudio.playEmotionVoice()`](file:///home/antigravity/alice-study-room/public/index.html#L4360) with **37 unique emotion slots** (falling back cleanly to the 13 core clips via [`VOICE_FALLBACK_MAP`](file:///home/antigravity/alice-study-room/public/index.html#L4437)), subtle pitch jitter (`±2.5%`), 650 ms spam protection, and smooth Lo-Fi radio ducking.
+     - Converted `#sheet-face` into a 2-tab **Face & Voice Studio** (`🔒 Face & Pack` | `🎙️ Voice Pack`) with a Chat-header mute button (`🔊`/`🔇`), volume slider, multi-file **Upload Pack** (auto-matching filenames/aliases via [`matchVoiceFilenameToKey()`](file:///home/antigravity/alice-study-room/public/index.html#L4565)), per-slot preview/upload/reset, IndexedDB persistence, and Android WebView multi-file `audio/*` picker support.
+  2. **Shoulder-Locked Portrait Normalization & Widened `1:1` Framing:**
+     - Outpainted all 4 cropped `happy` portraits (`happy.webp`, `cream_happy.webp`, `denim_happy.webp`, `green_happy.webp`) to square `512×512` (`1:1`) so Alice's raised peace-sign hand and elbow are never cut off.
+     - Built [`measurePortraitLandmarks()`](file:///home/antigravity/alice-study-room/public/index.html#L2551) and [`computeNormalizedPortraitTransform()`](file:///home/antigravity/alice-study-room/public/index.html#L2657) inside [`processPortraitCutout()`](file:///home/antigravity/alice-study-room/public/index.html#L2716) to measure Alice's head crown, upper-head width, and bilateral shoulder line directly from the alpha mask and lock every portrait onto a canonical `1:1` (`640×640`) canvas (collapsing shoulder vertical variance across all 148 portraits from `32.5%` down to `2.3%` with zero floating torsos).
+  3. **Portable Memory/Session JSON Export & Import + Native Gemini Canvas HTML Mode (`v2.6.1`):**
+     - Added **Export JSON (`⬇`)**, **Import File (`⬆`)**, and a collapsible **Copy / Paste Backup JSON (Canvas-safe)** panel inside `#memory-modal` ([`buildBackupPayload()`](file:///home/antigravity/alice-study-room/public/index.html#L2165), [`importBackupJson()`](file:///home/antigravity/alice-study-room/public/index.html#L2178)).
+     - Configured [build-singlefile.mjs](file:///home/antigravity/alice-study-room/scripts/build-singlefile.mjs) to inline all 148 portraits + 13 voice MP3s and set `data-canvas-only="true"` (`const apiKey = ""`) so the single-file HTML runs natively on Gemini Canvas with a streamlined **✨ Gemini Canvas AI** modal while the APK retains full multi-provider settings.
+  4. **Universal Side-by-Side Landscape Layout for PC, Tablet & Mobile (`v2.6.2`):**
+     - Added [`isSideBySideLandscape()`](file:///home/antigravity/alice-study-room/public/index.html#L2279), [`getLandscapeSheetWidthPx()`](file:///home/antigravity/alice-study-room/public/index.html#L2287), `body.landscape-side` + `body.landscape-mobile` CSS rules, and horizontal camera framing in [`getResponsiveCameraPreset()`](file:///home/antigravity/alice-study-room/public/index.html#L5126) so any landscape screen (PC monitor, tablet, or rotated phone) docks the active menu on the right while keeping Alice centered and directly interactive on the left.
+- **The Thought Behind It:**
+  > - **Why Vocal Cues over Full TTS?** We evaluated browser `speechSynthesis`, cloud TTS, and custom voice cloning (ElevenLabs/XTTS). Full TTS is either robotic offline or costly/complex online, and even short phrases get repetitive if replayed verbatim on every turn. Short, expressive non-verbal vocal cues (*"hmph"*, *"hehe"*, *"wah!"*, *"hmm..."*) feel natural every time, work 100% offline in `122 KB`, and pair with custom user uploads just like Face Lock.
+  > - **Why Landmark Normalization?** AI-generated portraits naturally vary in zoom and crop height, causing Alice to "jump" or shrink when changing expressions. Measuring her actual head width and bilateral shoulder expansion from the cutout mask aligns all 148 portraits mathematically at cutout time.
+  > - **Why Universal Landscape?** Both mobile landscape and PC desktop windows have wide aspect ratios (`width > height`); docking menus on the right half prevents UI sheets from covering Alice's face on PC and phone alike.
+
+---
+
+## 4. Complete Release & Version Summary Table
+
+| Version | Android `versionCode` | Key Milestone Summary | Automated Tests |
+|---|---|---|---|
+| **`v1.0.0`** | — *(Canvas HTML)* | Original 4,682-line Gemini Canvas prototype (3D study room, 2.5D curved billboard, 37 red portraits, 5-mood & 32-Plutchik wheel, Lo-Fi synth, 9:16 selfie) | — |
+| **`v2.0.0`** | `1–2` | Full evaluation hardening: extracted assets, Node proxy (`server.mjs`), zero-CDN local Tailwind/Three.js bundle, 4xx fast-fail + timeouts, word-bounded regexes, WCAG ARIA/zoom, static shadow bake, and standalone signed Android APK | `10 / 10` |
+| **`v2.1.0`** | `3–4` | Complete 148-portrait offline wardrobe (`4 outfits × 37 expressions`: Red, Cream, Denim, and Magenta-keyed Green Sweater) | `10 / 10` |
+| **`v2.2.0`** | `5–6` | Persistent session & long-term memory system (`🧠 Alice's Memory` modal, auto-extraction, deduplication, time-away greetings, Android `SharedPreferences` bridge) | `11 / 11` |
+| **`v2.3.0`** | `7–8` | Multi-provider AI engine (Gemini, OpenAI-compatible/OpenRouter/Groq/DeepSeek/Ollama, Anthropic Claude) + CORS-free Java `httpPostJsonAsync` bridge | `12 / 12` |
+| **`v2.4.0`** | `9` | Up to 20 Saved API Profiles (with per-profile keys & 1-tap switching) + strict exclusion of offline fallback replies from memory/history | `14 / 14` |
+| **`v2.5.0–2.5.3`** | `10–11` | Expanded multi-line rich-text chat (`**bold**`, `*italic*`, `~~strike~~`, `` `code` ``), physical 3D Wall Clock & Calendar station, feathered window sunbeam, and automated weekly schedule | `16 / 16` |
+| **`v2.6.0`** | `12` | 13-clip bundled Voice Pack mapped across 37 emotion slots + custom Voice Pack Studio, shoulder-locked `1:1` portrait normalization, outpainted `happy` portraits, and mobile landscape mode | `19 / 19` |
+| **`v2.6.1`** | `13` | Portable Memory/Session JSON Export & Import (File + Canvas-safe Copy/Paste) + native Gemini Canvas-only HTML mode (`data-canvas-only="true"`) | `20 / 20` |
+| **`v2.6.2`** | `14` *(Current)* | Universal side-by-side landscape layout extended to all landscape viewports (PC monitors, tablets, and mobile phones) | `20 / 20` |
+
+---
+
+## 5. Current Codebase Map (`v2.6.2`)
+
+- **[public/index.html](file:///home/antigravity/alice-study-room/public/index.html)** (`~9,375` lines) — Main application source (HTML UI + CSS + Three.js 3D study room + 2.5D chroma-key & landmark normalizer + Web Audio Lo-Fi synth & 37-slot Voice Pack engine + Multi-Provider AI & Memory/Session manager).
+- **[public/assets/portraits/](file:///home/antigravity/alice-study-room/public/assets/portraits)** — 148 pre-generated chroma-keyed WebP portraits (`4 outfits × 37 expressions`).
+- **[public/assets/voices/](file:///home/antigravity/alice-study-room/public/assets/voices)** — 13 silence-trimmed, loudness-normalized default Alice vocal cue MP3s (`122.6 KB` total).
+- **[public/vendor/](file:///home/antigravity/alice-study-room/public/vendor)** — Precompiled `tailwind.css` + local Three.js r160 ES modules (`zero` runtime CDN dependency).
+- **[android/](file:///home/antigravity/alice-study-room/android)** — Native Android APK project ([MainActivity.java](file:///home/antigravity/alice-study-room/android/java/com/alicestudyroom/app/MainActivity.java) providing `AndroidBridge` for API keys, `SharedPreferences` storage, CORS-free HTTP POST, `MediaStore` selfie saving, and multi-file image/audio/JSON file choosing).
+- **[server.mjs](file:///home/antigravity/alice-study-room/server.mjs)** — Zero-dependency Node.js static server & secure `/api/gemini/:model` proxy.
+- **[scripts/build-apk.sh](file:///home/antigravity/alice-study-room/scripts/build-apk.sh)** & **[scripts/build-singlefile.mjs](file:///home/antigravity/alice-study-room/scripts/build-singlefile.mjs)** — Reproducible builders for `dist/AliceStudyRoom-v2.apk` and `dist/alice_s_study_room_mobile_2_5d_edition.html`.
+- **[tests/evaluation.test.mjs](file:///home/antigravity/alice-study-room/tests/evaluation.test.mjs)** — 20 automated unit & integration tests executing directly against the production code and built artifacts.
+- **[docs/offline_emotion_and_local_llm_roadmap.md](file:///home/antigravity/alice-study-room/docs/offline_emotion_and_local_llm_roadmap.md)** — Master specification for the upcoming `v2.7.0+` Unified 37-Mood Affective Engine (VAD/GEW + 8-Axis Plutchik Decay), Composable Context-Aware Offline Brain, Static Offline PWA (WebLLM / Chrome Nano), and Native Android LiteRT-LM integration.

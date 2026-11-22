@@ -1,0 +1,157 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ANDROID_DIR="$ROOT_DIR/android"
+BUILD_DIR="$ANDROID_DIR/build"
+DIST_DIR="$ROOT_DIR/dist"
+OUT_APK="$DIST_DIR/AliceStudyRoom-v2.apk"
+
+SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/tmp/android-sdk}}"
+ANDROID_JAR="$(ls -1 "$SDK_ROOT"/platforms/android-*/android.jar 2>/dev/null | sort -V | tail -n 1 || true)"
+BT_DIR="$(ls -1d "$SDK_ROOT"/build-tools/* 2>/dev/null | sort -V | tail -n 1 || true)"
+
+if [[ -z "$ANDROID_JAR" || ! -f "$ANDROID_JAR" ]]; then
+  echo "Error: Could not find android.jar under $SDK_ROOT/platforms/" >&2
+  exit 1
+fi
+if [[ -z "$BT_DIR" || ! -x "$BT_DIR/aapt2" ]]; then
+  echo "Error: Could not find Android build-tools (aapt2, d8, zipalign, apksigner) under $SDK_ROOT/build-tools/" >&2
+  exit 1
+fi
+
+AAPT2="$BT_DIR/aapt2"
+D8="$BT_DIR/d8"
+ZIPALIGN="$BT_DIR/zipalign"
+APKSIGNER="$BT_DIR/apksigner"
+
+echo "==> Using Android platform: $ANDROID_JAR"
+echo "==> Using build-tools:      $BT_DIR"
+
+# 1. Clean & prepare build workspace
+rm -rf "$BUILD_DIR"
+mkdir -p "$BUILD_DIR/assets/www" "$BUILD_DIR/gen" "$BUILD_DIR/classes" "$BUILD_DIR/dex" "$DIST_DIR"
+
+# 2. Stage local web app assets (zero CDN dependencies)
+cp -R "$ROOT_DIR/public/assets" "$BUILD_DIR/assets/www/assets"
+cp -R "$ROOT_DIR/public/vendor" "$BUILD_DIR/assets/www/vendor"
+
+# Strip self-hosted proxy attribute for APK so AndroidBridge supplies the Gemini API key directly
+python3 - "$ROOT_DIR/public/index.html" "$BUILD_DIR/assets/www/index.html" <<'PY'
+import sys
+src, dst = sys.argv[1], sys.argv[2]
+with open(src, "r", encoding="utf-8") as f:
+    html = f.read()
+html = html.replace('<html lang="en" data-api-proxy="/api/gemini">', '<html lang="en">')
+with open(dst, "w", encoding="utf-8") as f:
+    f.write(html)
+PY
+
+# 3. Compile Android resources
+echo "==> Compiling resources with aapt2..."
+"$AAPT2" compile --dir "$ANDROID_DIR/res" -o "$BUILD_DIR/res.zip"
+
+# 4. Link resources, manifest, and bundled web assets
+echo "==> Linking APK skeleton with aapt2..."
+"$AAPT2" link \
+  -I "$ANDROID_JAR" \
+  --manifest "$ANDROID_DIR/AndroidManifest.xml" \
+  -A "$BUILD_DIR/assets" \
+  --java "$BUILD_DIR/gen" \
+  --min-sdk-version 24 \
+  --target-sdk-version 34 \
+  --version-code 14 \
+  --version-name 2.6.2 \
+  -o "$BUILD_DIR/unaligned.apk" \
+  "$BUILD_DIR/res.zip"
+
+# 5. Resolve Java sources (allow optional GEMINI_API_KEY env override at build time)
+API_CONFIG_JAVA="$ANDROID_DIR/java/com/alicestudyroom/app/ApiConfig.java"
+if [[ -n "${GEMINI_API_KEY:-}" ]]; then
+  echo "==> Overriding ApiConfig.GEMINI_API_KEY from GEMINI_API_KEY environment variable"
+  mkdir -p "$BUILD_DIR/src_override/com/alicestudyroom/app"
+  API_CONFIG_JAVA="$BUILD_DIR/src_override/com/alicestudyroom/app/ApiConfig.java"
+  python3 - "$API_CONFIG_JAVA" <<'PY'
+import os, sys
+key = os.environ["GEMINI_API_KEY"].replace("\\", "\\\\").replace('"', '\\"')
+with open(sys.argv[1], "w", encoding="utf-8") as f:
+    f.write(f'''package com.alicestudyroom.app;
+
+final class ApiConfig {{
+    private ApiConfig() {{}}
+    static final String GEMINI_API_KEY = "{key}";
+}}
+''')
+PY
+fi
+
+JAVA_FILES=(
+  "$ANDROID_DIR/java/com/alicestudyroom/app/MainActivity.java"
+  "$API_CONFIG_JAVA"
+)
+while IFS= read -r rfile; do
+  JAVA_FILES+=("$rfile")
+done < <(find "$BUILD_DIR/gen" -name '*.java')
+
+echo "==> Compiling Java sources (${#JAVA_FILES[@]} files)..."
+javac --release 11 -cp "$ANDROID_JAR" -d "$BUILD_DIR/classes" "${JAVA_FILES[@]}"
+
+# 6. Dex compiled bytecode
+echo "==> Dexing bytecode with d8..."
+CLASS_FILES=()
+while IFS= read -r cfile; do
+  CLASS_FILES+=("$cfile")
+done < <(find "$BUILD_DIR/classes" -name '*.class')
+
+"$D8" --min-api 24 --lib "$ANDROID_JAR" --output "$BUILD_DIR/dex" "${CLASS_FILES[@]}"
+
+# 7. Inject classes.dex into APK archive
+echo "==> Packaging classes.dex into APK..."
+python3 - "$BUILD_DIR/unaligned.apk" "$BUILD_DIR/dex/classes.dex" <<'PY'
+import sys, zipfile
+apk_path, dex_path = sys.argv[1], sys.argv[2]
+with zipfile.ZipFile(apk_path, "a", compression=zipfile.ZIP_DEFLATED) as zf:
+    zf.write(dex_path, arcname="classes.dex")
+PY
+
+# 8. Align APK on 4-byte boundaries
+echo "==> Aligning APK with zipalign..."
+"$ZIPALIGN" -f -p 4 "$BUILD_DIR/unaligned.apk" "$BUILD_DIR/aligned.apk"
+
+# 9. Generate signing keystore if not present
+KEYSTORE="$ANDROID_DIR/debug.keystore"
+KEY_ALIAS="alicestudyroom"
+KEY_PASS="android"
+if [[ ! -f "$KEYSTORE" ]]; then
+  echo "==> Generating signing keystore at $KEYSTORE..."
+  keytool -genkeypair \
+    -v \
+    -keystore "$KEYSTORE" \
+    -storepass "$KEY_PASS" \
+    -keypass "$KEY_PASS" \
+    -alias "$KEY_ALIAS" \
+    -keyalg RSA \
+    -keysize 2048 \
+    -validity 10000 \
+    -dname "CN=Alice Study Room, OU=Mobile, O=AliceStudyRoom, L=Study, S=Cozy, C=US"
+fi
+
+# 10. Sign APK (v1 + v2 + v3 schemes)
+echo "==> Signing APK with apksigner..."
+"$APKSIGNER" sign \
+  --ks "$KEYSTORE" \
+  --ks-key-alias "$KEY_ALIAS" \
+  --ks-pass "pass:$KEY_PASS" \
+  --key-pass "pass:$KEY_PASS" \
+  --v1-signing-enabled true \
+  --v2-signing-enabled true \
+  --v3-signing-enabled true \
+  --out "$OUT_APK" \
+  "$BUILD_DIR/aligned.apk"
+
+# 11. Verify signature
+echo "==> Verifying APK signature..."
+"$APKSIGNER" verify --verbose "$OUT_APK"
+
+ls -lh "$OUT_APK"
+echo "==> Successfully built signed APK: $OUT_APK"

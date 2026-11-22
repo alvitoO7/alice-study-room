@@ -1,0 +1,1342 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
+import { fileURLToPath } from 'node:url';
+import { createAppServer } from '../server.mjs';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const rootDir = path.resolve(__dirname, '..');
+const publicHtmlPath = path.join(rootDir, 'public', 'index.html');
+const distHtmlPath = path.join(rootDir, 'dist', 'alice_s_study_room_mobile_2_5d_edition.html');
+
+const publicHtml = fs.readFileSync(publicHtmlPath, 'utf8');
+const distHtml = fs.readFileSync(distHtmlPath, 'utf8');
+
+/**
+ * Extracts and evaluates the pure logic functions and MobileCozyAudio class
+ * directly from public/index.html in an isolated VM context so tests run
+ * against the real production code rather than duplicated copies.
+ */
+function loadRealAppHelpers({
+  apiProxy = '/api/gemini',
+  canvasOnly = false,
+  fetchImpl = globalThis.fetch,
+  androidKey = '',
+  storedKey = '',
+  innerWidth = 390,
+  innerHeight = 844,
+} = {}) {
+  const modMatch = publicHtml.match(/<script type="module">([\s\S]*?)<\/script>/);
+  assert.ok(modMatch, 'module script not found');
+  let code = modMatch[1];
+
+  // Strip ESM imports and the DOM-dependent boot/renderer tail; expose helpers for testing
+  code = code
+    .replace(/import\s+\*\s+as\s+THREE\s+from\s+'three';/, '')
+    .replace(/import\s+\{\s*OrbitControls\s*\}\s+from\s+'three\/addons\/controls\/OrbitControls\.js';/, '');
+
+  // Cut out everything from `// 7. PROCEDURAL ROOM TEXTURES` to `// 12. REACTIVE LIVE CHAT`
+  // and from `async function sendChatMessage` to end of script, keeping sections 1, 2, 5, 6, and chat pure helpers.
+  const idx7 = code.indexOf('// 7. PROCEDURAL ROOM TEXTURES');
+  const idx12 = code.indexOf('function inferMood(');
+  const idxSend = code.indexOf('async function sendChatMessage(');
+  assert.ok(idx7 > 0 && idx12 > idx7 && idxSend > idx12, 'expected section markers');
+
+  const sliceA = code.slice(0, idx7);
+  const sliceB = code.slice(idx12, idxSend);
+
+  const mockThree = {
+    Vector2: class { constructor(x = 0, y = 0) { this.x = x; this.y = y; } },
+  };
+
+  const storageMap = new Map();
+  if (storedKey) storageMap.set('alice_gemini_api_key', storedKey);
+  const nativePrefsMap = new Map();
+
+  const androidBridge = androidKey ? {
+    getGeminiApiKey: () => androidKey,
+    getPersistentItem: (k) => (nativePrefsMap.has(k) ? nativePrefsMap.get(k) : ''),
+    setPersistentItem: (k, v) => { nativePrefsMap.set(k, String(v)); return true; },
+    removePersistentItem: (k) => { nativePrefsMap.delete(k); return true; },
+  } : undefined;
+
+  const sandbox = {
+    THREE: mockThree,
+    fetch: fetchImpl,
+    AbortController,
+    URL,
+    atob,
+    TextDecoder,
+    setTimeout,
+    clearTimeout,
+    setInterval,
+    clearInterval,
+    performance: { now: () => Date.now() },
+    window: {
+      ALICE_API_PROXY: undefined,
+      AndroidBridge: androidBridge,
+      localStorage: {
+        getItem: (k) => (storageMap.has(k) ? storageMap.get(k) : null),
+        setItem: (k, v) => storageMap.set(k, String(v)),
+        removeItem: (k) => storageMap.delete(k),
+      },
+      matchMedia: () => ({ matches: false }),
+      AudioContext: undefined,
+      webkitAudioContext: undefined,
+      innerWidth,
+      innerHeight,
+    },
+    document: {
+      documentElement: {
+        dataset: {
+          apiProxy: canvasOnly ? '' : apiProxy,
+          canvasOnly: canvasOnly ? 'true' : undefined,
+        },
+      },
+      createElement: () => ({ getContext: () => ({}) }),
+      getElementById: () => null,
+      querySelectorAll: () => [],
+    },
+    console,
+  };
+
+  const wrapped = `
+    ${sliceA}
+    ${sliceB}
+    globalThis.__EXPORTS__ = {
+      state,
+      SCHEDULE_DATA,
+      getCurrentScheduleSlot,
+      getScheduleItemForDate,
+      formatClockDisplay,
+      buildClockSpeechLine,
+      buildCalendarSpeechLine,
+      escapeHtmlText,
+      formatChatRichText,
+      isCanvasOnlyMode,
+      getEffectiveGeminiKey,
+      resolveGeminiRequest,
+      resolveGeminiUrl,
+      fetchGeminiWithBackoff,
+      loadAiConfig,
+      saveAiConfig,
+      resetAiConfig,
+      loadAiProfiles,
+      saveCurrentAsAiProfile,
+      applyAiProfileById,
+      deleteAiProfileById,
+      getActiveAiProfile,
+      resolveOpenAICompatRequest,
+      resolveAnthropicRequest,
+      callActiveChatModel,
+      inferMood,
+      parseChatReply,
+      getSanitizedChatHistory,
+      MobileCozyAudio,
+      mapPlutchikToStandard,
+      STD_TO_PLUTCHIK,
+      storageGet,
+      storageSet,
+      storageRemove,
+      addMemories,
+      removeMemoryById,
+      extractOfflineMemories,
+      formatTimeAway,
+      buildMemoryPromptBlock,
+      buildSessionPayload,
+      applySessionData,
+      buildBackupPayload,
+      importBackupJson,
+      saveSessionState,
+      restorePersistedState,
+      isPortraitViewport,
+      isSideBySideLandscape,
+      isCompactLandscape,
+      getLandscapeSheetWidthPx,
+      measurePortraitLandmarks,
+      computeNormalizedPortraitTransform,
+      PREBUILT_VOICE_CLIPS,
+      VOICE_FALLBACK_MAP,
+      VOICE_PITCH_HINT,
+      ALL_VOICE_SLOTS,
+      resolveVoiceSlot,
+      matchVoiceFilenameToKey,
+    };
+  `;
+
+  vm.runInNewContext(wrapped, sandbox, { filename: 'public/index.html' });
+  return { exports: sandbox.__EXPORTS__, sandbox, storageMap, nativePrefsMap };
+}
+
+test('Static HTML, performance & accessibility audit (multi-file & single-file)', () => {
+  for (const [name, html] of [['public/index.html', publicHtml], ['dist single-file', distHtml]]) {
+    assert.ok(!/user-scalable=no/i.test(html), `${name}: must allow pinch-zoom`);
+    assert.ok(!/maximum-scale=1/i.test(html), `${name}: must not lock maximum-scale`);
+    assert.equal((html.match(/text-\[(?:8|9|10|11)px\]/g) || []).length, 0, `${name}: no sub-12px font classes`);
+    assert.ok(html.includes('preserveDrawingBuffer: false'), `${name}: preserveDrawingBuffer should be false`);
+    assert.ok(html.includes('renderer.shadowMap.autoUpdate = false'), `${name}: static shadow map bake enabled`);
+    assert.ok(!html.includes('deskSpotLight.castShadow'), `${name}: point light shadow removed`);
+    assert.ok(html.includes('@media (prefers-reduced-motion: reduce)'), `${name}: reduced motion CSS present`);
+    assert.ok(html.includes(':focus-visible'), `${name}: keyboard focus-visible style present`);
+    assert.ok(html.includes('id="btn-toggle-plutchik" type="button" role="switch"'), `${name}: switch role on button`);
+    assert.ok(!html.includes('id="plutchik-toggle-track" class="toggle-track" role="switch"'), `${name}: no nested switch role`);
+    assert.ok(html.includes('id="selfie-preview-modal" role="dialog" aria-modal="true"'), `${name}: selfie modal ARIA`);
+    assert.ok(html.includes('id="schedule-modal" role="dialog" aria-modal="true"'), `${name}: schedule modal ARIA`);
+    assert.ok(html.includes('visibilitychange'), `${name}: visibilitychange handler present`);
+    assert.ok(!html.includes('Thursday Evening (Now)'), `${name}: schedule current day is no longer hardcoded`);
+    assert.ok(html.includes("ctx.globalCompositeOperation = 'source-over';"), `${name}: starter portrait restores source-over composite mode`);
+    assert.ok(!html.includes('ctx.fillRect(0, h * 0.86, w, h * 0.14);'), `${name}: starter portrait does not wipe top 86% with second destination-in fillRect`);
+    for (const id of ['slider-tolerance', 'slider-feather', 'slider-scale', 'slider-voffset', 'slider-curve']) {
+      assert.ok(html.includes(`<label for="${id}">`), `${name}: missing label for ${id}`);
+    }
+  }
+
+  assert.ok(publicHtml.includes('data-api-proxy="/api/gemini"'), 'public/index.html routes to /api/gemini');
+  assert.equal((publicHtml.match(/data:image\/webp;base64,/g) || []).length, 0, 'public/index.html has extracted portraits');
+  assert.ok(!distHtml.includes('data-api-proxy="/api/gemini"'), 'dist single-file strips proxy attribute for Canvas');
+  assert.equal((distHtml.match(/data:image\/webp;base64,/g) || []).length, 148, 'dist single-file embeds all 148 portraits (4 outfits x 37 expressions)');
+  assert.equal((distHtml.match(/data:image\/jpeg;base64,/g) || []).length, 1, 'dist single-file embeds reference jpg');
+});
+
+test('fetchGeminiWithBackoff fails fast on 4xx, retries 429/500, and enforces timeout', async () => {
+  // 1. 403 client error MUST NOT retry
+  let calls = 0;
+  const h403 = loadRealAppHelpers({
+    fetchImpl: async () => {
+      calls++;
+      return { ok: false, status: 403, headers: new Headers() };
+    },
+  });
+  assert.equal(h403.exports.resolveGeminiUrl('gemini-3-flash-preview'), '/api/gemini/gemini-3-flash-preview');
+  await assert.rejects(
+    () => h403.exports.fetchGeminiWithBackoff('gemini-3-flash-preview', {}, { maxRetries: 4, timeoutMs: 2000 }),
+    /HTTP 403/
+  );
+  assert.equal(calls, 1, '403 must not be retried');
+
+  // 2. 429 then 200 retries once and succeeds
+  let retryCalls = 0;
+  const h429 = loadRealAppHelpers({
+    fetchImpl: async () => {
+      retryCalls++;
+      if (retryCalls === 1) {
+        return { ok: false, status: 429, headers: new Headers({ 'Retry-After': '0.05' }) };
+      }
+      return { ok: true, status: 200, json: async () => ({ ok: true }) };
+    },
+  });
+  const res = await h429.exports.fetchGeminiWithBackoff('gemini-3-flash-preview', {}, { maxRetries: 3, timeoutMs: 2000 });
+  assert.deepEqual(res, { ok: true });
+  assert.equal(retryCalls, 2);
+
+  // 3. Hanging request aborts on timeoutMs
+  const hTimeout = loadRealAppHelpers({
+    fetchImpl: (_url, opts) => new Promise((_resolve, reject) => {
+      opts.signal.addEventListener('abort', () => {
+        const err = new Error('Aborted');
+        err.name = 'AbortError';
+        reject(err);
+      });
+    }),
+  });
+  await assert.rejects(
+    () => hTimeout.exports.fetchGeminiWithBackoff('gemini-3-flash-preview', {}, { maxRetries: 1, timeoutMs: 1000 }),
+    (err) => err.isTimeout === true && /timed out/i.test(err.message)
+  );
+});
+
+test('inferMood respects word boundaries and eliminates substring false positives', () => {
+  const { exports: app } = loadRealAppHelpers();
+
+  // Regression cases reported in evaluation (Plutchik 32-emotion mode)
+  assert.notEqual(app.inferMood("What's new?", true), 'disgust');
+  assert.notEqual(app.inferMood('I made dinner tonight', true), 'anger');
+  assert.notEqual(app.inferMood("I won't be able to make it", true), 'ecstasy');
+  assert.equal(app.inferMood('I wonder how stars form', true), 'interest');
+  assert.notEqual(app.inferMood('Download the slides', true), 'sadness');
+  assert.equal(app.inferMood('That was awesome!', true), 'joy');
+
+  // Regression cases (Standard 5-mood mode)
+  assert.equal(app.inferMood("What's new?", false), 'warm');
+  assert.equal(app.inferMood("I won't go", false), 'warm');
+  assert.equal(app.inferMood('I made dinner', false), 'warm');
+
+  // True positives still work accurately
+  assert.equal(app.inferMood('Ew, pineapple on ramen?! 🤢', true), 'disgust');
+  assert.equal(app.inferMood("I'm so mad right now", true), 'anger');
+  assert.equal(app.inferMood('We won the tournament!', true), 'ecstasy');
+  assert.equal(app.inferMood('We won!', false), 'excited');
+  assert.equal(app.inferMood('I aced my exam!! 🎉', true), 'ecstasy');
+  assert.equal(app.inferMood('I feel so sad tonight', true), 'sadness');
+});
+
+test('parseChatReply flags fallback honestly and getSanitizedChatHistory starts with user', () => {
+  const { exports: app } = loadRealAppHelpers();
+
+  const ok = app.parseChatReply('{"expression":"happy","reply":"Great job!"}', 'hi', false);
+  assert.equal(ok.isFallback, false);
+  assert.equal(ok.expression, 'happy');
+  assert.equal(ok.reply, 'Great job!');
+
+  const offline = app.parseChatReply('', "What's new?", true);
+  assert.equal(offline.isFallback, true);
+  assert.equal(offline.expression, 'warm');
+
+  const rawHistory = [
+    { role: 'model', parts: [{ text: 'Welcome!' }] },
+    { role: 'user', parts: [{ text: 'u1' }] },
+    { role: 'model', parts: [{ text: 'm1' }] },
+    { role: 'user', parts: [{ text: 'u2' }] },
+  ];
+  const clean = app.getSanitizedChatHistory(rawHistory, 3);
+  assert.equal(clean[0].role, 'user');
+  assert.equal(clean[0].parts[0].text, 'u1');
+
+  // Even when slice lands on a model turn first, sanitizer drops leading model turn
+  const slicedOnModel = app.getSanitizedChatHistory(rawHistory, 2);
+  assert.equal(slicedOnModel.length, 1);
+  assert.equal(slicedOnModel[0].role, 'user');
+  assert.equal(slicedOnModel[0].parts[0].text, 'u2');
+});
+
+test('getCurrentScheduleSlot maps Date dynamically instead of hardcoding Thursday Evening', () => {
+  const { exports: app } = loadRealAppHelpers();
+  assert.deepEqual({ ...app.getCurrentScheduleSlot(new Date(2026, 10, 16, 10, 0)) }, { tab: 'morning', dayIdx: 1 }); // Mon 10am
+  assert.deepEqual({ ...app.getCurrentScheduleSlot(new Date(2026, 10, 21, 11, 0)) }, { tab: 'weekend', dayIdx: 6 }); // Sat 11am
+  assert.deepEqual({ ...app.getCurrentScheduleSlot(new Date(2026, 10, 18, 20, 0)) }, { tab: 'evening', dayIdx: 3 }); // Wed 8pm
+  assert.deepEqual({ ...app.getCurrentScheduleSlot(new Date(2026, 10, 22, 2, 0)) }, { tab: 'evening', dayIdx: 0 });  // Sun 2am
+});
+
+test('enterSelfieMode uses Plutchik mapping & restores pre-selfie camera, atmosphere preserves manual light toggles, pack skips cached slots', () => {
+  // Verify the real source code paths directly in public/index.html
+  assert.ok(
+    publicHtml.includes("selectExpression(mapExprForMode('happy'), { generateIfMissing: false, silent: true });"),
+    'enterSelfieMode must map happy for Plutchik mode'
+  );
+  assert.ok(
+    publicHtml.includes("transitionCamera(state.preSelfieCameraPreset || 'desk', false);"),
+    'exitSelfieMode must restore previous camera preset'
+  );
+  assert.ok(
+    publicHtml.includes('if (resetLights || !state.userToggledLamp) state.lampOn = defaultLamp;'),
+    'applyAtmosphereMode must preserve manual lamp override'
+  );
+  assert.ok(
+    publicHtml.includes('if (resetLights || !state.userToggledFairy) state.fairyOn = defaultFairy;'),
+    'applyAtmosphereMode must preserve manual fairy light override'
+  );
+  assert.ok(
+    publicHtml.includes('!expressionCache.has(cKey) && !hasPrebuiltRedPortrait(outfitKey, expr.key)'),
+    'generateFiveExpressionPack must skip already cached and prebuilt portraits'
+  );
+  assert.ok(
+    publicHtml.includes('Pack failed: 0/${total} generated'),
+    'generateFiveExpressionPack must report failures accurately instead of claiming success'
+  );
+});
+
+test('MobileCozyAudio never stacks rain loops on rapid stop->start toggle and pauses in background', async () => {
+  const { exports: app, sandbox } = loadRealAppHelpers();
+  const rainSources = [];
+  let suspendedCount = 0;
+  let resumedCount = 0;
+
+  class MockAudioContext {
+    constructor() {
+      this.currentTime = 0;
+      this.sampleRate = 8000;
+      this.state = 'running';
+      this.destination = {};
+    }
+    createGain() {
+      return {
+        gain: {
+          value: 0.0001,
+          cancelScheduledValues() {},
+          setValueAtTime() {},
+          exponentialRampToValueAtTime() {},
+          linearRampToValueAtTime() {},
+        },
+        connect() {},
+      };
+    }
+    createBuffer(_ch, len) {
+      return { getChannelData: () => new Float32Array(len) };
+    }
+    createBufferSource() {
+      const node = {
+        loop: false,
+        started: false,
+        stopped: false,
+        disconnected: false,
+        connect() {},
+        start() { this.started = true; },
+        stop() { this.stopped = true; },
+        disconnect() { this.disconnected = true; },
+      };
+      rainSources.push(node);
+      return node;
+    }
+    createBiquadFilter() {
+      return { type: '', frequency: { value: 0 }, Q: { value: 0 }, connect() {} };
+    }
+    createOscillator() {
+      return { type: '', frequency: { value: 0 }, detune: { value: 0 }, connect() {}, start() {}, stop() {} };
+    }
+    async suspend() {
+      this.state = 'suspended';
+      suspendedCount++;
+    }
+    async resume() {
+      this.state = 'running';
+      resumedCount++;
+    }
+  }
+
+  sandbox.window.AudioContext = MockAudioContext;
+  const audio = new app.MobileCozyAudio();
+
+  audio.startAmbient();
+  assert.equal(rainSources.length, 1);
+  assert.equal(rainSources[0].started, true);
+  assert.equal(rainSources[0].stopped, false);
+
+  // Rapid stop -> start within 50ms (well inside 500ms fade timer)
+  audio.stopAmbient();
+  await new Promise((r) => setTimeout(r, 50));
+  audio.startAmbient();
+  assert.equal(rainSources.length, 2);
+  assert.equal(rainSources[0].stopped, true, 'first rain loop must be stopped immediately on restart');
+  assert.equal(rainSources[1].stopped, false, 'second rain loop must be running');
+
+  // Wait past original 500ms timer to ensure second loop stays alive
+  await new Promise((r) => setTimeout(r, 550));
+  assert.equal(rainSources[1].stopped, false, 'active rain loop must not be stopped by stale timer');
+
+  // Background suspend & resume
+  audio.suspendForBackground();
+  assert.equal(suspendedCount, 1);
+  assert.equal(audio.chordTimer, null);
+  audio.resumeFromBackground();
+  assert.equal(resumedCount, 1);
+  assert.ok(audio.chordTimer !== null);
+
+  // Clean final stop
+  audio.stopAmbient();
+  await new Promise((r) => setTimeout(r, 550));
+  assert.equal(rainSources[1].stopped, true);
+});
+
+test('server.mjs serves extracted assets, blocks traversal, and proxies Gemini securely', async () => {
+  const upstreamCalls = [];
+  const mockUpstreamFetch = async (url, init) => {
+    upstreamCalls.push({ url, init });
+    return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: '{"expression":"happy","reply":"Hi!"}' }] } }] }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  };
+
+  const server = createAppServer({ apiKey: 'TEST_SECRET_KEY', upstreamFetch: mockUpstreamFetch });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  const base = `http://127.0.0.1:${port}`;
+
+  try {
+    // Health check
+    const health = await fetch(`${base}/api/health`).then((r) => r.json());
+    assert.equal(health.ok, true);
+    assert.equal(health.geminiConfigured, true);
+
+    // Static HTML & extracted assets
+    const idxRes = await fetch(`${base}/`);
+    assert.equal(idxRes.status, 200);
+    assert.match(idxRes.headers.get('content-type'), /text\/html/);
+    assert.equal(idxRes.headers.get('x-content-type-options'), 'nosniff');
+
+    const webpRes = await fetch(`${base}/assets/portraits/warm.webp`);
+    assert.equal(webpRes.status, 200);
+    assert.equal(webpRes.headers.get('content-type'), 'image/webp');
+    assert.match(webpRes.headers.get('cache-control'), /immutable/);
+
+    const refRes = await fetch(`${base}/assets/reference.jpg`);
+    assert.equal(refRes.status, 200);
+    assert.equal(refRes.headers.get('content-type'), 'image/jpeg');
+
+    // Path traversal blocked
+    const travRes = await fetch(`${base}/%2e%2e/server.mjs`);
+    assert.ok(travRes.status === 403 || travRes.status === 404);
+
+    // Disallowed model rejected
+    const badModel = await fetch(`${base}/api/gemini/gemini-evil`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}',
+    });
+    assert.equal(badModel.status, 400);
+
+    // Wrong method rejected
+    const badMethod = await fetch(`${base}/api/gemini/gemini-3-flash-preview`);
+    assert.equal(badMethod.status, 405);
+
+    // Invalid JSON rejected
+    const badJson = await fetch(`${base}/api/gemini/gemini-3-flash-preview`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{not-json',
+    });
+    assert.equal(badJson.status, 400);
+
+    // Valid proxy request forwards via x-goog-api-key header (key never in URL)
+    const okRes = await fetch(`${base}/api/gemini/gemini-3-flash-preview`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: 'hello' }] }] }),
+    });
+    assert.equal(okRes.status, 200);
+    const body = await okRes.json();
+    assert.ok(body.candidates?.[0]);
+    assert.equal(upstreamCalls.length, 1);
+    assert.ok(!upstreamCalls[0].url.includes('TEST_SECRET_KEY'), 'API key must not be in upstream URL');
+    assert.equal(upstreamCalls[0].init.headers['x-goog-api-key'], 'TEST_SECRET_KEY');
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+
+  // Missing API key returns 503 cleanly
+  const noKeyServer = createAppServer({ apiKey: '' });
+  await new Promise((resolve) => noKeyServer.listen(0, '127.0.0.1', resolve));
+  const noKeyPort = noKeyServer.address().port;
+  try {
+    const res503 = await fetch(`http://127.0.0.1:${noKeyPort}/api/gemini/gemini-3-flash-preview`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}',
+    });
+    assert.equal(res503.status, 503);
+  } finally {
+    await new Promise((resolve) => noKeyServer.close(resolve));
+  }
+});
+
+test('AndroidBridge key resolution, localStorage override, x-goog-api-key header, and AQ. Vertex fallback', async () => {
+  // 1. AndroidBridge key routes directly to Studio with x-goog-api-key header (key never in URL)
+  const seenCalls = [];
+  const apkApp = loadRealAppHelpers({
+    apiProxy: '',
+    androidKey: 'AQ.TestApkKey1234567890',
+    fetchImpl: async (url, init) => {
+      seenCalls.push({ url, headers: init.headers });
+      return { ok: true, status: 200, json: async () => ({ ok: 'studio' }) };
+    },
+  });
+  const req = apkApp.exports.resolveGeminiRequest('gemini-3-flash-preview');
+  assert.equal(req.source, 'apk');
+  assert.equal(req.url, 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent');
+  assert.equal(req.headers['x-goog-api-key'], 'AQ.TestApkKey1234567890');
+  assert.ok(!req.url.includes('AQ.TestApkKey1234567890'), 'API key must never appear in request URL');
+
+  const studioRes = await apkApp.exports.fetchGeminiWithBackoff('gemini-3-flash-preview', { contents: [] });
+  assert.deepEqual({ ...studioRes }, { ok: 'studio' });
+  assert.equal(seenCalls.length, 1);
+  assert.equal(seenCalls[0].headers['x-goog-api-key'], 'AQ.TestApkKey1234567890');
+
+  // 2. Custom localStorage key overrides both AndroidBridge and server proxy
+  const overrideApp = loadRealAppHelpers({
+    apiProxy: '/api/gemini',
+    androidKey: 'AQ.BundledApkKey',
+    storedKey: 'AIzaCustomUserKey999',
+  });
+  const overrideReq = overrideApp.exports.resolveGeminiRequest('gemini-3.1-flash-image');
+  assert.equal(overrideReq.source, 'custom');
+  assert.equal(overrideReq.headers['x-goog-api-key'], 'AIzaCustomUserKey999');
+
+  // 3. AQ.* key returning 403 on Studio probes Vertex Express once and caches surface
+  const probeUrls = [];
+  const vertexApp = loadRealAppHelpers({
+    apiProxy: '',
+    androidKey: 'AQ.VertexExpressKey',
+    fetchImpl: async (url) => {
+      probeUrls.push(url);
+      if (url.includes('generativelanguage.googleapis.com')) {
+        return { ok: false, status: 403, headers: new Headers() };
+      }
+      return { ok: true, status: 200, json: async () => ({ ok: 'vertex' }) };
+    },
+  });
+  const firstRes = await vertexApp.exports.fetchGeminiWithBackoff('gemini-3-flash-preview', {});
+  assert.deepEqual({ ...firstRes }, { ok: 'vertex' });
+  assert.equal(probeUrls.length, 2);
+  assert.match(probeUrls[0], /generativelanguage\.googleapis\.com/);
+  assert.match(probeUrls[1], /aiplatform\.googleapis\.com/);
+
+  // Subsequent call uses cached vertex-express surface directly
+  await vertexApp.exports.fetchGeminiWithBackoff('gemini-3-flash-preview', {});
+  assert.equal(probeUrls.length, 3);
+  assert.match(probeUrls[2], /aiplatform\.googleapis\.com/);
+});
+
+test('Zero-CDN local vendor bundle and signed Android APK integrity', async () => {
+  // 1. public/index.html has zero runtime CDN dependencies (Tailwind & Three.js are local)
+  assert.ok(!publicHtml.includes('cdn.tailwindcss.com'), 'public/index.html must not load Tailwind Play CDN');
+  assert.ok(!publicHtml.includes('cdn.jsdelivr.net'), 'public/index.html must not load Three.js from CDN');
+  assert.ok(publicHtml.includes('./vendor/tailwind.css'), 'public/index.html loads compiled local Tailwind CSS');
+  assert.ok(publicHtml.includes('./vendor/three/three.module.js'), 'public/index.html loads local Three.js r160');
+  assert.ok(fs.existsSync(path.join(rootDir, 'public', 'vendor', 'tailwind.css')));
+  assert.ok(fs.existsSync(path.join(rootDir, 'public', 'vendor', 'three', 'three.module.js')));
+  assert.ok(fs.existsSync(path.join(rootDir, 'public', 'vendor', 'three', 'addons', 'controls', 'OrbitControls.js')));
+
+  // 2. Single-file dist HTML inlines compiled Tailwind CSS instead of Tailwind Play CDN
+  assert.ok(!distHtml.includes('cdn.tailwindcss.com'), 'dist single-file HTML must inline compiled Tailwind CSS');
+  assert.ok(distHtml.includes('<style id="tailwind-compiled">'), 'dist single-file HTML includes compiled Tailwind CSS');
+
+  // 3. Built APK exists and includes AndroidManifest, classes.dex, local vendor assets, and portraits
+  const apkPath = path.join(rootDir, 'dist', 'AliceStudyRoom-v2.apk');
+  assert.ok(fs.existsSync(apkPath), 'dist/AliceStudyRoom-v2.apk must exist');
+  const apkBytes = fs.readFileSync(apkPath);
+  // ZIP magic header PK\x03\x04
+  assert.equal(apkBytes[0], 0x50);
+  assert.equal(apkBytes[1], 0x4b);
+  assert.equal(apkBytes[2], 0x03);
+  assert.equal(apkBytes[3], 0x04);
+  const apkAscii = apkBytes.toString('latin1');
+  for (const requiredEntry of [
+    'AndroidManifest.xml',
+    'classes.dex',
+    'resources.arsc',
+    'assets/www/index.html',
+    'assets/www/vendor/tailwind.css',
+    'assets/www/vendor/three/three.module.js',
+    'assets/www/vendor/three/addons/controls/OrbitControls.js',
+    'assets/www/assets/reference.jpg',
+    'assets/www/assets/portraits/warm.webp',
+    'assets/www/assets/portraits/cream_warm.webp',
+    'assets/www/assets/portraits/cream_optimism.webp',
+    'assets/www/assets/portraits/denim_warm.webp',
+    'assets/www/assets/portraits/denim_love.webp',
+    'assets/www/assets/portraits/green_thinking.webp',
+    'assets/www/assets/portraits/green_optimism.webp',
+    'res/mipmap-anydpi-v26/ic_launcher.xml',
+  ]) {
+    assert.ok(apkAscii.includes(requiredEntry), `APK missing entry: ${requiredEntry}`);
+  }
+  const webpEntryCount = (apkAscii.match(/assets\/www\/assets\/portraits\/[a-z_]+\.webp/g) || []).length;
+  // Each ZIP entry name appears in both local file header and central directory (2x 148 = 296)
+  assert.ok(webpEntryCount >= 148, `Expected at least 148 WebP portrait entries in APK, found ${webpEntryCount}`);
+});
+
+test('Session persistence and long-term memory system (save, restore, dedup, offline extraction, AndroidBridge)', () => {
+  const { exports: app1, storageMap, nativePrefsMap } = loadRealAppHelpers({ androidKey: 'AQ.TestKey' });
+
+  // 1. Modify room, outfit, mood, Plutchik toggle, sliders, chat, and memories
+  app1.state.mode = 'morning';
+  app1.state.outfit = 'denim';
+  app1.state.expandedEmotions = true;
+  app1.state.expression = 'joy';
+  app1.state.lampOn = false;
+  app1.state.userToggledLamp = true;
+  app1.state.cameraPreset = 'closeup';
+  app1.state.tolerance = 62;
+  app1.state.chatLog.push(
+    { role: 'user', text: 'My name is Alex and I am studying Computer Science', exprKey: null, isOffline: false, ts: 1000 },
+    { role: 'model', text: 'Nice to meet you Alex!', exprKey: 'joy', isOffline: false, ts: 1001 }
+  );
+  app1.state.chatHistory.push(
+    { role: 'user', parts: [{ text: 'My name is Alex and I am studying Computer Science' }] },
+    { role: 'model', parts: [{ text: 'Nice to meet you Alex!' }] }
+  );
+
+  // Add memories & test deduplication
+  const added1 = app1.addMemories(["User's name is Alex", "user's name is alex!", 'Studying Computer Science']);
+  assert.equal(added1.length, 2, 'exact/punctuation duplicates must be skipped');
+  assert.equal(app1.state.memories.length, 2);
+
+  // Offline heuristic extraction works for explicit statements
+  const offlineMems = app1.extractOfflineMemories('Call me Jordan and remember that I love iced matcha');
+  assert.ok(offlineMems.some((m) => m.includes('Jordan')));
+  assert.ok(offlineMems.some((m) => /iced matcha/i.test(m)));
+
+  // parseChatReply extracts new_memories from structured Gemini JSON
+  const parsed = app1.parseChatReply(
+    JSON.stringify({ expression: 'joy', reply: 'Got it!', new_memories: ['Loves cozy lo-fi beats'] }),
+    'I love lo-fi',
+    false
+  );
+  assert.equal(parsed.isFallback, false);
+  assert.deepEqual([...parsed.newMemories], ['Loves cozy lo-fi beats']);
+
+  // Save session state — must write to BOTH native AndroidBridge SharedPreferences and localStorage
+  assert.equal(app1.saveSessionState(), true);
+  assert.ok(nativePrefsMap.has('alice_study_session_v1'), 'session persisted to Android SharedPreferences');
+  assert.ok(nativePrefsMap.has('alice_study_memories_v1'), 'memories persisted to Android SharedPreferences');
+  assert.ok(storageMap.has('alice_study_session_v1'), 'session mirrored in localStorage');
+
+  // 2. Simulate full app close & cold restart into a fresh VM, with ONLY Android SharedPreferences surviving
+  const app2Wrap = loadRealAppHelpers({ androidKey: 'AQ.TestKey' });
+  app2Wrap.nativePrefsMap.set('alice_study_session_v1', nativePrefsMap.get('alice_study_session_v1'));
+  app2Wrap.nativePrefsMap.set('alice_study_memories_v1', nativePrefsMap.get('alice_study_memories_v1'));
+  assert.equal(app2Wrap.exports.restorePersistedState(), true);
+
+  assert.equal(app2Wrap.exports.state.mode, 'morning');
+  assert.equal(app2Wrap.exports.state.outfit, 'denim');
+  assert.equal(app2Wrap.exports.state.expandedEmotions, true);
+  assert.equal(app2Wrap.exports.state.expression, 'joy');
+  assert.equal(app2Wrap.exports.state.lampOn, false);
+  assert.equal(app2Wrap.exports.state.userToggledLamp, true);
+  assert.equal(app2Wrap.exports.state.cameraPreset, 'closeup');
+  assert.equal(app2Wrap.exports.state.tolerance, 62);
+  assert.equal(app2Wrap.exports.state.chatLog.length, 2);
+  assert.equal(app2Wrap.exports.state.chatHistory.length, 2);
+  assert.equal(app2Wrap.exports.state.memories.length, 2);
+
+  // Prompt block includes long-term memories & time-away text
+  const threeHoursLater = Date.parse(app2Wrap.exports.state.lastVisitAt) + 3 * 3600 * 1000;
+  const promptBlock = app2Wrap.exports.buildMemoryPromptBlock(threeHoursLater);
+  assert.match(promptBlock, /3 hours ago/);
+  assert.match(promptBlock, /User's name is Alex/);
+  assert.match(promptBlock, /Studying Computer Science/);
+
+  // Remove individual memory persists cleanly
+  const firstId = app2Wrap.exports.state.memories[0].id;
+  assert.equal(app2Wrap.exports.removeMemoryById(firstId), true);
+  assert.equal(app2Wrap.exports.state.memories.length, 1);
+
+  // Memory modal ARIA check in HTML
+  assert.ok(publicHtml.includes('id="memory-modal" role="dialog" aria-modal="true"'), 'memory modal ARIA present');
+  assert.ok(publicHtml.includes('id="btn-toggle-memory" type="button" role="switch"'), 'memory switch ARIA present');
+});
+
+test('Multi-provider AI settings: Gemini custom model, OpenAI-compatible (with 400 response_format fallback), Anthropic Claude, and native Android HTTP bridge', async () => {
+  const calls = [];
+  const { exports: app, sandbox } = loadRealAppHelpers({
+    apiProxy: '',
+    androidKey: 'AQ.DefaultApkKey',
+    fetchImpl: async (url, init) => {
+      const body = JSON.parse(init.body);
+      calls.push({ url, headers: init.headers, body });
+      if (url.includes('openrouter.ai')) {
+        // Simulate a model rejecting response_format with 400 on first call, succeeding on retry
+        if (body.response_format) {
+          return { ok: false, status: 400, text: async () => 'response_format unsupported' };
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            choices: [{ message: { content: 'Sure! ```json\n{"expression":"happy","reply":"Hi from OpenRouter!","new_memories":["Uses OpenRouter"]}\n```' } }],
+          }),
+        };
+      }
+      if (url.includes('api.anthropic.com')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            content: [{ type: 'text', text: '{"expression":"excited","reply":"Hi from Claude!","new_memories":[]}' }],
+          }),
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          candidates: [{ content: { parts: [{ text: '{"expression":"cozy","reply":"Hi from Gemini 2.5!","new_memories":[]}' }] } }],
+        }),
+      };
+    },
+  });
+
+  // 1. Save custom multi-provider config with per-provider keys
+  app.saveAiConfig({
+    provider: 'gemini',
+    chatModel: 'gemini-2.5-flash',
+    imageModel: 'gemini-2.5-flash-image',
+    baseUrl: '',
+    apiKeys: { gemini: '', openai: 'sk-or-test-key', anthropic: 'sk-ant-test-key' },
+    temperature: 0.65,
+    maxTokens: 768,
+    customSystemPrompt: 'Reply casually.',
+  });
+  const reloaded = app.loadAiConfig();
+  assert.equal(reloaded.chatModel, 'gemini-2.5-flash');
+  assert.equal(reloaded.imageModel, 'gemini-2.5-flash-image');
+  assert.equal(reloaded.apiKeys.openai, 'sk-or-test-key');
+  assert.equal(reloaded.apiKeys.anthropic, 'sk-ant-test-key');
+  assert.equal(reloaded.temperature, 0.65);
+  assert.equal(reloaded.maxTokens, 768);
+
+  // 2. Gemini call uses custom model name, temperature, and maxOutputTokens
+  const gemRaw = await app.callActiveChatModel({
+    sysPrompt: 'System',
+    history: [{ role: 'user', parts: [{ text: 'hello' }] }],
+    allowedExprKeys: ['warm', 'happy', 'cozy', 'thinking', 'excited'],
+    cfg: reloaded,
+  });
+  assert.match(calls[0].url, /models\/gemini-2\.5-flash:generateContent/);
+  assert.equal(calls[0].body.generationConfig.temperature, 0.65);
+  assert.equal(calls[0].body.generationConfig.maxOutputTokens, 768);
+  assert.equal(app.parseChatReply(gemRaw, 'hello', false).expression, 'cozy');
+
+  // 3. OpenAI-compatible (OpenRouter) normalizes URL, adds Bearer + X-Title, retries without response_format on 400
+  const openRouterCfg = {
+    ...reloaded,
+    provider: 'openai',
+    baseUrl: 'https://openrouter.ai/api/v1/',
+    chatModel: 'deepseek/deepseek-chat',
+  };
+  const orRaw = await app.callActiveChatModel({
+    sysPrompt: 'System',
+    history: [{ role: 'user', parts: [{ text: 'hello' }] }],
+    allowedExprKeys: ['warm', 'happy', 'cozy', 'thinking', 'excited'],
+    cfg: openRouterCfg,
+  });
+  assert.equal(calls[1].url, 'https://openrouter.ai/api/v1/chat/completions');
+  assert.equal(calls[1].headers.Authorization, 'Bearer sk-or-test-key');
+  assert.equal(calls[1].headers['X-Title'], "Alice's Study Room");
+  assert.equal(calls[2].body.response_format, undefined, 'retry after 400 omits response_format');
+  const parsedOr = app.parseChatReply(orRaw, 'hello', false);
+  assert.equal(parsedOr.isFallback, false);
+  assert.equal(parsedOr.reply, 'Hi from OpenRouter!');
+  assert.deepEqual([...parsedOr.newMemories], ['Uses OpenRouter']);
+
+  // 4. Anthropic Claude sends x-api-key + anthropic-version + CORS header and parses text block
+  const claudeCfg = {
+    ...reloaded,
+    provider: 'anthropic',
+    baseUrl: 'https://api.anthropic.com/v1',
+    chatModel: 'claude-sonnet-4-20250514',
+  };
+  const claudeRaw = await app.callActiveChatModel({
+    sysPrompt: 'System',
+    history: [{ role: 'user', parts: [{ text: 'hello' }] }],
+    allowedExprKeys: ['warm', 'happy', 'cozy', 'thinking', 'excited'],
+    cfg: claudeCfg,
+  });
+  assert.equal(calls[3].url, 'https://api.anthropic.com/v1/messages');
+  assert.equal(calls[3].headers['x-api-key'], 'sk-ant-test-key');
+  assert.equal(calls[3].headers['anthropic-version'], '2023-06-01');
+  assert.equal(app.parseChatReply(claudeRaw, 'hello', false).expression, 'excited');
+
+  // 5. Native Android CORS-free httpPostJsonAsync bridge path works cleanly with UTF-8 emojis
+  let nativeUsed = false;
+  sandbox.window.AndroidBridge.httpPostJsonAsync = (reqId, url) => {
+    nativeUsed = true;
+    assert.equal(url, 'https://api.deepseek.com/v1/chat/completions');
+    const jsonStr = JSON.stringify({ choices: [{ message: { content: '{"expression":"happy","reply":"Halo dari DeepSeek! ✨","new_memories":[]}' } }] });
+    const b64 = Buffer.from(jsonStr, 'utf8').toString('base64');
+    setTimeout(() => sandbox.window.__ALICE_ON_NATIVE_HTTP__(reqId, 200, '', b64, ''), 5);
+  };
+  const deepseekRaw = await app.callActiveChatModel({
+    sysPrompt: 'System',
+    history: [{ role: 'user', parts: [{ text: 'hi' }] }],
+    allowedExprKeys: ['warm', 'happy', 'cozy', 'thinking', 'excited'],
+    cfg: { ...reloaded, provider: 'openai', baseUrl: 'https://api.deepseek.com/v1', chatModel: 'deepseek-chat' },
+  });
+  assert.equal(nativeUsed, true);
+  assert.equal(app.parseChatReply(deepseekRaw, 'hi', false).reply, 'Halo dari DeepSeek! ✨');
+
+  // 6. AI Settings modal ARIA & labels check
+  assert.ok(publicHtml.includes('id="ai-settings-modal" role="dialog" aria-modal="true"'), 'AI settings modal ARIA present');
+  for (const id of ['ai-chat-model-input', 'ai-image-model-input', 'ai-baseurl-input', 'apikey-input', 'ai-temp-slider', 'ai-tokens-slider', 'ai-custom-prompt']) {
+    assert.ok(publicHtml.includes(`<label for="${id}"`), `AI settings missing label for ${id}`);
+  }
+
+  // 7. Malformed hybrid prose + unquoted JSON tail recovery (from non-Gemini models)
+  app.state.expandedEmotions = true;
+  const hybrid = `*throws pillow at user* Seriously?! Can't you see I'm trying to sleep here? "expression": frustration, "reply": "", "new_memories": ["Likes late-night banter"] }`;
+  const recovered = app.parseChatReply(hybrid, 'wake up', false);
+  assert.equal(recovered.isFallback, false);
+  assert.equal(recovered.expression, 'annoyance');
+  assert.equal(recovered.reply, "*throws pillow at user* Seriously?! Can't you see I'm trying to sleep here?");
+  assert.deepEqual([...recovered.newMemories], ['Likes late-night banter']);
+});
+
+test('Saved API Profiles: per-profile API keys, update-by-name, 1-tap switching, cold restart reload, and deletion', () => {
+  const wrap1 = loadRealAppHelpers({ androidKey: 'AQ.DefaultApkKey' });
+  const app1 = wrap1.exports;
+
+  // Save two distinct OpenAI-compatible profiles with DIFFERENT API keys, base URLs, models, and prompts
+  const res1 = app1.saveCurrentAsAiProfile('OpenRouter DeepSeek', {
+    provider: 'openai',
+    baseUrl: 'https://openrouter.ai/api/v1',
+    chatModel: 'deepseek/deepseek-chat',
+    apiKeys: { gemini: '', openai: 'sk-or-key-111111', anthropic: '' },
+    temperature: 0.7,
+    maxTokens: 512,
+    customSystemPrompt: 'Be witty.',
+  });
+  assert.equal(res1.updated, false);
+
+  const res2 = app1.saveCurrentAsAiProfile('Groq Fast', {
+    provider: 'openai',
+    baseUrl: 'https://api.groq.com/openai/v1',
+    chatModel: 'llama-3.3-70b-versatile',
+    apiKeys: { gemini: '', openai: 'gsk_key_222222', anthropic: '' },
+    temperature: 0.55,
+    maxTokens: 700,
+    customSystemPrompt: 'Be concise.',
+  });
+  assert.equal(res2.updated, false);
+  assert.equal(app1.loadAiProfiles().length, 2);
+
+  // Updating an existing profile by name (case-insensitive) overwrites in-place without duplicating
+  const res1Updated = app1.saveCurrentAsAiProfile('openrouter deepseek', {
+    provider: 'openai',
+    baseUrl: 'https://openrouter.ai/api/v1',
+    chatModel: 'deepseek/deepseek-chat-v3',
+    apiKeys: { gemini: '', openai: 'sk-or-key-111111', anthropic: '' },
+    temperature: 0.65,
+    maxTokens: 640,
+    customSystemPrompt: 'Be witty and concise.',
+  });
+  assert.equal(res1Updated.updated, true);
+  assert.equal(app1.loadAiProfiles().length, 2);
+
+  // Simulate cold restart into fresh VM with ONLY Android SharedPreferences surviving
+  const wrap2 = loadRealAppHelpers({ androidKey: 'AQ.DefaultApkKey' });
+  wrap2.nativePrefsMap.set('alice_ai_config_v1', wrap1.nativePrefsMap.get('alice_ai_config_v1'));
+  wrap2.nativePrefsMap.set('alice_ai_profiles_v1', wrap1.nativePrefsMap.get('alice_ai_profiles_v1'));
+  const app2 = wrap2.exports;
+
+  app2.loadAiConfig();
+  const loadedProfiles = app2.loadAiProfiles();
+  assert.equal(loadedProfiles.length, 2);
+  assert.equal(app2.getActiveAiProfile().name, 'openrouter deepseek');
+
+  // 1-tap switch to Groq Fast swaps endpoint, model, temperature, AND its dedicated API key
+  const groqProfile = loadedProfiles.find((p) => p.name === 'Groq Fast');
+  assert.ok(app2.applyAiProfileById(groqProfile.id));
+  const groqReq = app2.resolveOpenAICompatRequest();
+  assert.equal(groqReq.url, 'https://api.groq.com/openai/v1/chat/completions');
+  assert.equal(groqReq.model, 'llama-3.3-70b-versatile');
+  assert.equal(groqReq.headers.Authorization, 'Bearer gsk_key_222222');
+
+  // Switch back to OpenRouter restores OpenRouter's separate API key cleanly
+  const orProfile = loadedProfiles.find((p) => p.name === 'openrouter deepseek');
+  assert.ok(app2.applyAiProfileById(orProfile.id));
+  const orReq = app2.resolveOpenAICompatRequest();
+  assert.equal(orReq.url, 'https://openrouter.ai/api/v1/chat/completions');
+  assert.equal(orReq.model, 'deepseek/deepseek-chat-v3');
+  assert.equal(orReq.headers.Authorization, 'Bearer sk-or-key-111111');
+
+  // Delete profile removes it cleanly and clears activeProfileId
+  assert.equal(app2.deleteAiProfileById(orProfile.id), true);
+  assert.equal(app2.loadAiProfiles().length, 1);
+  assert.equal(app2.getActiveAiProfile(), null);
+});
+
+test('Offline replies are excluded from memory, chatHistory, and persisted chatLog', () => {
+  const { exports: app, storageMap } = loadRealAppHelpers();
+
+  // 1. Source verification: sendChatMessage guards memory + chatLog + chatHistory behind !parsed.isFallback
+  assert.ok(
+    publicHtml.includes('if (!parsed.isFallback)'),
+    'sendChatMessage must guard persistence behind !parsed.isFallback'
+  );
+  assert.ok(
+    !publicHtml.includes('parsed.isFallback ? extractOfflineMemories(trimmed)'),
+    'sendChatMessage must not extract memories when reply is an offline fallback'
+  );
+
+  // 2. saveSessionState() and restorePersistedState() strip any isOffline messages as defense-in-depth
+  app.state.chatLog = [
+    { role: 'user', text: 'Real message', exprKey: null, isOffline: false, ts: 1000 },
+    { role: 'model', text: 'Real AI reply', exprKey: 'warm', isOffline: false, ts: 1001 },
+    { role: 'model', text: 'Offline fallback reply', exprKey: 'warm', isOffline: true, ts: 1002 },
+  ];
+  app.saveSessionState();
+
+  const savedRaw = JSON.parse(storageMap.get('alice_study_session_v1'));
+  assert.equal(savedRaw.chatLog.length, 2);
+  assert.ok(savedRaw.chatLog.every((m) => !m.isOffline), 'persisted chatLog must not contain offline replies');
+
+  // Even if legacy/tampered storage contains an offline entry, restorePersistedState filters it out
+  savedRaw.chatLog.push({ role: 'model', text: 'Stale offline reply', exprKey: 'warm', isOffline: true, ts: 1003 });
+  storageMap.set('alice_study_session_v1', JSON.stringify(savedRaw));
+  app.state.chatLog = [];
+  app.restorePersistedState();
+  assert.equal(app.state.chatLog.length, 2);
+  assert.ok(app.state.chatLog.every((m) => !m.isOffline), 'restored chatLog must filter out offline replies');
+});
+
+test('Expanded chat rich text formatter supports bold, italic, strike, code, newlines, and escapes XSS', () => {
+  const { exports: app } = loadRealAppHelpers();
+
+  // Bold, italic, bold-italic, strikethrough, inline code, and line breaks
+  const formatted = app.formatChatRichText('***wow*** **bold** *smiles* ~~nope~~ `**literal**`\nLine 2');
+  assert.ok(formatted.includes('<strong class="font-semibold"><em class="italic">wow</em></strong>'));
+  assert.ok(formatted.includes('<strong class="font-semibold">bold</strong>'));
+  assert.ok(formatted.includes('<em class="italic opacity-90">smiles</em>'));
+  assert.ok(formatted.includes('<del class="line-through opacity-75">nope</del>'));
+  assert.ok(formatted.includes('<code class="px-1.5 py-0.5 rounded bg-black/35 font-mono text-amber-200">**literal**</code>'));
+  assert.ok(formatted.includes('<br />Line 2'));
+
+  // Underscore bold & italic respect word boundaries (snake_case untouched)
+  const under = app.formatChatRichText('foo_bar_baz and _italic_ and __bold__');
+  assert.ok(under.includes('foo_bar_baz'), 'snake_case identifiers must not turn italic');
+  assert.ok(under.includes('<em class="italic opacity-90">italic</em>'));
+  assert.ok(under.includes('<strong class="font-semibold">bold</strong>'));
+
+  // XSS payloads are strictly escaped
+  const xss = app.formatChatRichText('<script>alert("xss")</script> **<img src=x onerror=alert(1)>**');
+  assert.ok(!xss.includes('<script>'));
+  assert.ok(!xss.includes('<img'));
+  assert.ok(xss.includes('&lt;script&gt;'));
+
+  // UI elements present in public/index.html
+  assert.ok(publicHtml.includes('id="btn-expand-chat"'), 'expand chat toggle button present');
+  assert.ok(publicHtml.includes('id="chat-format-bar"'), 'rich text format bar present');
+  assert.ok(publicHtml.includes('<textarea') && publicHtml.includes('id="chat-input"'), 'multi-line textarea chat input present');
+});
+
+test('Physical 3D Wall Clock & Calendar, date/time speech, automated weekly schedule, and UI polish', () => {
+  const { exports: app, storageMap } = loadRealAppHelpers();
+
+  // Clock & full date formatting
+  const monMorning = new Date(2026, 10, 16, 9, 5); // Mon Nov 16, 2026 09:05
+  const clockFmt = app.formatClockDisplay(monMorning);
+  assert.equal(clockFmt.compact, 'Mon 09:05');
+  assert.equal(clockFmt.full, 'Monday 09:05');
+  assert.equal(clockFmt.time24, '09:05');
+  assert.equal(clockFmt.time12, '9:05 AM');
+  assert.equal(clockFmt.dateText, 'Monday, November 16, 2026');
+  assert.equal(clockFmt.dateKey, '2026-11-16');
+
+  // Alice's interactive Wall Clock & Wall Calendar speech lines include both time AND date
+  const clockSpeech = app.buildClockSpeechLine(monMorning);
+  assert.ok(clockSpeech.includes('9:05 AM') && clockSpeech.includes('09:05'), 'clock speech mentions time');
+  assert.ok(clockSpeech.includes('Monday, November 16, 2026'), 'clock speech mentions full date');
+
+  const calSpeech = app.buildCalendarSpeechLine(monMorning);
+  assert.ok(calSpeech.includes('Monday, November 16, 2026'), 'calendar speech mentions full date');
+  assert.ok(calSpeech.includes('Monday Morning'), 'calendar speech mentions scheduled day');
+
+  // Automated weekly schedule item lookup across all 3 schedule parts
+  const monItem = app.getScheduleItemForDate(monMorning);
+  assert.equal(monItem.tab, 'morning');
+  assert.equal(monItem.mode, 'morning');
+  assert.equal(monItem.outfit, 'red');
+  assert.equal(monItem.slotId, 'morning:1');
+
+  const wedEvening = app.getScheduleItemForDate(new Date(2026, 10, 18, 21, 30)); // Wed 21:30
+  assert.equal(wedEvening.tab, 'evening');
+  assert.equal(wedEvening.mode, 'evening');
+  assert.equal(wedEvening.outfit, 'green');
+  assert.equal(wedEvening.slotId, 'evening:3');
+
+  const satNoon = app.getScheduleItemForDate(new Date(2026, 10, 21, 12, 0)); // Sat 12:00
+  assert.equal(satNoon.tab, 'weekend');
+  assert.equal(satNoon.mode, 'weekend');
+  assert.equal(satNoon.outfit, 'cream');
+  assert.equal(satNoon.slotId, 'weekend:6');
+
+  const sunLateNight = app.getScheduleItemForDate(new Date(2026, 10, 22, 1, 45)); // Sun 01:45 -> evening:0
+  assert.equal(sunLateNight.tab, 'evening');
+  assert.equal(sunLateNight.slotId, 'evening:0');
+
+  // Session persistence for chatExpanded, autoSchedule, and lastAutoSlotId
+  app.state.chatExpanded = true;
+  app.state.autoSchedule = false;
+  app.state.lastAutoSlotId = 'weekend:6';
+  app.saveSessionState();
+
+  const wrap2 = loadRealAppHelpers();
+  wrap2.storageMap.set('alice_study_session_v1', storageMap.get('alice_study_session_v1'));
+  wrap2.exports.restorePersistedState();
+  assert.equal(wrap2.exports.state.chatExpanded, true);
+  assert.equal(wrap2.exports.state.autoSchedule, false);
+  assert.equal(wrap2.exports.state.lastAutoSlotId, 'weekend:6');
+
+  // Physical 3D paired Wall Clock & Calendar station + feathered sunbeam + UI integrity checks
+  assert.ok(publicHtml.includes("registerInteractable(wallTimeStationGroup, 'time_calendar')"), 'paired 3D clock & calendar registered as unified interactable');
+  assert.ok(publicHtml.includes('map: createSunShaftTexture()'), 'sunShaftMesh uses feathered gradient texture with no harsh rectangular edge');
+  assert.ok(!publicHtml.includes('id="btn-top-clock"'), 'top HUD stays uncrowded without overlapping clock pill');
+  assert.ok(publicHtml.includes('id="autoschedule-toggle-track" class="toggle-track on shrink-0" aria-hidden="true"><span class="toggle-thumb"></span></span>'), 'auto-schedule toggle switch includes thumb knob');
+  assert.ok(publicHtml.includes('id="memory-toggle-track" class="toggle-track on shrink-0" aria-hidden="true"><span class="toggle-thumb"></span></span>'), 'memory toggle switch includes thumb knob');
+  assert.ok(publicHtml.includes('id="btn-toggle-autoschedule"'), 'auto-schedule switch present');
+  assert.ok(publicHtml.includes('id="btn-sync-schedule-now"'), 'sync schedule now button present');
+});
+
+test('Voice Pack system: 13 bundled clips, 37 emotion slots with clean fallback, custom override, and filename matching', () => {
+  const { exports: app, storageMap } = loadRealAppHelpers();
+
+  const bundledKeys = Object.keys(app.PREBUILT_VOICE_CLIPS);
+  assert.equal(bundledKeys.length, 13, '13 bundled Alice vocal clips configured');
+
+  // Verify all 13 MP3 assets exist on disk in public/assets/voices/
+  for (const key of bundledKeys) {
+    const rel = app.PREBUILT_VOICE_CLIPS[key];
+    const absPath = path.join(rootDir, 'public', rel);
+    assert.ok(fs.existsSync(absPath), `missing bundled voice clip: ${rel}`);
+    assert.ok(fs.statSync(absPath).size > 2000, `voice clip too small: ${rel}`);
+  }
+
+  // Verify single-file dist HTML embeds all 13 voice clips as MP3 data URIs
+  assert.equal((distHtml.match(/data:audio\/mpeg;base64,/g) || []).length, 13, 'dist single-file embeds all 13 voice MP3s');
+
+  // Every one of the 37 emotion slots (5 Core + 32 Plutchik) resolves to a playable clip
+  assert.equal(app.ALL_VOICE_SLOTS.length, 37, '37 total emotion voice slots (5 Core + 32 Plutchik)');
+  let directCount = 0;
+  let fallbackCount = 0;
+  for (const slot of app.ALL_VOICE_SLOTS) {
+    const info = app.resolveVoiceSlot(slot.key, new Map());
+    assert.ok(info.url, `slot ${slot.key} must resolve to a non-empty clip URL`);
+    if (info.sourceType === 'default') directCount++;
+    else if (info.sourceType === 'fallback-default') fallbackCount++;
+  }
+  assert.equal(directCount, 13, '13 slots use direct default clips');
+  assert.equal(fallbackCount, 24, '24 remaining slots cleanly fall back to bundled core clips');
+
+  // Specific fallback & custom override checks
+  const angerDefault = app.resolveVoiceSlot('anger', new Map());
+  assert.equal(angerDefault.sourceType, 'fallback-default');
+  assert.equal(angerDefault.resolvedKey, 'annoyance');
+
+  const customMap = new Map([
+    ['annoyance', { key: 'annoyance', name: 'my_hmph.mp3', dataUrl: 'data:audio/mpeg;base64,AAA', updatedAt: 100 }],
+  ]);
+  // Fallback slot inherits custom override of its fallback emotion
+  const angerFallbackCustom = app.resolveVoiceSlot('anger', customMap);
+  assert.equal(angerFallbackCustom.sourceType, 'fallback-custom');
+  assert.equal(angerFallbackCustom.resolvedKey, 'annoyance');
+  assert.equal(angerFallbackCustom.url, 'data:audio/mpeg;base64,AAA');
+
+  // Direct custom upload for 'anger' overrides fallback completely
+  customMap.set('anger', { key: 'anger', name: 'anger_custom.wav', dataUrl: 'data:audio/wav;base64,BBB', updatedAt: 200 });
+  const angerCustom = app.resolveVoiceSlot('anger', customMap);
+  assert.equal(angerCustom.sourceType, 'custom');
+  assert.equal(angerCustom.resolvedKey, 'anger');
+  assert.equal(angerCustom.url, 'data:audio/wav;base64,BBB');
+
+  // Filename matching (exact keys, prefixes/suffixes, aliases)
+  assert.equal(app.matchVoiceFilenameToKey('happy.mp3'), 'happy');
+  assert.equal(app.matchVoiceFilenameToKey('04_alice_annoyance_v2.wav'), 'annoyance');
+  assert.equal(app.matchVoiceFilenameToKey('annoyed.ogg'), 'annoyance');
+  assert.equal(app.matchVoiceFilenameToKey('angry_clip.mp3'), 'anger');
+  assert.equal(app.matchVoiceFilenameToKey('crying.m4a'), 'grief');
+  assert.equal(app.matchVoiceFilenameToKey('random_noise_123.mp3'), null);
+
+  // Voice preference persistence
+  app.state.voiceEnabled = false;
+  app.state.voiceVolume = 0.6;
+  app.saveSessionState();
+  const wrap2 = loadRealAppHelpers();
+  wrap2.storageMap.set('alice_study_session_v1', storageMap.get('alice_study_session_v1'));
+  wrap2.exports.restorePersistedState();
+  assert.equal(wrap2.exports.state.voiceEnabled, false);
+  assert.equal(wrap2.exports.state.voiceVolume, 0.6);
+
+  // Voice Pack Studio DOM elements
+  assert.ok(publicHtml.includes('id="studio-panel-voice"'), 'Voice Pack studio tab panel present');
+  assert.ok(publicHtml.includes('id="btn-toggle-voice-chat"'), 'Chat header voice toggle present');
+  assert.ok(publicHtml.includes('id="voice-pack-file-input"'), 'Bulk voice pack file input present');
+  assert.ok(publicHtml.includes('id="voice-slot-file-input"'), 'Per-slot voice file input present');
+});
+
+test('Portrait framing normalizer locks shoulder height onto wide 1:1 canvas without floating bottoms', () => {
+  const { exports: app } = loadRealAppHelpers();
+
+  function makeSilhouette(w, h, { crownFrac, headWFrac, shoulderFrac, cxFrac = 0.5 }) {
+    const mask = new Float32Array(w * h);
+    const crownY = Math.round(h * crownFrac);
+    const headH = Math.round(h * headWFrac * 1.15);
+    const headRx = (h * headWFrac) * 0.5;
+    const headCy = crownY + headH * 0.5;
+    const shY = Math.round(h * shoulderFrac);
+    const cx = w * cxFrac;
+
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const dx = (x - cx) / headRx;
+        const dy = (y - headCy) / (headH * 0.5);
+        if (dx * dx + dy * dy <= 1.0) {
+          mask[y * w + x] = 1.0;
+          continue;
+        }
+        if (y >= crownY + headH * 0.85 && y < shY && Math.abs(x - cx) <= headRx * 0.35) {
+          mask[y * w + x] = 1.0;
+          continue;
+        }
+        if (y >= shY) {
+          const halfTorso = headRx * 1.9;
+          if (Math.abs(x - cx) <= halfTorso) mask[y * w + x] = 1.0;
+        }
+      }
+    }
+    return mask;
+  }
+
+  // Case 1: Zoomed-in close-up 3:4 portrait
+  const closeMask = makeSilhouette(384, 512, { crownFrac: 0.08, headWFrac: 0.32, shoulderFrac: 0.48, cxFrac: 0.54 });
+  const closeLm = app.measurePortraitLandmarks(closeMask, 384, 512);
+  assert.ok(closeLm, 'measured landmarks for close-up portrait');
+  const closeTf = app.computeNormalizedPortraitTransform(closeLm, 384, 512, 640, 640);
+
+  // Case 2: Zoomed-out wide 1:1 portrait
+  const wideMask = makeSilhouette(512, 512, { crownFrac: 0.22, headWFrac: 0.24, shoulderFrac: 0.62, cxFrac: 0.47 });
+  const wideLm = app.measurePortraitLandmarks(wideMask, 512, 512);
+  assert.ok(wideLm, 'measured landmarks for wide portrait');
+  const wideTf = app.computeNormalizedPortraitTransform(wideLm, 512, 512, 640, 640);
+
+  assert.ok(Math.abs(closeTf.normShoulderY - wideTf.normShoulderY) < 0.04,
+    `normalized shoulder spread too wide: ${closeTf.normShoulderY.toFixed(3)} vs ${wideTf.normShoulderY.toFixed(3)}`);
+  assert.ok(closeTf.normShoulderY >= 0.50 && closeTf.normShoulderY <= 0.59, 'close-up shoulders locked near desk line');
+  assert.ok(wideTf.normShoulderY >= 0.50 && wideTf.normShoulderY <= 0.59, 'wide portrait shoulders locked near desk line');
+
+  assert.ok(closeTf.dy + closeTf.drawH >= 640 * 0.945, 'close-up portrait reaches desk bottom');
+  assert.ok(wideTf.dy + wideTf.drawH >= 640 * 0.945, 'wide portrait reaches desk bottom');
+  assert.ok(closeTf.normCrownY >= 0.039, 'close-up crown does not clip top');
+  assert.ok(wideTf.normCrownY >= 0.039, 'wide crown does not clip top');
+
+  assert.ok(publicHtml.includes("aspectRatio: '1:1'"), 'AI expression portrait generation uses wide 1:1 framing');
+
+  for (const fname of ['happy.webp', 'cream_happy.webp', 'denim_happy.webp', 'green_happy.webp']) {
+    const fpath = path.join(rootDir, 'public', 'assets', 'portraits', fname);
+    assert.ok(fs.existsSync(fpath), `missing widened happy portrait: ${fname}`);
+    const buf = fs.readFileSync(fpath);
+    assert.equal(buf.toString('ascii', 0, 4), 'RIFF');
+    assert.equal(buf.toString('ascii', 8, 12), 'WEBP');
+  }
+});
+
+test('Side-by-side landscape layout detection (PC, tablet & mobile), CSS rules, and server MP3 MIME support', async () => {
+  const phoneLandscape = loadRealAppHelpers({ innerWidth: 844, innerHeight: 390 });
+  assert.equal(phoneLandscape.exports.isSideBySideLandscape(), true, '844x390 phone landscape triggers side-by-side mode');
+  assert.equal(phoneLandscape.exports.isCompactLandscape(), true, '844x390 phone landscape also gets compact mobile sizing');
+  assert.equal(phoneLandscape.exports.isPortraitViewport(), false);
+  assert.equal(phoneLandscape.exports.getLandscapeSheetWidthPx(), 422);
+
+  const smallLandscape = loadRealAppHelpers({ innerWidth: 667, innerHeight: 375 });
+  assert.equal(smallLandscape.exports.isSideBySideLandscape(), true, '667x375 phone landscape triggers side-by-side mode');
+  assert.equal(smallLandscape.exports.isCompactLandscape(), true);
+
+  const tabletLandscape = loadRealAppHelpers({ innerWidth: 1024, innerHeight: 768 });
+  assert.equal(tabletLandscape.exports.isSideBySideLandscape(), true, '1024x768 tablet landscape triggers side-by-side mode');
+  assert.equal(tabletLandscape.exports.isCompactLandscape(), false, '1024x768 tablet uses full desktop/tablet spacing');
+
+  const desktopWide = loadRealAppHelpers({ innerWidth: 1440, innerHeight: 900 });
+  assert.equal(desktopWide.exports.isSideBySideLandscape(), true, '1440x900 PC desktop triggers side-by-side mode');
+  assert.equal(desktopWide.exports.isCompactLandscape(), false, '1440x900 PC desktop is not compact mobile height');
+  assert.equal(desktopWide.exports.getLandscapeSheetWidthPx(), 460);
+  desktopWide.exports.state.activeSheet = 'chat';
+  desktopWide.exports.state.chatExpanded = true;
+  assert.equal(desktopWide.exports.getLandscapeSheetWidthPx(), 600);
+
+  const phonePortrait = loadRealAppHelpers({ innerWidth: 390, innerHeight: 844 });
+  assert.equal(phonePortrait.exports.isSideBySideLandscape(), false, '390x844 phone portrait uses vertical bottom sheets');
+  assert.equal(phonePortrait.exports.isCompactLandscape(), false);
+  assert.equal(phonePortrait.exports.isPortraitViewport(), true);
+
+  assert.ok(publicHtml.includes('body.landscape-side .bottom-sheet'), 'general landscape side-by-side panel CSS present');
+  assert.ok(publicHtml.includes('body.landscape-side.sheet-open #bottom-nav'), 'general landscape centered left bottom nav CSS present');
+  assert.ok(publicHtml.includes('body.landscape-mobile .bottom-sheet'), 'compact mobile landscape panel CSS present');
+  assert.ok(publicHtml.includes('function syncLayoutOrientationClass()'), 'orientation class synchronizer present');
+
+  const srv = createAppServer({ apiKey: '' });
+  await new Promise((resolve) => srv.listen(0, '127.0.0.1', resolve));
+  try {
+    const { port } = srv.address();
+    const res = await fetch(`http://127.0.0.1:${port}/assets/voices/happy.mp3`);
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get('content-type'), 'audio/mpeg');
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    assert.ok(bytes.length > 2000, 'served happy.mp3 has valid audio payload');
+  } finally {
+    await new Promise((resolve) => srv.close(resolve));
+  }
+});
+
+test('Memory/Session JSON Export & Import backup and Native Gemini Canvas-only HTML mode', async () => {
+  // 1. Export full backup payload from a populated session (including memories, chat, outfit, voice settings)
+  const src = loadRealAppHelpers();
+  src.exports.addMemories(['User name is Raka', 'Studying Computer Science'], { respectToggle: false });
+  src.exports.state.mode = 'morning';
+  src.exports.state.outfit = 'denim';
+  src.exports.state.voiceEnabled = false;
+  src.exports.state.voiceVolume = 0.65;
+  src.exports.state.chatLog = [
+    { role: 'user', text: 'Good morning Alice!', exprKey: null, isOffline: false, ts: 1000 },
+    { role: 'model', text: 'Morning Raka! Ready to study?', exprKey: 'happy', isOffline: false, ts: 1001 },
+  ];
+  src.exports.state.chatHistory = [
+    { role: 'user', parts: [{ text: 'Good morning Alice!' }] },
+    { role: 'model', parts: [{ text: 'Morning Raka! Ready to study?' }] },
+  ];
+
+  const payload = src.exports.buildBackupPayload();
+  assert.equal(payload.format, 'alice-study-room-backup');
+  assert.equal(payload.memory.items.length, 2);
+  assert.equal(payload.session.outfit, 'denim');
+  assert.equal(payload.session.voiceEnabled, false);
+  assert.equal(payload.session.voiceVolume, 0.65);
+
+  // 2. Import backup JSON into a clean instance (simulating fresh Gemini Canvas session or new device)
+  const dst = loadRealAppHelpers({ canvasOnly: true });
+  assert.equal(dst.exports.isCanvasOnlyMode(), true);
+  const res = dst.exports.importBackupJson(JSON.stringify(payload));
+  assert.equal(res.addedMemories, 2);
+  assert.equal(res.totalMemories, 2);
+  assert.equal(res.chatMessages, 2);
+  assert.equal(res.restoredSession, true);
+  assert.equal(dst.exports.state.mode, 'morning');
+  assert.equal(dst.exports.state.outfit, 'denim');
+  assert.equal(dst.exports.state.voiceEnabled, false);
+  assert.equal(dst.exports.state.voiceVolume, 0.65);
+
+  // Importing a raw string array merges without duplicating existing memories
+  const arrRes = dst.exports.importBackupJson(JSON.stringify(['User name is Raka', 'Loves matcha lattes']));
+  assert.equal(arrRes.addedMemories, 1);
+  assert.equal(arrRes.totalMemories, 3);
+
+  // Invalid / unrelated JSON throws descriptive error
+  assert.throws(() => dst.exports.importBackupJson('{}'), /No Alice memory or session fields/i);
+  assert.throws(() => dst.exports.importBackupJson('not json'));
+
+  // 3. Native Gemini Canvas-only API routing forces Gemini Canvas endpoint (?key=) even if another provider/key was passed
+  let capturedUrl = '';
+  const canvasApp = loadRealAppHelpers({
+    canvasOnly: true,
+    storedKey: 'should-be-ignored-in-canvas',
+    fetchImpl: async (url) => {
+      capturedUrl = String(url);
+      return {
+        ok: true,
+        status: 200,
+        headers: new Headers(),
+        json: async () => ({ candidates: [{ content: { parts: [{ text: '{"expression":"warm","reply":"Hi from Canvas!","new_memories":[]}' }] } }] }),
+      };
+    },
+  });
+  const req = canvasApp.exports.resolveGeminiRequest('gemini-3-flash-preview');
+  assert.equal(req.source, 'canvas');
+  assert.equal(req.url, 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=');
+
+  const reply = await canvasApp.exports.callActiveChatModel({
+    sysPrompt: 'Test',
+    history: [{ role: 'user', parts: [{ text: 'Hello' }] }],
+    allowedExprKeys: ['warm'],
+    cfg: { provider: 'openai', chatModel: 'gemini-3-flash-preview', temperature: 0.7, maxTokens: 256 },
+  });
+  assert.ok(reply.includes('Hi from Canvas!'));
+  assert.equal(capturedUrl, 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=');
+
+  // 4. Verify single-file Canvas HTML build sets data-canvas-only="true", declares const apiKey = "", and includes Export/Import UI
+  assert.ok(distHtml.includes('<html lang="en" data-canvas-only="true">'), 'dist single-file enables Gemini Canvas-only mode');
+  assert.ok(distHtml.includes('const apiKey = "";'), 'dist single-file exposes const apiKey = "" for Canvas runtime injection');
+  for (const [name, html] of [['public/index.html', publicHtml], ['dist single-file', distHtml]]) {
+    assert.ok(html.includes('id="btn-export-memory"'), `${name}: Export JSON button present`);
+    assert.ok(html.includes('id="btn-import-memory-file"'), `${name}: Import File button present`);
+    assert.ok(html.includes('id="memory-transfer-textarea"'), `${name}: Canvas-safe Copy/Paste JSON textarea present`);
+    assert.ok(html.includes('id="btn-copy-memory-json"'), `${name}: Copy JSON button present`);
+    assert.ok(html.includes('id="btn-import-memory-text"'), `${name}: Load Pasted button present`);
+    assert.ok(html.includes('id="ai-canvas-runtime-banner"'), `${name}: Gemini Canvas runtime banner present`);
+  }
+});
+
+
+
+
+
+

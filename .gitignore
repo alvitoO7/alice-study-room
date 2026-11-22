@@ -1,0 +1,23 @@
+# Secrets & Signing Keys (never push to GitHub)
+.env
+.env.*
+!.env.example
+android/debug.keystore
+android/java/com/alicestudyroom/app/ApiConfig.java
+
+# Dependencies
+node_modules/
+
+# Build outputs (regenerated via npm run build:singlefile & npm run build:apk)
+android/build/
+dist/
+
+# OS, Editor & Temp/Cache junk
+.DS_Store
+Thumbs.db
+*.log
+*.tmp
+*.swp
+.cache/
+.idea/
+.vscode/
