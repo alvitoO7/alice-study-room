@@ -737,22 +737,101 @@ export function deleteCustomCharacter(characterId) {
 
 // =========================================================================
 // 2D. BACKUP JSON EXPORT & IMPORT (v2 characterId-namespaced + v1 legacy)
+//     Text-only by design: excludes photos, voice audio, and API keys.
 // =========================================================================
-export function buildBackupPayload() {
+export const SAFE_CLIPBOARD_BACKUP_BYTES = 90 * 1024; // ~90 KB safe threshold for Android clipboard IPC
+
+function sanitizeBackupRecord(rec, { compact = false } = {}) {
+  const cleanSession = { ...(rec?.session || {}) };
+  // Never leak accidental base64 image/audio blobs or secret keys into text backups
+  delete cleanSession.referencePhoto;
+  delete cleanSession.apiKeys;
+  delete cleanSession.apiKey;
+  if (Array.isArray(cleanSession.chatLog)) {
+    cleanSession.chatLog = cleanSession.chatLog
+      .filter((m) => m && !m.isOffline && typeof m.text === 'string' && !m.text.startsWith('data:'))
+      .slice(-MAX_CHAT_LOG);
+  }
+  if (compact) {
+    // Omit redundant chatHistory in compact clipboard exports; importBackupJson rebuilds it cleanly from chatLog
+    delete cleanSession.chatHistory;
+  } else if (Array.isArray(cleanSession.chatHistory)) {
+    cleanSession.chatHistory = cleanSession.chatHistory.slice(-MAX_CHAT_HISTORY);
+  }
+
+  const cleanProfile = { ...(rec?.profile || {}) };
+  delete cleanProfile.base64;
+  delete cleanProfile.dataUrl;
+  delete cleanProfile.apiKey;
+
+  return {
+    profile: cleanProfile,
+    affective: rec?.affective ? JSON.parse(JSON.stringify(rec.affective)) : undefined,
+    memory: {
+      enabled: Boolean(rec?.memory?.enabled !== false),
+      items: Array.isArray(rec?.memory?.items) ? rec.memory.items.slice(-MAX_MEMORIES) : [],
+    },
+    session: cleanSession,
+  };
+}
+
+export function rebuildChatHistoryFromLog(chatLog = []) {
+  if (!Array.isArray(chatLog) || chatLog.length === 0) return [];
+  const turns = chatLog
+    .filter((m) => m && !m.isOffline && (m.role === 'user' || m.role === 'model') && typeof m.text === 'string' && m.text.trim())
+    .slice(-MAX_CHAT_HISTORY)
+    .map((m) => ({
+      role: m.role,
+      parts: [{ text: m.text.trim() }],
+    }));
+  const firstUserIdx = turns.findIndex((t) => t.role === 'user');
+  return firstUserIdx === -1 ? [] : turns.slice(firstUserIdx);
+}
+
+export function buildBackupPayload({ compact = false } = {}) {
   const activeRec = syncActiveCharacterRecord();
   const cid = getActiveCharacterId();
-  return {
+  const cleanCharacters = {};
+  for (const [key, rec] of Object.entries(state.characters)) {
+    cleanCharacters[key] = sanitizeBackupRecord(rec, { compact });
+  }
+
+  const base = {
     format: 'alice-study-room-backup',
     version: 2,
     exportedAt: new Date().toISOString(),
     activeCharacterId: cid,
-    characters: JSON.parse(JSON.stringify(state.characters)),
-    // Top-level convenience mirrors of active character for backward-compatible v1 readers
+    characters: cleanCharacters,
+  };
+
+  if (compact) {
+    base.compact = true;
+    return base;
+  }
+
+  // Full file export keeps top-level convenience mirrors of active character for backward-compatible v1 readers
+  const activeClean = cleanCharacters[cid] || sanitizeBackupRecord(activeRec, { compact: false });
+  return {
+    ...base,
     memory: {
-      enabled: Boolean(activeRec.memory.enabled),
-      items: activeRec.memory.items.slice(-MAX_MEMORIES),
+      enabled: Boolean(activeClean.memory.enabled),
+      items: activeClean.memory.items.slice(-MAX_MEMORIES),
     },
-    session: { ...activeRec.session },
+    session: { ...activeClean.session },
+  };
+}
+
+export function buildCompactBackupJson({ safeClipboardBytes = SAFE_CLIPBOARD_BACKUP_BYTES } = {}) {
+  const payload = buildBackupPayload({ compact: true });
+  const json = JSON.stringify(payload);
+  const byteLength = typeof TextEncoder !== 'undefined'
+    ? new TextEncoder().encode(json).length
+    : json.length;
+  return {
+    json,
+    byteLength,
+    exceededSafeClipboard: byteLength > safeClipboardBytes,
+    payload,
   };
 }
 
@@ -762,7 +841,7 @@ export function importBackupJson(rawText) {
     throw new Error('Backup must be a valid JSON object or array.');
   }
 
-  // v2 multi-character backup format
+  // v2 multi-character backup format (supports both full and minified compact exports)
   if (!Array.isArray(parsed) && parsed.characters && typeof parsed.characters === 'object') {
     const entries = Object.entries(parsed.characters).filter(([, rec]) => rec && typeof rec === 'object');
     if (entries.length === 0) {
@@ -806,7 +885,13 @@ export function importBackupJson(rawText) {
       }
 
       if (rawRec.session && typeof rawRec.session === 'object') {
-        existingRec.session = { ...createDefaultSessionSlice(), ...rawRec.session };
+        const mergedSession = { ...createDefaultSessionSlice(), ...rawRec.session };
+        // Rebuild chatHistory cleanly from chatLog when importing a compact backup
+        if ((!Array.isArray(mergedSession.chatHistory) || mergedSession.chatHistory.length === 0)
+            && Array.isArray(mergedSession.chatLog) && mergedSession.chatLog.length > 0) {
+          mergedSession.chatHistory = rebuildChatHistoryFromLog(mergedSession.chatLog);
+        }
+        existingRec.session = mergedSession;
         restoredSession = true;
       }
       state.characters[cid] = existingRec;
@@ -925,6 +1010,57 @@ export function getLandscapeSheetWidthPx() {
     return expandedChat ? Math.min(w * 0.62, 540) : Math.min(w * 0.50, 440);
   }
   return expandedChat ? Math.min(w * 0.54, 600) : Math.min(w * 0.44, 460);
+}
+
+/**
+ * Computes safe portrait chat-sheet height and bottom offset so long chats,
+ * expanded chat mode, and both Android adjustResize & overlay keyboards never clip
+ * the input bar or latest messages.
+ */
+export function computePortraitChatSheetLayout({
+  windowHeight = (typeof window !== 'undefined' ? window.innerHeight : 800),
+  visualViewportHeight = (typeof window !== 'undefined' ? (window.visualViewport?.height || window.innerHeight) : 800),
+  visualViewportOffsetTop = (typeof window !== 'undefined' ? (window.visualViewport?.offsetTop || 0) : 0),
+  chatExpanded = Boolean(state.chatExpanded),
+  inputFocused = false,
+  safeTop = 0,
+  safeBottom = 0,
+} = {}) {
+  const winH = Math.max(240, Number(windowHeight) || 800);
+  const vvH = Math.max(220, Number(visualViewportHeight) || winH);
+  const vvTop = Math.max(0, Number(visualViewportOffsetTop) || 0);
+  const kbOffset = Math.max(0, Math.round(winH - vvH - vvTop));
+  const keyboardOpen = kbOffset > 60 || (Boolean(inputFocused) && vvH < 560);
+
+  if (keyboardOpen) {
+    const topReserve = Math.max(52, Math.round(safeTop) + 50);
+    const maxAvail = Math.max(180, Math.round(vvH - topReserve - 10));
+    const ratio = chatExpanded ? 0.88 : 0.76;
+    const heightPx = Math.min(maxAvail, Math.max(180, Math.round(vvH * ratio)));
+    return {
+      keyboardOpen: true,
+      hideBottomNav: true,
+      bottomPx: kbOffset + 6,
+      heightPx,
+      maxHeightPx: maxAvail,
+    };
+  }
+
+  const topReserve = Math.round(safeTop) + 72;
+  const navReserve = Math.round(safeBottom) + 68;
+  const maxAvail = Math.max(200, Math.round(vvH - topReserve - navReserve));
+  const desired = chatExpanded
+    ? Math.min(maxAvail, 660)
+    : Math.min(Math.round(vvH * 0.48), 420);
+  const heightPx = Math.min(desired, maxAvail);
+
+  return {
+    keyboardOpen: false,
+    hideBottomNav: false,
+    bottomPx: null,
+    heightPx,
+    maxHeightPx: maxAvail,
+  };
 }
 
 // Unified Always-On 37-Expression Pool (5 Signature Desk Poses + 32 Plutchik Emotions)

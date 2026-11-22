@@ -47,8 +47,8 @@ export function inferMood(text, expanded = true) {
     if (/\b(furious|infuriat\w*|enrag\w*|hate you|shut up|wtf|unacceptable|livid|murka|ngamuk)\b|🤬/.test(q)) return 'rage';
     if (/\b(angry|mad|pissed|unfair|jerk|rude|stupid|marah|kesel|kesal)\b|😡/.test(q)) return 'anger';
     if (/\b(annoy\w*|ugh+|irritat\w*|bother\w*|stop poking|frustrat\w*|sigh\w*|bete|sebel|nyebelin)\b|😠/.test(q)) return 'annoyance';
-    if (/\b(terrifi\w*|horror|ghost\w*|monster\w*|scream\w*|nightmare\w*|behind you|horor|hantu|pocong|merinding)\b|😱/.test(q)) return 'terror';
-    if (/\b(scared|afraid|creepy|panic\w*|freak(?:ing)? out|spooky|dark(?:ness)?|takut|serem|panik)\b|😨/.test(q)) return 'fear';
+    if (/\b(terrif(?:y|i)\w*|horror|ghost\w*|monster\w*|scream\w*|nightmare\w*|behind you|horor|hantu|pocong|merinding)\b|😱/.test(q)) return 'terror';
+    if (/\b(scar(?:ed|y|ing)|afraid|creepy|panic\w*|freak(?:ing)? out|spooky|dark(?:ness)?|takut|serem|panik)\b|😨/.test(q)) return 'fear';
     if (/\b(nervous|worried|anxious|uneasy|unsure|deadline\w*|stress\w*|stres|cemas|khawatir|grogi|overwhelm\w*|mentok|buntu)\b|😟/.test(q)) return 'apprehension';
     if (/\b(devastat\w*|heartbreak\w*|heartbroken|passed away|funeral|sobbing|crying|patah hati|berduka|nangis)\b|😭/.test(q)) return 'grief';
     if (/\b(sad|lonely|feeling down|so down|downcast|hurt|miss you|feeling blue|depress\w*|sedih|galau|kesepian|kangen)\b|😢/.test(q)) return 'sadness';
@@ -140,23 +140,192 @@ export function getSanitizedChatHistory(history = state.chatHistory, maxEntries 
 export function normalizeExpressionCandidate(rawExpr, validKeys = ALL_EXPRESSIONS.map((e) => e.key)) {
   if (!rawExpr) return null;
   const e = String(rawExpr).toLowerCase().trim().replace(/[^a-z_-]/g, '');
+  if (!e) return null;
   if (validKeys.includes(e)) return e;
   const synonyms = {
-    frustration: 'annoyance', frustrated: 'annoyance', irritated: 'annoyance', grumpy: 'annoyance',
-    mad: 'anger', furious: 'rage', annoyed: 'annoyance',
-    scared: 'fear', afraid: 'fear', nervous: 'apprehension', worried: 'apprehension',
-    sad: 'sadness', crying: 'grief', lonely: 'sadness',
-    cheerful: 'joy', playful: 'joy',
-    calm: 'serenity', relaxed: 'serenity',
-    curious: 'interest', confused: 'distraction',
-    surprised: 'surprise', shocked: 'amazement', affectionate: 'love', loving: 'love',
-    disgusted: 'disgust', bored: 'boredom',
+    // Joy / Playful
+    smile: 'joy', smiling: 'joy', smiles: 'joy', grin: 'joy', grinning: 'joy',
+    laugh: 'joy', laughing: 'joy', laughs: 'joy', chuckle: 'joy', chuckles: 'joy',
+    giggle: 'joy', giggles: 'joy', cheerful: 'joy', playful: 'joy', delighted: 'joy',
+    happy_smile: 'happy', elated: 'ecstasy', thrilled: 'ecstasy', overjoyed: 'ecstasy',
+    excited_happy: 'excited', hyped: 'excited', pumped: 'excited',
+    // Love / Trust / Cozy / Warm
+    affectionate: 'love', loving: 'love', blush: 'love', blushing: 'love', blushes: 'love',
+    fond: 'love', flattered: 'admiration', admiring: 'admiration', appreciative: 'admiration',
+    proud: 'admiration', grateful: 'admiration', thankful: 'admiration',
+    concerned: 'trust', empathetic: 'trust', sympathetic: 'trust', supportive: 'trust',
+    reassuring: 'trust', comforting: 'trust', caring: 'trust', gentle: 'warm',
+    kind: 'warm', friendly: 'warm', welcoming: 'warm',
+    calm: 'serenity', relaxed: 'serenity', peaceful: 'serenity', relieved: 'serenity', relief: 'serenity',
+    cozy_smile: 'cozy', comfy: 'cozy', sleepy: 'cozy', tired: 'cozy', yawn: 'cozy', sigh: 'cozy', sighs: 'cozy',
+    // Thinking / Curious / Optimism
+    curious: 'interest', intrigued: 'interest', attentive: 'interest', engaged: 'interest',
+    thoughtful: 'thinking', pondering: 'thinking', reflective: 'pensiveness',
+    pensive: 'pensiveness', confused: 'thinking', puzzled: 'thinking', wondering: 'thinking',
+    hopeful: 'optimism', encouraging: 'optimism', motivated: 'optimism', optimistic: 'optimism',
+    eager: 'anticipation', ready: 'anticipation', determined: 'anticipation', focused: 'vigilance', alert: 'vigilance',
+    // Surprise / Fear
+    surprised: 'surprise', startled: 'surprise', shocked: 'amazement', stunned: 'amazement',
+    amazed: 'amazement', astonished: 'amazement', awed: 'awe', awestruck: 'awe',
+    scared: 'fear', afraid: 'fear', frightened: 'fear', terrified: 'terror', panicked: 'terror',
+    nervous: 'apprehension', worried: 'apprehension', anxious: 'apprehension', uneasy: 'apprehension', hesitant: 'apprehension',
+    shy: 'submission', bashful: 'submission', timid: 'submission', embarrassed: 'submission',
+    // Sadness / Anger / Disgust
+    sad: 'sadness', downcast: 'sadness', melancholy: 'sadness', lonely: 'sadness', hurt: 'sadness',
+    crying: 'grief', tearful: 'grief', devastated: 'grief', heartbroken: 'grief',
+    disappointed: 'disappointment', bummed: 'disappointment', letdown: 'disappointment',
+    sorry: 'remorse', apologetic: 'remorse', guilty: 'remorse', regretful: 'remorse',
+    annoyed: 'annoyance', frustration: 'annoyance', frustrated: 'annoyance', irritated: 'annoyance',
+    grumpy: 'annoyance', exasperated: 'annoyance', pouting: 'annoyance',
+    mad: 'anger', angry: 'anger', furious: 'rage', enraged: 'rage',
+    smug: 'contempt', smirk: 'contempt', smirking: 'contempt', skeptical: 'contempt', sarcastic: 'contempt', teasing: 'joy',
+    disgusted: 'disgust', grossed: 'disgust', repulsed: 'disgust', ew: 'disgust',
+    bored: 'boredom', unimpressed: 'boredom', meh: 'boredom', distracted: 'distraction',
   };
   const mapped = synonyms[e];
   if (mapped && validKeys.includes(mapped)) return mapped;
-  const stdMapped = mapPlutchikToStandard(mapped || e);
-  if (validKeys.includes(stdMapped)) return stdMapped;
+  // Only map via Plutchik fallback if the raw key is a genuine catalog expression (never silently turn unknown words into 'warm')
+  if (EXPRESSION_MAP[e]) {
+    const stdMapped = mapPlutchikToStandard(e);
+    if (validKeys.includes(stdMapped)) return stdMapped;
+  }
   return null;
+}
+
+/**
+ * Tolerantly extracts & strips leading/trailing emotion tags emitted by varied LLMs:
+ *   [joy] text | **[joy]** text | <joy> text | <emotion>joy</emotion> text |
+ *   Emotion: joy\ntext | Mood: joy - text | (joy) text | text [joy]
+ * Always strips raw bracket/XML/label tags even if the word is unrecognized so raw tags never leak into chat.
+ */
+export function extractAndStripEmotionTag(rawStr, validKeys = ALL_EXPRESSIONS.map((e) => e.key)) {
+  const s = String(rawStr || '').trim();
+  if (!s) return { tagExpr: null, hadRawTag: false, body: '' };
+
+  // 1. Leading XML-style <emotion>tag</emotion> or <mood>tag</mood>
+  const xmlTag = s.match(/^<(?:emotion|mood|expression)>\s*([a-zA-Z0-9_\s-]{2,28})\s*<\/(?:emotion|mood|expression)>\s*[:\-–—]?\s*([\s\S]+)$/i);
+  if (xmlTag) {
+    return {
+      tagExpr: normalizeExpressionCandidate(xmlTag[1], validKeys),
+      hadRawTag: true,
+      body: xmlTag[2].trim(),
+    };
+  }
+
+  // 2. Leading bracket/markdown tag: [tag], **[tag]**, *[tag]*, `[tag]`
+  const bracketLead = s.match(/^(?:\*{1,2}|_|`)?\[([a-zA-Z0-9_\s-]{2,28})\](?:\*{1,2}|_|`)?\s*[:\-–—]?\s*([\s\S]+)$/);
+  if (bracketLead) {
+    return {
+      tagExpr: normalizeExpressionCandidate(bracketLead[1], validKeys),
+      hadRawTag: true,
+      body: bracketLead[2].trim(),
+    };
+  }
+
+  // 3. Leading angle tag: <joy> text (ignore HTML tags like <p> or <b>)
+  const angleLead = s.match(/^<([a-zA-Z_-]{3,24})>\s*([\s\S]+)$/);
+  if (angleLead && !/^(div|span|pre|code|blockquote|strong|em|img|svg|script)$/i.test(angleLead[1])) {
+    return {
+      tagExpr: normalizeExpressionCandidate(angleLead[1], validKeys),
+      hadRawTag: true,
+      body: angleLead[2].trim(),
+    };
+  }
+
+  // 4. Leading labeled header: "Emotion: joy\n..." or "Mood: excited - ..."
+  const labelLead = s.match(/^(?:\*{1,2})?(?:emotion|mood|expression)(?:\*{1,2})?\s*[:=]\s*\[?([a-zA-Z_-]{2,24})\]?\s*(?:\n+|[-–—|]\s*)([\s\S]+)$/i);
+  if (labelLead) {
+    return {
+      tagExpr: normalizeExpressionCandidate(labelLead[1], validKeys),
+      hadRawTag: true,
+      body: labelLead[2].trim(),
+    };
+  }
+
+  // 5. Leading parenthetical mood/stage cue: "(joy) text" or "(smiles) text" (only strip when recognized as mood/synonym)
+  const parenLead = s.match(/^\(([a-zA-Z_-]{2,24})\)\s*([\s\S]+)$/);
+  if (parenLead) {
+    const parsedParen = normalizeExpressionCandidate(parenLead[1], validKeys);
+    if (parsedParen) {
+      return {
+        tagExpr: parsedParen,
+        hadRawTag: true,
+        body: parenLead[2].trim(),
+      };
+    }
+  }
+
+  // 6. Trailing bracket tag: "Nice work! [optimism]" or "Haha okay! **[joy]**"
+  const bracketTrail = s.match(/^([\s\S]+?)\s+(?:\*{1,2}|_|`)?\[([a-zA-Z0-9_\s-]{2,28})\](?:\*{1,2}|_|`)?[.!?]?$/);
+  if (bracketTrail && bracketTrail[1].trim().length > 2) {
+    return {
+      tagExpr: normalizeExpressionCandidate(bracketTrail[2], validKeys),
+      hadRawTag: true,
+      body: bracketTrail[1].trim(),
+    };
+  }
+
+  return { tagExpr: null, hadRawTag: false, body: s };
+}
+
+/**
+ * Infers a rich 37-mood expression locally using v2.7.0's bilingual VAD/GEW lexicon
+ * + Plutchik affective engine when a third-party online API omits or mangles the emotion tag.
+ */
+export function inferExpressionFromOnlineReply({
+  replyText = '',
+  userText = '',
+  affective = state.affective,
+  profile = getActiveCharacterProfile(),
+  validKeys = getActiveExpressionList().map((e) => e.key),
+} = {}) {
+  // 1. Check direct strong lexical mood in the AI's own reply first
+  const replyMood = inferMood(replyText, true);
+  if (replyMood && replyMood !== 'warm' && validKeys.includes(replyMood)) {
+    return replyMood;
+  }
+
+  // 2. Analyze the AI's reply with our bilingual VAD/GEW lexicon
+  const replyVad = analyzeUserAffect(replyText);
+  if (replyVad.matchCount > 0) {
+    if (replyVad.intent === 'celebration' && validKeys.includes('ecstasy')) return 'ecstasy';
+    if (replyVad.intent === 'affection' && validKeys.includes('love')) return 'love';
+    if (replyVad.intent === 'disgust_joke' && validKeys.includes('disgust')) return 'disgust';
+    if (replyVad.intent === 'scare' && validKeys.includes('fear')) return 'fear';
+    if (replyVad.valence >= 0.45 && replyVad.arousal >= 0.35 && validKeys.includes('joy')) return 'joy';
+    if (replyVad.valence >= 0.35 && replyVad.arousal < 0.10 && validKeys.includes('serenity')) return 'serenity';
+    if (replyVad.valence <= -0.35 && replyVad.arousal >= 0.30 && validKeys.includes('annoyance')) return 'annoyance';
+    if (replyVad.valence <= -0.35 && replyVad.arousal < 0.15 && validKeys.includes('sadness')) return 'sadness';
+  }
+
+  // 3. Analyze the user's message & project affective vector (complementary regulation for venting/tired/stuck/celebration)
+  const userVad = analyzeUserAffect(userText);
+  const userMood = inferMood(userText, true);
+  if (userVad.matchCount > 0 || userMood !== 'warm') {
+    const tempAff = {
+      user_perception: { ...(affective?.user_perception || {}) },
+      ai_internal_mood: { ...(affective?.ai_internal_mood || createInitialAffectiveState(profile).ai_internal_mood) },
+      last_updated_unix: affective?.last_updated_unix || Math.floor(Date.now() / 1000),
+    };
+    if (userVad.matchCount > 0) {
+      updateAffectiveState(tempAff, profile, userVad);
+    }
+    const projected = moodToExpressionKey(tempAff, {
+      profile,
+      intent: userVad.intent,
+    });
+    if (projected && projected !== 'warm' && validKeys.includes(projected)) {
+      return projected;
+    }
+    if (userMood && userMood !== 'warm' && validKeys.includes(userMood)) {
+      return userMood;
+    }
+  }
+
+  // 4. Fallback to current persistent affective vector if elevated above baseline
+  const vecExpr = moodToExpressionKey(affective, { profile });
+  if (vecExpr && validKeys.includes(vecExpr)) return vecExpr;
+  return 'warm';
 }
 
 /**
@@ -261,26 +430,31 @@ function sanitizeUserVad(rawVad) {
 
 export function parseChatReply(raw, userText, apiFailed = false, options = {}) {
   const valid = getActiveExpressionList().map((e) => e.key);
-  const defaultKey = 'warm';
   const compactMode = Boolean(options.compactMode);
+  const activeAff = options.affective || state.affective;
+  const activeProf = getActiveCharacterProfile();
 
   if (!apiFailed && raw) {
     const rawStr = String(raw).trim();
 
-    // 1. Compact [emotion] tag format (also accepted if any model outputs it cleanly)
-    const tagMatch = rawStr.match(/^\[([a-zA-Z_-]{2,24})\]\s*([\s\S]+)$/);
-    if (tagMatch) {
-      const taggedExpr = normalizeExpressionCandidate(tagMatch[1], valid);
-      const body = tagMatch[2].trim();
-      if (taggedExpr && body.length > 1) {
-        return {
-          expression: taggedExpr,
-          reply: body,
-          newMemories: [],
-          userVad: null,
-          isFallback: false,
-        };
-      }
+    // 1. Tolerant emotion tag extraction: [tag], **[tag]**, (tag), <tag>, Emotion: tag, trailing [tag]
+    const tagAttempt = extractAndStripEmotionTag(rawStr, valid);
+    if (tagAttempt.hadRawTag && tagAttempt.body.length > 1 && !tagAttempt.body.startsWith('{')) {
+      const resolvedExpr = tagAttempt.tagExpr || inferExpressionFromOnlineReply({
+        replyText: tagAttempt.body,
+        userText,
+        affective: activeAff,
+        profile: activeProf,
+        validKeys: valid,
+      });
+      return {
+        expression: resolvedExpr,
+        reply: tagAttempt.body,
+        newMemories: [],
+        userVad: null,
+        isFallback: false,
+        inferredMoodLocally: !tagAttempt.tagExpr,
+      };
     }
 
     // 2. Structured JSON reply (full mode)
@@ -299,19 +473,30 @@ export function parseChatReply(raw, userText, apiFailed = false, options = {}) {
           const newMemories = Array.isArray(obj.new_memories)
             ? obj.new_memories.map((m) => sanitizeMemoryText(m)).filter((m) => m.length >= 3).slice(0, 2)
             : [];
-          const expr = normalizeExpressionCandidate(obj.expression, valid) || defaultKey;
+          // Strip any stray [emotion] tag the model also put inside obj.reply
+          const strippedReply = extractAndStripEmotionTag(String(obj.reply).trim(), valid);
+          const replyText = strippedReply.body || String(obj.reply).trim();
+          const directExpr = normalizeExpressionCandidate(obj.expression, valid) || strippedReply.tagExpr;
+          const expr = directExpr || inferExpressionFromOnlineReply({
+            replyText,
+            userText,
+            affective: activeAff,
+            profile: activeProf,
+            validKeys: valid,
+          });
           return {
             expression: expr,
-            reply: String(obj.reply).trim(),
+            reply: replyText,
             newMemories,
             userVad: sanitizeUserVad(obj.user_vad),
             isFallback: false,
+            inferredMoodLocally: !directExpr,
           };
         }
       } catch (_) {}
     }
 
-    // 3. Recover gracefully when non-Gemini/local models emit prose + malformed/unquoted JSON tail
+    // 3. Recover gracefully when non-major / third-party APIs (e.g., pawan.krd) emit plain prose or malformed JSON
     const exprMatch = rawStr.match(/["']?expression["']?\s*:\s*["']?([a-zA-Z_-]+)["']?/i);
     const replyMatch = rawStr.match(/["']?reply["']?\s*:\s*"((?:[^"\\]|\\.)*)"/i);
     const memMatch = rawStr.match(/["']?new_memories["']?\s*:\s*(\[[\s\S]*?\])/i);
@@ -335,15 +520,25 @@ export function parseChatReply(raw, userText, apiFailed = false, options = {}) {
           .replace(/[{}]+$/g, '')
           .trim();
 
+    const strippedProse = extractAndStripEmotionTag(cleanedProse, valid);
+    cleanedProse = strippedProse.body || cleanedProse;
+
     if (cleanedProse.length > 2) {
-      const recoveredExpr = normalizeExpressionCandidate(exprMatch?.[1], valid)
-        || inferMood(`${userText} ${cleanedProse}`, true);
+      const explicitExpr = normalizeExpressionCandidate(exprMatch?.[1], valid) || strippedProse.tagExpr;
+      const recoveredExpr = explicitExpr || inferExpressionFromOnlineReply({
+        replyText: cleanedProse,
+        userText,
+        affective: activeAff,
+        profile: activeProf,
+        validKeys: valid,
+      });
       return {
         expression: recoveredExpr,
         reply: cleanedProse,
         newMemories: recoveredMems,
         userVad: null,
         isFallback: false,
+        inferredMoodLocally: !explicitExpr,
       };
     }
   }

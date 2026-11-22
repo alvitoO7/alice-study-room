@@ -24,6 +24,7 @@ import {
   addMemories,
   saveSessionState,
   buildBackupPayload,
+  buildCompactBackupJson,
   importBackupJson,
   isSideBySideLandscape,
   isCompactLandscape,
@@ -105,6 +106,7 @@ import {
   updateChatStatusUI,
   chatMessagesEl,
   chatInput,
+  scrollChatToBottom,
   applyChatExpandedUI,
   autoResizeChatInput,
   applyChatFormatAction,
@@ -637,14 +639,24 @@ export function bindEvents() {
   });
 
   document.getElementById('btn-export-memory')?.addEventListener('click', () => {
-    const json = JSON.stringify(buildBackupPayload(), null, 2);
-    if (transferTextarea) transferTextarea.value = json;
+    const fullJson = JSON.stringify(buildBackupPayload(), null, 2);
+    const compact = buildCompactBackupJson();
+    if (transferTextarea) transferTextarea.value = compact.json;
 
     const dateStamp = new Date().toISOString().slice(0, 10);
     const filename = `alice-memory-session-${dateStamp}.json`;
+
+    // Native Android APK export: write real .json file to Downloads/AliceStudyRoom via MediaStore
+    if (window.AndroidBridge && typeof window.AndroidBridge.saveBackupJson === 'function') {
+      audioEngine.playChime();
+      window.AndroidBridge.saveBackupJson(fullJson, filename);
+      showToast('💾 Saving backup to Downloads/AliceStudyRoom...');
+      return;
+    }
+
     let downloaded = false;
     try {
-      const blob = new Blob([json], { type: 'application/json' });
+      const blob = new Blob([fullJson], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
@@ -663,17 +675,22 @@ export function bindEvents() {
     audioEngine.playChime();
     showToast(downloaded
       ? `⬇ Exported ${state.memories.length} memories & ${state.chatLog.length} messages`
-      : '📋 Backup JSON ready below — tap Copy JSON');
+      : '📋 Compact backup JSON ready below — tap Copy JSON');
   });
 
   document.getElementById('btn-copy-memory-json')?.addEventListener('click', async () => {
-    const json = JSON.stringify(buildBackupPayload(), null, 2);
-    if (transferTextarea) transferTextarea.value = json;
-    const copied = await copyTextWithFallback(json);
+    const compact = buildCompactBackupJson();
+    if (transferTextarea) transferTextarea.value = compact.json;
+    const copied = await copyTextWithFallback(compact.json);
+    const kb = Math.max(1, Math.round(compact.byteLength / 1024));
     audioEngine.playClick(760);
-    showToast(copied
-      ? `📋 Copied ${state.memories.length} memories & session JSON`
-      : 'Selected JSON — press Ctrl/Cmd+C to copy');
+    if (compact.exceededSafeClipboard) {
+      showToast(`⚠️ Backup is ${kb} KB — Android clipboard may truncate it; tap Export JSON File instead!`);
+    } else if (copied) {
+      showToast(`📋 Copied compact backup (${kb} KB · ${state.memories.length} mem)`);
+    } else {
+      showToast('Selected compact JSON — press Ctrl/Cmd+C to copy');
+    }
   });
 
   document.getElementById('btn-import-memory-file')?.addEventListener('click', () => {
@@ -1137,7 +1154,21 @@ export function bindEvents() {
       applyChatFormatAction(btn.dataset.fmt);
     });
   });
-  chatInput?.addEventListener('input', autoResizeChatInput);
+  chatInput?.addEventListener('input', () => {
+    autoResizeChatInput();
+    scrollChatToBottom();
+  });
+  chatInput?.addEventListener('focus', () => {
+    setTimeout(() => {
+      applyChatExpandedUI();
+      scrollChatToBottom();
+    }, 90);
+  });
+  chatInput?.addEventListener('blur', () => {
+    setTimeout(() => {
+      applyChatExpandedUI();
+    }, 120);
+  });
   chatInput?.addEventListener('keydown', (e) => {
     // Plain Enter inserts a newline naturally in <textarea>; Ctrl/Cmd+Enter sends immediately
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
@@ -1153,30 +1184,15 @@ export function bindEvents() {
   });
   document.querySelectorAll('.chip-btn').forEach((c) => c.addEventListener('click', () => sendChatMessage(c.textContent)));
 
-  // Smooth Mobile On-Screen Keyboard Handling via visualViewport
+  // Smooth Mobile On-Screen Keyboard Handling (handles both visualViewport overlay & Android adjustResize)
   if (window.visualViewport) {
-    window.visualViewport.addEventListener('resize', () => {
-      const vv = window.visualViewport;
-      const kbOffset = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
-      const chatSheet = document.getElementById('sheet-chat');
-      if (!chatSheet) return;
-      if (state.activeSheet === 'chat' && kbOffset > 60) {
-        if (isSideBySideLandscape()) {
-          chatSheet.style.top = isCompactLandscape() ? '6px' : '';
-          chatSheet.style.bottom = `${kbOffset + 4}px`;
-          chatSheet.style.height = '';
-        } else {
-          chatSheet.style.top = '';
-          chatSheet.style.bottom = `${kbOffset + 8}px`;
-          const ratio = state.chatExpanded ? 0.84 : 0.56;
-          chatSheet.style.height = `${Math.min(vv.height * ratio, state.chatExpanded ? 540 : 360)}px`;
-        }
-      } else {
-        chatSheet.style.top = '';
-        chatSheet.style.bottom = '';
+    const syncViewportChatLayout = () => {
+      if (state.activeSheet === 'chat') {
         applyChatExpandedUI();
       }
-    });
+    };
+    window.visualViewport.addEventListener('resize', syncViewportChatLayout);
+    window.visualViewport.addEventListener('scroll', syncViewportChatLayout);
   }
 
   // Clean Touch vs. Orbit Gesture Disambiguation on WebGL Canvas (<12px & <350ms)

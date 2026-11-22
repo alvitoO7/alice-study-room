@@ -65,8 +65,8 @@ echo "==> Linking APK skeleton with aapt2..."
   --java "$BUILD_DIR/gen" \
   --min-sdk-version 24 \
   --target-sdk-version 34 \
-  --version-code 15 \
-  --version-name 2.7.0-beta \
+  --version-code 16 \
+  --version-name 2.7.1-beta \
   -o "$BUILD_DIR/unaligned.apk" \
   "$BUILD_DIR/res.zip"
 

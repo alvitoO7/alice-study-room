@@ -661,8 +661,8 @@ export async function callActiveChatModel({
     }
 
     let response = await postJsonTransport(req.url, req.headers, basePayload, { timeoutMs, preferNative: true });
-    // Some custom/local OpenAI-compatible models reject response_format; retry once without it on HTTP 400
-    if (response.status === 400 && !compactMode) {
+    // Some custom/local/proxy OpenAI-compatible APIs reject response_format; retry once without it on 400/422
+    if ((response.status === 400 || response.status === 422) && !compactMode) {
       const fallbackPayload = { model: req.model, messages, temperature, max_tokens: maxTokens };
       response = await postJsonTransport(req.url, req.headers, fallbackPayload, { timeoutMs, preferNative: true });
     }
@@ -672,12 +672,23 @@ export async function callActiveChatModel({
       err.status = response.status;
       throw err;
     }
-    const data = await response.json();
-    const content = data?.choices?.[0]?.message?.content;
-    if (Array.isArray(content)) {
-      return content.map((p) => (typeof p === 'string' ? p : p?.text || '')).join('');
+    const extractOpenAiContent = (payload) => {
+      const c = payload?.choices?.[0]?.message?.content;
+      if (Array.isArray(c)) {
+        return c.map((p) => (typeof p === 'string' ? p : p?.text || '')).join('');
+      }
+      return String(c || '');
+    };
+    let text = extractOpenAiContent(await response.json());
+    // If a third-party proxy accepted response_format=json_object with HTTP 200 but returned empty text, retry once without it
+    if (!text.trim() && !compactMode) {
+      const fallbackPayload = { model: req.model, messages, temperature, max_tokens: maxTokens };
+      const retryResp = await postJsonTransport(req.url, req.headers, fallbackPayload, { timeoutMs, preferNative: true });
+      if (retryResp.ok) {
+        text = extractOpenAiContent(await retryResp.json());
+      }
     }
-    return String(content || '');
+    return text;
   }
 
   if (provider === 'anthropic') {

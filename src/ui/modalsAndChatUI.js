@@ -23,6 +23,7 @@ import {
   getCacheKey,
   getActiveExpressionList,
   isSideBySideLandscape,
+  computePortraitChatSheetLayout,
 } from '../character/statePersistence.js';
 import { hasPrebuiltRedPortrait } from '../character/portraitPipeline.js';
 import {
@@ -93,19 +94,51 @@ export function updateChatStatusUI() {
 export const chatMessagesEl = document.getElementById('chat-messages');
 export const chatInput = document.getElementById('chat-input');
 
+export function scrollChatToBottom() {
+  if (!chatMessagesEl) return;
+  chatMessagesEl.scrollTop = chatMessagesEl.scrollHeight;
+  if (typeof requestAnimationFrame === 'function') {
+    requestAnimationFrame(() => {
+      if (chatMessagesEl) chatMessagesEl.scrollTop = chatMessagesEl.scrollHeight;
+    });
+  }
+}
+
 export function applyChatExpandedUI() {
   const sheet = document.getElementById('sheet-chat');
   const expandBtn = document.getElementById('btn-expand-chat');
   const fmtBar = document.getElementById('chat-format-bar');
   const sideBySide = isSideBySideLandscape();
+  const vv = window.visualViewport;
+  const inputFocused = Boolean(chatInput && document.activeElement === chatInput);
+
   if (sheet) {
     sheet.classList.toggle('landscape-expanded', sideBySide && state.chatExpanded);
     if (sideBySide) {
+      document.body?.classList?.remove('kb-open');
+      const kbOffset = vv ? Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop)) : 0;
+      if (state.activeSheet === 'chat' && kbOffset > 60) {
+        sheet.style.top = (window.innerHeight <= 620) ? '6px' : '';
+        sheet.style.bottom = `${kbOffset + 4}px`;
+      } else {
+        sheet.style.top = '';
+        sheet.style.bottom = '';
+      }
       sheet.style.height = '';
+      sheet.style.maxHeight = '';
     } else {
-      sheet.style.height = state.chatExpanded
-        ? 'min(calc(100dvh - 152px - var(--safe-top) - var(--safe-bottom)), 660px)'
-        : 'min(46dvh, 420px)';
+      const layout = computePortraitChatSheetLayout({
+        windowHeight: window.innerHeight,
+        visualViewportHeight: vv?.height || window.innerHeight,
+        visualViewportOffsetTop: vv?.offsetTop || 0,
+        chatExpanded: state.chatExpanded,
+        inputFocused: state.activeSheet === 'chat' && inputFocused,
+      });
+      document.body?.classList?.toggle('kb-open', state.activeSheet === 'chat' && layout.hideBottomNav);
+      sheet.style.top = '';
+      sheet.style.bottom = layout.bottomPx !== null ? `${layout.bottomPx}px` : '';
+      sheet.style.height = `${layout.heightPx}px`;
+      sheet.style.maxHeight = `${layout.maxHeightPx}px`;
     }
   }
   syncLayoutOrientationClass();
@@ -119,9 +152,7 @@ export function applyChatExpandedUI() {
   if (fmtBar) {
     fmtBar.classList.toggle('hidden', !state.chatExpanded);
   }
-  if (chatMessagesEl) {
-    chatMessagesEl.scrollTop = chatMessagesEl.scrollHeight;
-  }
+  scrollChatToBottom();
 }
 
 export function autoResizeChatInput() {
@@ -177,11 +208,12 @@ export function applyChatFormatAction(fmt) {
 
 export function appendChatMessage(role, text, exprKey = null, offerGenExpr = null, { isOffline = false } = {}) {
   const row = document.createElement('div');
-  row.className = role === 'user' ? 'flex justify-end' : 'flex justify-start items-end gap-2';
+  row.className = role === 'user' ? 'flex justify-end min-w-0' : 'flex justify-start items-end gap-2 min-w-0';
 
   if (role === 'user') {
     const bubble = document.createElement('div');
-    bubble.className = 'max-w-[84%] px-3.5 py-2 rounded-2xl rounded-br-sm bg-gradient-to-tr from-rose-600/85 to-rose-500/85 text-white leading-relaxed break-words';
+    bubble.className = 'max-w-[84%] min-w-0 px-3.5 py-2 rounded-2xl rounded-br-sm bg-gradient-to-tr from-rose-600/85 to-rose-500/85 text-white leading-relaxed break-words';
+    bubble.style.overflowWrap = 'anywhere';
     bubble.innerHTML = formatChatRichText(text);
     row.appendChild(bubble);
   } else {
@@ -198,7 +230,7 @@ export function appendChatMessage(role, text, exprKey = null, offerGenExpr = nul
 
     row.innerHTML = `
       <div class="w-6 h-6 rounded-full bg-rose-900/70 border border-rose-300/30 flex items-center justify-center text-xs shrink-0 overflow-hidden" aria-hidden="true">${av}</div>
-      <div class="max-w-[84%] px-3.5 py-2 rounded-2xl rounded-bl-sm bg-white/[0.08] border border-white/10 text-amber-50/95 leading-relaxed space-y-1.5 break-words">
+      <div class="max-w-[84%] min-w-0 px-3.5 py-2 rounded-2xl rounded-bl-sm bg-white/[0.08] border border-white/10 text-amber-50/95 leading-relaxed space-y-1.5 break-words" style="overflow-wrap:anywhere;">
         ${headerRow}
         <div class="msg-body break-words"></div>
       </div>
@@ -220,7 +252,7 @@ export function appendChatMessage(role, text, exprKey = null, offerGenExpr = nul
   }
 
   chatMessagesEl.appendChild(row);
-  chatMessagesEl.scrollTop = chatMessagesEl.scrollHeight;
+  scrollChatToBottom();
 }
 
 export function showTyping() {
@@ -237,7 +269,7 @@ export function showTyping() {
     </div>
   `;
   chatMessagesEl.appendChild(el);
-  chatMessagesEl.scrollTop = chatMessagesEl.scrollHeight;
+  scrollChatToBottom();
 }
 
 export function hideTyping() {

@@ -233,6 +233,9 @@ function loadRealAppHelpers({
       reconcileTurnAffect,
       composeOfflineReply,
       inferMood,
+      normalizeExpressionCandidate,
+      extractAndStripEmotionTag,
+      inferExpressionFromOnlineReply,
       estimateTokenCount,
       buildFullSystemPrompt,
       buildCompactSystemPrompt,
@@ -249,6 +252,7 @@ function loadRealAppHelpers({
       CHARACTERS_STORAGE_KEY,
       SESSION_STORAGE_KEY,
       MEMORY_STORAGE_KEY,
+      SAFE_CLIPBOARD_BACKUP_BYTES,
       storageGet,
       storageSet,
       storageRemove,
@@ -270,7 +274,9 @@ function loadRealAppHelpers({
       buildMemoryPromptBlock,
       buildSessionPayload,
       applySessionData,
+      rebuildChatHistoryFromLog,
       buildBackupPayload,
+      buildCompactBackupJson,
       importBackupJson,
       saveSessionState,
       saveAffectiveState,
@@ -283,6 +289,7 @@ function loadRealAppHelpers({
       isSideBySideLandscape,
       isCompactLandscape,
       getLandscapeSheetWidthPx,
+      computePortraitChatSheetLayout,
       measurePortraitLandmarks,
       computeNormalizedPortraitTransform,
       computeSafeSquareCrop,
@@ -1993,6 +2000,178 @@ test('characterId namespacing, legacy migration, and 4-Line Spec for Custom 1-Ph
   assert.equal(parsedBackup.version, 2);
   assert.ok(parsedBackup.characters.alice && parsedBackup.characters[customId], 'v2 backup contains all character slots');
 });
+
+test('Compact backup export, text-only exclusion (no photos/keys), chatHistory rebuild, and AndroidBridge.saveBackupJson', () => {
+  const h = loadRealAppHelpers({ storedKey: 'AIzaSecretShouldNeverLeak999' });
+  const ex = h.exports;
+
+  // Seed Alice + a custom character with multi-paragraph chat turns and memories
+  ex.addMemories(['User studies aerospace engineering', 'User prefers warm lamp light'], { respectToggle: false });
+  for (let i = 0; i < 12; i++) {
+    ex.state.chatLog.push({ role: 'user', text: `Long message #${i}: `.padEnd(180, 'a'), exprKey: null, ts: 100 + i * 2 });
+    ex.state.chatLog.push({ role: 'model', text: `Detailed reply #${i}: `.padEnd(220, 'b'), exprKey: 'joy', ts: 101 + i * 2 });
+    ex.state.chatHistory.push({ role: 'user', parts: [{ text: `Long message #${i}: `.padEnd(180, 'a') }] });
+    ex.state.chatHistory.push({ role: 'model', parts: [{ text: `Detailed reply #${i}: `.padEnd(220, 'b') }] });
+  }
+  const customRec = ex.createCustomCharacterSlot({ name: 'Nadia', personaPrompt: 'calm architecture tutor' });
+  ex.addMemories(['Nadia helps with CAD sketches'], { respectToggle: false });
+  ex.state.chatLog.push({ role: 'user', text: 'Let us review truss loads', exprKey: null, ts: 500 });
+  ex.state.chatLog.push({ role: 'model', text: 'Sure, let us start with pin joints.', exprKey: 'thinking', ts: 501 });
+  ex.state.chatHistory.push({ role: 'user', parts: [{ text: 'Let us review truss loads' }] });
+  ex.state.chatHistory.push({ role: 'model', parts: [{ text: 'Sure, let us start with pin joints.' }] });
+  ex.state.referencePhoto = { id: 'base_nadia', isDefault: false, dataUrl: 'data:image/webp;base64,HUGEBLOBDATA', base64: 'HUGEBLOBDATA' };
+  ex.saveSessionState();
+
+  // 1. Full pretty JSON vs minified compact JSON (compact is significantly smaller & excludes redundant fields)
+  const fullPretty = JSON.stringify(ex.buildBackupPayload(), null, 2);
+  const compact = ex.buildCompactBackupJson();
+  assert.ok(compact.json.length < fullPretty.length * 0.65, `compact backup (${compact.json.length}) should be much smaller than pretty v2 (${fullPretty.length})`);
+  assert.equal(compact.payload.compact, true);
+  assert.equal(compact.payload.memory, undefined, 'compact backup omits redundant top-level v1 memory mirror');
+  assert.equal(compact.payload.session, undefined, 'compact backup omits redundant top-level v1 session mirror');
+  assert.equal(compact.payload.characters.alice.session.chatHistory, undefined, 'compact backup omits redundant chatHistory (rebuilt from chatLog)');
+
+  // 2. Neither full nor compact backup leaks API keys or base64 image blobs
+  for (const [label, str] of [['full', fullPretty], ['compact', compact.json]]) {
+    assert.ok(!str.includes('AIzaSecretShouldNeverLeak999'), `${label} backup must never contain API keys`);
+    assert.ok(!str.includes('HUGEBLOBDATA'), `${label} backup must never contain base64 photo blobs`);
+  }
+
+  // 3. Clipboard threshold warning triggers accurately when payload exceeds safeClipboardBytes
+  const tinyThreshold = ex.buildCompactBackupJson({ safeClipboardBytes: 512 });
+  assert.equal(tinyThreshold.exceededSafeClipboard, true, 'flags exceededSafeClipboard when backup surpasses safe threshold');
+
+  // 4. Round-trip import of compact JSON into a fresh instance restores all characters, memories, affective state & rebuilds chatHistory
+  const fresh = loadRealAppHelpers();
+  const fex = fresh.exports;
+  const imported = fex.importBackupJson(compact.json);
+  assert.equal(imported.characterCount, 2, 'restores both Alice and Nadia');
+  assert.equal(imported.activeCharacterId, customRec.profile.id);
+  assert.equal(fex.state.memories.length, 1);
+  assert.equal(fex.state.chatLog.length, 2);
+  assert.equal(fex.state.chatHistory.length, 2, 'rebuilds Nadia chatHistory from chatLog');
+  fex.switchCharacter('alice');
+  assert.equal(fex.state.memories.length, 2);
+  assert.equal(fex.state.chatLog.length, 24);
+  assert.ok(fex.state.chatHistory.length >= 20, 'rebuilds Alice chatHistory from chatLog without data loss');
+  assert.equal(fex.state.chatHistory[0].role, 'user', 'rebuilt chatHistory starts on a user turn');
+
+  // 5. Native AndroidBridge.saveBackupJson exists in MainActivity.java & is wired in eventBindings.js
+  const mainActivityJava = fs.readFileSync(path.join(rootDir, 'android', 'java', 'com', 'alicestudyroom', 'app', 'MainActivity.java'), 'utf8');
+  assert.ok(mainActivityJava.includes('public void saveBackupJson(String jsonText, String filename)'), 'MainActivity exposes AndroidBridge.saveBackupJson');
+  assert.ok(mainActivityJava.includes('MediaStore.Downloads.EXTERNAL_CONTENT_URI'), 'saveBackupJson writes via MediaStore.Downloads');
+  assert.ok(fullBundledSource.includes('AndroidBridge.saveBackupJson'), 'export button calls AndroidBridge.saveBackupJson on APK');
+});
+
+test('Tolerant third-party API emotion parsing (pawan.krd), mobile chat scroll/keyboard safety & APK versionCode 16', async () => {
+  let openAiCalls = 0;
+  const h = loadRealAppHelpers({
+    fetchImpl: async (_url, opts) => {
+      openAiCalls++;
+      const body = JSON.parse(opts.body);
+      if (body.response_format) {
+        return { ok: false, status: 422, text: async () => 'response_format unsupported' };
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ choices: [{ message: { content: 'NO WAY!! Huge congrats on passing your physics final!!' } }] }),
+      };
+    },
+  });
+  const ex = h.exports;
+
+  // 1. normalizeExpressionCandidate no longer silently maps unknown garbage words to 'warm'
+  assert.equal(ex.normalizeExpressionCandidate('totally_unknown_mood_xyz'), null, 'unknown mood word returns null so local affective fallback runs');
+  assert.equal(ex.normalizeExpressionCandidate('chuckles'), 'joy');
+  assert.equal(ex.normalizeExpressionCandidate('blushing'), 'love');
+  assert.equal(ex.normalizeExpressionCandidate('smug'), 'contempt');
+
+  // 2. Plain text reply with zero JSON/tags (e.g., pawan.krd) triggers v2.7.0 local affective lexicon with isFallback=false
+  const plainCelebrate = ex.parseChatReply(
+    'Whoa, congrats!! You totally crushed that exam and earned a huge celebration tonight!',
+    'I finally passed my calculus exam!!',
+    false
+  );
+  assert.equal(plainCelebrate.isFallback, false, 'valid online plain-text reply is NOT flagged offline fallback');
+  assert.equal(plainCelebrate.inferredMoodLocally, true);
+  assert.notEqual(plainCelebrate.expression, 'warm', `expected expressive mood, got ${plainCelebrate.expression}`);
+
+  const plainTiredId = ex.parseChatReply(
+    'Istirahat dulu ya malam ini, minum air hangat pelan-pelan.',
+    'Aku capek banget kuliah hari ini',
+    false
+  );
+  assert.equal(plainTiredId.isFallback, false);
+  assert.notEqual(plainTiredId.expression, 'warm', `bilingual tired context should pick non-flat mood (got ${plainTiredId.expression})`);
+
+  // 3. Malformed / markdown / labeled / trailing / unknown tags are cleanly stripped (NEVER leak raw tags in chat!)
+  const mdTag = ex.parseChatReply('**[optimism]** Let us break down chapter 3 step by step!', 'Help me study', false);
+  assert.equal(mdTag.expression, 'optimism');
+  assert.equal(mdTag.reply, 'Let us break down chapter 3 step by step!');
+
+  const labelTag = ex.parseChatReply('Emotion: sadness\nI am really sorry today felt so heavy.', 'I feel down', false);
+  assert.equal(labelTag.expression, 'sadness');
+  assert.equal(labelTag.reply, 'I am really sorry today felt so heavy.');
+
+  const trailingTag = ex.parseChatReply('Haha okay, fair point! [joy]', 'You owe me coffee', false);
+  assert.equal(trailingTag.expression, 'joy');
+  assert.equal(trailingTag.reply, 'Haha okay, fair point!');
+
+  const unknownTag = ex.parseChatReply('[quantum_hyper_vibe] Oh no, that sounds terrifying and scary!', 'I heard a ghost!', false);
+  assert.equal(unknownTag.isFallback, false);
+  assert.ok(!unknownTag.reply.includes('[quantum_hyper_vibe]'), 'unknown raw bracket tag must be stripped from visible chat text');
+  assert.ok(['fear', 'terror', 'apprehension'].includes(unknownTag.expression), `inferred fearful mood instead of warm (got ${unknownTag.expression})`);
+
+  const jsonUnknownExpr = ex.parseChatReply('{"expression":"weird_unlisted","reply":"Ew that sounds gross and disgusting!"}', 'pineapple on ramen', false);
+  assert.equal(jsonUnknownExpr.isFallback, false);
+  assert.equal(jsonUnknownExpr.expression, 'disgust', 'JSON with unknown expression falls back to local affective inference instead of warm');
+
+  // 4. OpenAI-compatible 422 response_format fallback succeeds cleanly on second request
+  const rawOpenAi = await ex.callActiveChatModel({
+    sysPrompt: 'Test prompt',
+    history: [{ role: 'user', parts: [{ text: 'I passed!' }] }],
+    allowedExprKeys: ex.ALL_EXPRESSIONS.map((e) => e.key),
+    cfg: { provider: 'openai', chatModel: 'cosmosrp', baseUrl: 'https://api.pawan.krd/v1', apiKeys: { openai: 'pk-test' }, temperature: 0.7, maxTokens: 300 },
+    compactMode: false,
+  });
+  assert.equal(openAiCalls, 2, 'retries once without response_format on HTTP 422');
+  assert.ok(rawOpenAi.includes('congrats'));
+
+  // 5. Mobile chat scroll/clipping & keyboard layout checks
+  assert.ok(publicHtml.includes('id="chat-messages"') && publicHtml.includes('flex-1 min-h-0 overflow-y-auto'), '#chat-messages includes min-h-0 flex scroll fix');
+  assert.ok(publicHtml.includes('body.kb-open:not(.landscape-side) #bottom-nav'), 'kb-open CSS tucks bottom nav cleanly while keyboard is active');
+  const vendorCss = fs.readFileSync(path.join(rootDir, 'public', 'vendor', 'tailwind.css'), 'utf8');
+  assert.ok(vendorCss.includes('.min-h-0{') && vendorCss.includes('.pb-4{'), 'vendor/tailwind.css includes .min-h-0 and .pb-4');
+
+  const kbResizeLayout = ex.computePortraitChatSheetLayout({
+    windowHeight: 420,
+    visualViewportHeight: 420,
+    visualViewportOffsetTop: 0,
+    chatExpanded: true,
+    inputFocused: true,
+  });
+  assert.equal(kbResizeLayout.keyboardOpen, true, 'detects Android adjustResize keyboard shrink');
+  assert.equal(kbResizeLayout.hideBottomNav, true, 'hides bottom nav when keyboard is open');
+  assert.ok(kbResizeLayout.heightPx <= kbResizeLayout.maxHeightPx && kbResizeLayout.heightPx <= 420 - 50, 'clamps chat height inside visible keyboard viewport');
+
+  const expandedClosed = ex.computePortraitChatSheetLayout({
+    windowHeight: 680,
+    visualViewportHeight: 680,
+    visualViewportOffsetTop: 0,
+    chatExpanded: true,
+    inputFocused: false,
+  });
+  assert.equal(expandedClosed.keyboardOpen, false);
+  assert.ok(expandedClosed.heightPx <= 680 - 140, 'expanded chat leaves clean top HUD + bottom nav headroom without clipping');
+
+  // 6. AndroidManifest.xml and build-apk.sh synced at versionCode 16 (2.7.1-beta)
+  const manifestXml = fs.readFileSync(path.join(rootDir, 'android', 'AndroidManifest.xml'), 'utf8');
+  const buildApkSh = fs.readFileSync(path.join(rootDir, 'scripts', 'build-apk.sh'), 'utf8');
+  assert.ok(manifestXml.includes('android:versionCode="16"') && manifestXml.includes('android:versionName="2.7.1-beta"'), 'AndroidManifest.xml bumped to 16 / 2.7.1-beta');
+  assert.ok(buildApkSh.includes('--version-code 16') && buildApkSh.includes('--version-name 2.7.1-beta'), 'build-apk.sh bumped to 16 / 2.7.1-beta');
+});
+
 
 
 

@@ -321,9 +321,12 @@ export function setActiveSheet(sheetName) {
     hideSpeechBubble();
     appHooks.applyChatExpandedUI?.();
     appHooks.autoResizeChatInput?.();
-  } else if (next === 'face') {
-    updateVoiceControlsUI();
-    renderVoiceStudioUI();
+  } else {
+    document.body?.classList?.remove('kb-open');
+    if (next === 'face') {
+      updateVoiceControlsUI();
+      renderVoiceStudioUI();
+    }
   }
 
   // Smoothly shift camera framing (upper half in portrait, left half in mobile landscape)!

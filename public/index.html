@@ -161,6 +161,11 @@
         width: calc(100% - 24px);
       }
     }
+    body.kb-open:not(.landscape-side) #bottom-nav {
+      opacity: 0;
+      pointer-events: none;
+      transform: translateY(115%);
+    }
 
     /* Landscape Side-by-Side Mode for PC, Tablet & Mobile (Alice on Left, Active Menu Panel on Right) */
     body.landscape-side #bottom-nav {
@@ -656,7 +661,7 @@
   <!-- ======================================================================= -->
   <!-- BOTTOM SHEET 1: 💬 CHAT WITH ALICE                                      -->
   <!-- ======================================================================= -->
-  <section id="sheet-chat" aria-label="Chat with companion" class="bottom-sheet glass-surface flex flex-col overflow-hidden" style="height: min(46dvh, 420px);">
+  <section id="sheet-chat" aria-label="Chat with companion" class="bottom-sheet glass-surface flex flex-col overflow-hidden" style="height: min(46dvh, 420px); max-height: calc(100dvh - 140px - var(--safe-top) - var(--safe-bottom));">
     <!-- Sheet Handle & Header -->
     <div class="px-3.5 pt-2 pb-2.5 border-b border-white/10 shrink-0 bg-white/[0.02]">
       <div class="w-9 h-1 rounded-full bg-white/25 mx-auto mb-2" aria-hidden="true"></div>
@@ -685,7 +690,7 @@
     </div>
 
     <!-- Messages -->
-    <div id="chat-messages" role="log" aria-live="polite" aria-relevant="additions" class="flex-1 overflow-y-auto custom-scroll p-3 space-y-2.5 text-xs select-text"></div>
+    <div id="chat-messages" role="log" aria-live="polite" aria-relevant="additions" class="flex-1 min-h-0 overflow-y-auto custom-scroll p-3 pb-4 space-y-2.5 text-xs select-text"></div>
 
     <!-- Quick Prompt Chips -->
     <div class="px-3 py-1.5 flex gap-1.5 overflow-x-auto no-scrollbar border-t border-white/[0.07] bg-black/15 shrink-0" role="group" aria-label="Suggested chat prompts">
