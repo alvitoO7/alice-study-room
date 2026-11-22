@@ -58,6 +58,13 @@
 ### Audio Architecture
 - **Never overwrite `v2.6.0`'s 13-clip 37-slot Voice Pack.** Layer Abyssal's procedural **Fender Rhodes / Felt Piano + 4.5s Stereo Convolution Reverb + 11s loop-crossfaded dual-LFO rain + 3D prop foley** *underneath* `playEmotionVoice()` with smooth Lo-Fi radio ducking (and an optional subtle `10–15%` reverb send on voice cues).
 
+### Android APK Signing & Versioning
+- **Always reuse the exact same signing keystore** so Android APKs update cleanly in-place without uninstalling:
+  - Local persistent path (never committed to git): `~/.android/alice-study-room-debug.keystore` (overrideable via `ANDROID_KEYSTORE_PATH`).
+  - Cross-session private backup (Google Drive, owner-only): folder `AliceStudyRoom-Signing` → file `alice-study-room-debug.keystore` (alias `alicestudyroom`, expected cert SHA-256 `DF:CF:11:C7:D2:62:DD:15:73:FF:9A:78:21:FD:3A:99:7A:DB:C4:1F:52:46:49:39:9A:6B:42:61:1B:5C:DE:0D`).
+  - **Before running `npm run build:apk` in a fresh session:** if `~/.android/alice-study-room-debug.keystore` does not exist yet and the `gdrive` plugin is connected, restore it first via `gdrive readonly search --name-exact "alice-study-room-debug.keystore"` → `gdrive readonly download <FILE_ID> --out ~/.android/alice-study-room-debug.keystore && chmod 600 ~/.android/alice-study-room-debug.keystore` rather than generating a new key.
+- Keep `android:versionCode` and `android:versionName` in sync across `android/AndroidManifest.xml` and `scripts/build-apk.sh`, incrementing `versionCode` for every phone-installable release.
+
 ### Reliability & Testing
 - Keep `tests/evaluation.test.mjs` (`20/20`+) passing at every checkpoint and add tests for new systems.
 - Never silently mask API failures as online chat; never save offline fallback replies into `memories` or `chatHistory`.
