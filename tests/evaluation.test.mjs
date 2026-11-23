@@ -2742,7 +2742,7 @@ test('Patch release versioned outputs (v2.8.1 / vc21), Milestones 1-8 docs, Idea
     assert.ok(modLines < 1500, `${rel} must stay < 1,500 lines (got ${modLines})`);
   }
 
-  // 4. CONTEXT.md & BACKLOG.md are harmonized to Milestones 1-8 + Idea Pool with Design Review gates on M4-M8
+  // 4. CONTEXT.md & BACKLOG.md are harmonized to Milestones 1-8 + Idea Pool with Pre-Milestone Review gates on M4-M8
   const contextDoc = fs.readFileSync(path.join(rootDir, 'CONTEXT.md'), 'utf8');
   const backlogDoc = fs.readFileSync(path.join(rootDir, 'BACKLOG.md'), 'utf8');
   assert.ok(backlogDoc.includes('Auto / Lite / Balanced / Ultra'), 'BACKLOG.md tracks future Graphics Quality preset unification');
@@ -2753,7 +2753,7 @@ test('Patch release versioned outputs (v2.8.1 / vc21), Milestones 1-8 docs, Idea
     assert.ok(contextDoc.includes(`Milestone ${m}`), `CONTEXT.md must list Milestone ${m}`);
     assert.ok(backlogDoc.includes(`## Milestone ${m}`), `BACKLOG.md must list Milestone ${m}`);
   }
-  assert.ok(/Design Review Required/i.test(backlogDoc), 'BACKLOG.md flags Milestones 4-8 for Design Review');
+  assert.ok(/Pre-Milestone Review Required/i.test(backlogDoc), 'BACKLOG.md flags Milestones 4-8 for Pre-Milestone Review');
 });
 
 test('Stabilization Pass v2.8.0-beta.2: mobile RAM budgets, WebGL2 LinearFilter, atomic initTexture swap, alpha hitbox pass-through & room polish', () => {
