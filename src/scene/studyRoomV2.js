@@ -597,8 +597,8 @@ export function initThree() {
     powerPreference: 'high-performance',
   });
   const bootDpr = survival.recomputeForViewport(window.innerWidth, window.innerHeight);
-  renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.setPixelRatio(bootDpr);
+  renderer.setSize(window.innerWidth, window.innerHeight, false);
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.shadowMap.autoUpdate = false;

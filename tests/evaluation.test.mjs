@@ -2707,10 +2707,10 @@ test('AbyssalLoFiAudioEngine uses cozy 0.7-1.0s dorm reverb, 5-8% voice wet, dec
   if (audio.rainStopTimer) clearTimeout(audio.rainStopTimer);
 });
 
-test('Checkpoint C Stabilization Pass versioned outputs (v2.8.0 / vc20), Milestones 1-8 docs, Idea Pool & strict <1,500-line acyclic module graph', () => {
+test('Patch release versioned outputs (v2.8.1 / vc21), Milestones 1-8 docs, Idea Pool & strict <1,500-line acyclic module graph', () => {
   // 1. Exact versioned build files exist
-  assert.equal(path.basename(distHtmlPath), 'alice_study_room_v2.8.0.html');
-  assert.equal(path.basename(distApkPath), 'AliceStudyRoom-v2.8.0-vc20.apk');
+  assert.equal(path.basename(distHtmlPath), 'alice_study_room_v2.8.1.html');
+  assert.equal(path.basename(distApkPath), 'AliceStudyRoom-v2.8.1-vc21.apk');
   assert.ok(fs.existsSync(distHtmlPath), 'versioned single-file HTML must exist');
   assert.ok(fs.existsSync(distApkPath), 'versioned signed APK must exist');
 
@@ -3198,6 +3198,198 @@ test('Stabilization Pass v2.8.0 (vc20): decoupled generated-status/LRU persisten
   const modalsUiSrc = fs.readFileSync(path.join(rootDir, 'src', 'ui', 'modalsAndChatUI.js'), 'utf8');
   assert.ok(modalsUiSrc.includes('chatError?.status === 429'), 'surfaces HTTP 429 Canvas rate limits clearly instead of silent offline masking');
 });
+
+test('v2.8.1 landscape resize fix: every renderer.setSize passes false, CSS owns display sizing & compact bottom nav clears expr strip', () => {
+  const srcRoot = path.join(rootDir, 'src');
+  const collectJsFiles = (dir) => {
+    const out = [];
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) out.push(...collectJsFiles(full));
+      else if (entry.name.endsWith('.js')) out.push(full);
+    }
+    return out;
+  };
+  const srcFiles = collectJsFiles(srcRoot);
+  assert.ok(srcFiles.length >= 10, 'src module tree scanned');
+
+  let roomSetSizeCount = 0;
+  for (const file of srcFiles) {
+    const code = fs.readFileSync(file, 'utf8');
+    const rel = path.relative(rootDir, file);
+    const setSizeMatches = [...code.matchAll(/\b(?:renderer|r)\.setSize\s*\(([^)]*)\)/g)];
+    for (const match of setSizeMatches) {
+      const args = match[1].split(',').map((s) => s.trim()).filter(Boolean);
+      assert.equal(args.length, 3, `${rel}: renderer.setSize(${match[1]}) must pass explicit 3rd argument (false)`);
+      assert.equal(args[2], 'false', `${rel}: renderer.setSize(${match[1]}) must pass false so CSS width/height 100% owns display sizing`);
+      if (rel === 'src/scene/studyRoomV2.js') roomSetSizeCount += 1;
+    }
+    assert.ok(
+      !/\.domElement\.style\.(?:width|height)\b/.test(code),
+      `${rel}: must never assign inline domElement.style.width/height`,
+    );
+  }
+  assert.ok(roomSetSizeCount >= 4, `expected >= 4 setSize(..., false) calls in src/scene/studyRoomV2.js, found ${roomSetSizeCount}`);
+
+  // Boot sequence in studyRoomV2.js sets DPR before setSize(..., false)
+  const roomV2Src = fs.readFileSync(path.join(srcRoot, 'scene', 'studyRoomV2.js'), 'utf8');
+  assert.ok(
+    roomV2Src.includes('renderer.setPixelRatio(bootDpr);\n  renderer.setSize(window.innerWidth, window.innerHeight, false);'),
+    'initThree initializes DPR then calls renderer.setSize(window.innerWidth, window.innerHeight, false)',
+  );
+
+  // Public source HTML and single-file dist HTML share clean responsive canvas + compact landscape rules
+  const publicHtml = fs.readFileSync(path.join(rootDir, 'public', 'index.html'), 'utf8');
+  const builtHtml = fs.existsSync(distHtmlPath) ? fs.readFileSync(distHtmlPath, 'utf8') : null;
+  for (const [label, html] of [['public/index.html', publicHtml], ...(builtHtml ? [[path.basename(distHtmlPath), builtHtml]] : [])]) {
+    assert.match(
+      html,
+      /#canvas-container canvas\s*\{[\s\S]*?width:\s*100%;[\s\S]*?height:\s*100%;/,
+      `${label}: #canvas-container canvas owns 100% x 100% CSS sizing`,
+    );
+    assert.match(
+      html,
+      /body\.landscape-mobile #bottom-nav > div\s*\{[^}]*max-width:\s*400px;/,
+      `${label}: widens compact landscape #bottom-nav container to max-width: 400px`,
+    );
+    assert.match(
+      html,
+      /body\.landscape-mobile #bottom-nav \.nav-btn\s*\{[^}]*white-space:\s*nowrap;/,
+      `${label}: prevents multi-line nav button wrapping in compact landscape`,
+    );
+    assert.match(
+      html,
+      /body\.landscape-mobile #quick-expr-strip\s*\{[^}]*bottom:\s*calc\(58px \+ var\(--safe-bottom\)\)\s*!important;/,
+      `${label}: raises compact landscape #quick-expr-strip clearance above nav bar`,
+    );
+  }
+
+  // Runtime rotation & resize check: portrait -> compact landscape -> portrait & desktop resize
+  const { exports: ex } = loadRealAppHelpers();
+  const statePersistenceSrc = fs.readFileSync(path.join(srcRoot, 'character', 'statePersistence.js'), 'utf8');
+  const orientStart = statePersistenceSrc.indexOf('export function isPortraitViewport()');
+  const orientEnd = statePersistenceSrc.indexOf('\nexport function getLandscapeSheetWidthPx()');
+  const orientSrc = statePersistenceSrc.slice(orientStart, orientEnd).replace(/^export /gm, '');
+  const syncStart = roomV2Src.indexOf('export function syncLayoutOrientationClass()');
+  const syncEnd = roomV2Src.indexOf('\n/**\n * Computes responsive camera pose');
+  const syncSrc = roomV2Src.slice(syncStart, syncEnd).replace(/^export /gm, '');
+
+  const classSet = new Set();
+  const simWindow = { innerWidth: 390, innerHeight: 844, devicePixelRatio: 3 };
+  const simSandbox = {
+    window: simWindow,
+    state: { activeSheet: null, chatExpanded: false },
+    document: {
+      body: {
+        classList: {
+          toggle(name, force) {
+            if (force) classSet.add(name);
+            else classSet.delete(name);
+          },
+          contains(name) {
+            return classSet.has(name);
+          },
+        },
+      },
+    },
+  };
+  vm.runInNewContext(
+    `${orientSrc}\n${syncSrc}\nglobalThis.syncLayoutOrientationClass = syncLayoutOrientationClass;`,
+    simSandbox,
+  );
+
+  // Mock Three.js WebGLRenderer.setSize(w, h, updateStyle = true) & PerspectiveCamera
+  const canvasDom = { width: 0, height: 0, style: { width: '', height: '' } };
+  const simRenderer = {
+    domElement: canvasDom,
+    pixelRatio: 1,
+    setPixelRatio(dpr) {
+      this.pixelRatio = dpr;
+    },
+    setSize(w, h, updateStyle = true) {
+      canvasDom.width = Math.round(w * this.pixelRatio);
+      canvasDom.height = Math.round(h * this.pixelRatio);
+      if (updateStyle) {
+        canvasDom.style.width = `${w}px`;
+        canvasDom.style.height = `${h}px`;
+      }
+    },
+  };
+  const simCamera = { aspect: 1, updated: 0, updateProjectionMatrix() { this.updated += 1; } };
+  const mobileSurvival = new ex.AbyssalSurvivalController({
+    isMobile: true,
+    viewportWidth: 390,
+    viewportHeight: 844,
+    maxDprCap: 1.5,
+  });
+
+  const applyBootAndRotate = (w, h, dprCap) => {
+    simWindow.innerWidth = w;
+    simWindow.innerHeight = h;
+    const targetDpr = mobileSurvival.recomputeForViewport(w, h, dprCap);
+    simCamera.aspect = w / h;
+    simCamera.updateProjectionMatrix();
+    simRenderer.setPixelRatio(targetDpr);
+    simRenderer.setSize(w, h, false);
+    simSandbox.syncLayoutOrientationClass();
+    return targetDpr;
+  };
+
+  // Boot portrait 390x844
+  const dprPortrait = applyBootAndRotate(390, 844);
+  assert.equal(canvasDom.style.width, '', 'boot setSize(..., false) never sets inline style.width');
+  assert.equal(canvasDom.style.height, '', 'boot setSize(..., false) never sets inline style.height');
+  assert.ok(Math.abs(simCamera.aspect - 390 / 844) < 1e-6);
+  assert.equal(classSet.has('landscape-mobile'), false);
+  assert.equal(classSet.has('landscape-side'), false);
+
+  // Rotate to landscape 844x390
+  const dprLand = applyBootAndRotate(844, 390);
+  assert.equal(canvasDom.style.width, '', 'landscape rotation preserves empty inline style.width');
+  assert.equal(canvasDom.style.height, '', 'landscape rotation preserves empty inline style.height');
+  assert.equal(canvasDom.width, Math.round(844 * dprLand));
+  assert.equal(canvasDom.height, Math.round(390 * dprLand));
+  assert.ok(Math.abs(simCamera.aspect - 844 / 390) < 1e-6);
+  assert.equal(classSet.has('landscape-mobile'), true, '844x390 sets landscape-mobile');
+  assert.equal(classSet.has('landscape-side'), true, '844x390 sets landscape-side');
+
+  // Rotate back to portrait 390x844
+  const dprBack = applyBootAndRotate(390, 844);
+  assert.equal(dprBack, dprPortrait);
+  assert.equal(canvasDom.style.width, '');
+  assert.equal(canvasDom.style.height, '');
+  assert.equal(canvasDom.width, Math.round(390 * dprBack));
+  assert.equal(canvasDom.height, Math.round(844 * dprBack));
+  assert.ok(Math.abs(simCamera.aspect - 390 / 844) < 1e-6);
+  assert.equal(classSet.has('landscape-mobile'), false, 'back to portrait clears landscape-mobile');
+  assert.equal(classSet.has('landscape-side'), false, 'back to portrait clears landscape-side');
+
+  // Desktop viewport resize 1440x900 -> 1024x600 (compact threshold height <= 620)
+  const deskSurvival = new ex.AbyssalSurvivalController({ viewportWidth: 1440, viewportHeight: 900 });
+  simWindow.innerWidth = 1440;
+  simWindow.innerHeight = 900;
+  simWindow.devicePixelRatio = 1.5;
+  let deskDpr = deskSurvival.recomputeForViewport(1440, 900);
+  simCamera.aspect = 1440 / 900;
+  simRenderer.setPixelRatio(deskDpr);
+  simRenderer.setSize(1440, 900, false);
+  simSandbox.syncLayoutOrientationClass();
+  assert.equal(classSet.has('landscape-side'), true);
+  assert.equal(classSet.has('landscape-mobile'), false);
+  assert.equal(canvasDom.style.width, '');
+
+  simWindow.innerWidth = 1024;
+  simWindow.innerHeight = 600;
+  deskDpr = deskSurvival.recomputeForViewport(1024, 600);
+  simCamera.aspect = 1024 / 600;
+  simRenderer.setPixelRatio(deskDpr);
+  simRenderer.setSize(1024, 600, false);
+  simSandbox.syncLayoutOrientationClass();
+  assert.equal(canvasDom.width, Math.round(1024 * deskDpr));
+  assert.equal(canvasDom.height, Math.round(600 * deskDpr));
+  assert.equal(canvasDom.style.height, '');
+});
+
 
 
 
