@@ -39,6 +39,10 @@
   - **Pre-release tags** (`-beta`, `-beta.2`): used while testing on a branch; drop `-beta` once merged cleanly to `main` (`v2.8.0`).
   - **Android `versionCode`:** Android ignores text names and **only** checks this integer—always increment it (`19 → 20`) so phone updates install cleanly in place.
 
+### 1.7 Always `git pull origin main` Before Branching or Merging (Parallel Sessions!)
+- **How you hit it:** While our advisor session pushed `docs/` and updated `BACKLOG.md` / `CONTEXT.md` to `origin/main`, your coding session's local `main` was still on `v2.8.0` (`5f6523f`) when it branched `fix/v2.8.1-landscape-resize` — so it passed `39/39` tests against the *older* `BACKLOG.md`, hiding a Test 35 wording mismatch (`Design Review Required` vs. `Pre-Milestone Review Required`) that would have surfaced on merge!
+- **The Rule:** Whenever multiple sessions (or teammates) share one repo, always run `git fetch origin && git checkout main && git pull --ff-only origin main` **before creating a branch** and **again before merging & running final `npm test`** so every branch tests against the true latest `main`.
+
 ---
 
 ## 2. Planning, Scope & Developer Habits

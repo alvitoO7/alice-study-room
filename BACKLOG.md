@@ -1,7 +1,7 @@
 # Project Backlog & Milestone Queue (`BACKLOG.md`)
 
 > Canonical issue tracker & feature queue harmonized to **Milestones 1–8** (see [`CONTEXT.md`](./CONTEXT.md) for standing workflow rules and empirically validated technical constraints).
-> **Design Review Gate:** Every queued milestone (**Milestones 4–8**) requires a brief **Design Review** (4-Line Spec / UX alignment) before implementation starts.
+> **Pre-Milestone Review Gate:** Every queued milestone (**Milestones 4a–8**) requires a brief **Pre-Milestone Review** (4-Line Spec, headroom check, and Exit Criteria) before implementation starts.
 
 ---
 
