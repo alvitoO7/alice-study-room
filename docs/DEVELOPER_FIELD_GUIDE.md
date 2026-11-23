@@ -1,0 +1,166 @@
+# The Practical Developer Field Guide
+*Real software engineering lessons learned while building Alice's Study Room — in plain English.*
+
+> [!NOTE]
+> **Living Document:** Keep [`PLAYBOOK.md`](./PLAYBOOK.md) as your short step-by-step action checklist, and use **this guide** as your growing developer notebook. Every time a new real-world engineering concept comes up in our conversation, it gets added here automatically, tied to the exact moment you ran into it.
+
+---
+
+## 1. Git, GitHub & Version History
+
+### 1.1 One Single Source of Truth (`main`) — Never Branch From Old Copies
+- **How you hit it:** Abyssal `v3` was built from an older single-file export instead of `v2.6.2`, causing missing features (Voice Pack, landscape, tests) and mismatched outfit keys (`Default_White` vs `red`/`cream`/`denim`/`green`).
+- **The Rule:** Always start new work by branching off the latest `main` in **one** GitHub repo—never from downloaded zips or isolated copies.
+
+### 1.2 Source Code vs. Build Artifacts ("The Recipe vs. The Cooked Meal")
+- **How you hit it:** Opening your `feat/v2.7-affective-core` branch on GitHub and wondering why you couldn't find the `.apk` or `.html` to test, plus hitting Antigravity's 100-file zip limit.
+- **The Rule:** GitHub stores the **source code** (the recipe), not generated binaries (`dist/`, `.apk`, `node_modules/`, `.zip`). Built apps are generated from the code and distributed as downloadable artifacts or attached to **GitHub Releases**.
+
+### 1.3 Commit vs. Push vs. Pull Request vs. Merge
+- **How you hit it:** Seeing *"uncommitted on `feat/v2.7-affective-core`"* (so it wasn't on GitHub yet), then seeing GitHub's yellow **`Compare & pull request`** banner after pushing.
+- **The Rule:**
+  - **`commit`** = save a checkpoint locally on your current branch.
+  - **`push`** = upload your current branch to GitHub safely (leaving `main` untouched as long as you're on a feature branch).
+  - **Pull Request (PR)** = GitHub's side-by-side visual review screen (green additions / red removals) comparing your branch against `main`.
+  - **`merge`** = promote tested work from your branch into `main`.
+
+### 1.4 Git Tags & GitHub Releases (Archive Built Apps Without Bloating Git)
+- **How you hit it:** Looking for `v2.6.2` on GitHub to roll back and asking whether built `.apk` and `.html` files are archived in GitHub.
+- **The Rule:** Never commit multi-MB `.apk`/`.html` binaries into Git commits (it bloats repo history). Instead, tag every merged Milestone (`v2.8.0`) and publish a **GitHub Release** (`gh release create`) with the built `.apk` and `.html` attached as permanent 1-click download archives.
+
+### 1.5 Put Version Numbers in Built Filenames
+- **How you hit it:** Downloading multiple `AliceStudyRoom-v2.apk` files and struggling to tell which build was which.
+- **The Rule:** Include the version and build code right inside the generated filename (e.g., `AliceStudyRoom-v2.8.0-vc20.apk`), and increment `versionCode` on every release.
+
+### 1.6 Semantic Versioning (`MAJOR.MINOR.PATCH`) vs. Android `versionCode`
+- **How you hit it:** Asking how industry version naming works across `v2.7.1-beta`, `v2.8.0-beta.3`, `v2.8.0`, and `versionCode 20`.
+- **The Rule:**
+  - **`MAJOR.MINOR.PATCH`** (SemVer): bump **MAJOR** (`2 → 3`) for a huge redesign/breaking era; **MINOR** (`7 → 8`) for new features; **PATCH** (`0 → 1`) for bug-fix-only updates.
+  - **Pre-release tags** (`-beta`, `-beta.2`): used while testing on a branch; drop `-beta` once merged cleanly to `main` (`v2.8.0`).
+  - **Android `versionCode`:** Android ignores text names and **only** checks this integer—always increment it (`19 → 20`) so phone updates install cleanly in place.
+
+---
+
+## 2. Planning, Scope & Developer Habits
+
+### 2.1 External Shared Memory (`CONTEXT.md`) Over Chat History
+- **How you hit it:** Separate AI chats forgetting what other chats had decided or built.
+- **The Rule:** Never rely on a single chat thread's memory. Maintain a living [`CONTEXT.md`](../CONTEXT.md) at the repo root with the current baseline, guardrails, and roadmap so *any* fresh session (or human teammate) gets up to speed in seconds.
+
+### 2.2 Stop & Spec Before Coding (The 4-Line Spec Habit)
+- **How you hit it:** Catching yourself right before reflexively replying "yes" to *"should I start coding?"*, and writing a 4-Line Spec (*Goal / Saved Data / Edge Cases / Done Check*) first.
+- **The Rule:** Spending 60 seconds writing what "done" and "edge cases" look like *before* code is written catches product decisions early (like silent default voices for custom characters or what goes into backups) when changing your mind costs seconds instead of hours.
+
+### 2.3 One Branch = One Job (Protect Finished Work)
+- **How you hit it:** Spotting the Gemini-only image-gen flaw right after verifying `v2.7.0-beta`, and spotting 4 memory/reset ideas right after verifying `fix/v2.7-mobile-ux`.
+- **The Rule:** Never pile newly discovered bugs or ideas onto an already-tested branch. **Merge the working win into `main` first**, log the new findings, and tackle them cleanly on their own branch.
+
+### 2.4 Bug Backlog, Triage & Dependency Ordering (`BACKLOG.md`)
+- **How you hit it:** Finding 6 bugs during phone testing and asking: *"Should we pool these into a 'known problems' list and pick a good time to fix them?"* — you literally reinvented **Backlog Triage**!
+- **The Rule:**
+  1. Dump every discovered bug/idea into one central [`BACKLOG.md`](../BACKLOG.md) (or GitHub Issues) so nothing is forgotten.
+  2. Tag severity: **`P0`** (data loss / broken core), **`P1`** (painful usability bug), **`P2`** (nice-to-have polish).
+  3. **Respect dependency order:** Don't redesign the Settings UI *before* a big engine feature (Milestone 3) that adds new settings—or build Outfit Picker SVG icons before defining the `outfits[]` data schema—or you'll build it twice.
+
+### 2.5 Validate Risky Ideas With Tiny Spikes — Trust Real Devices Over Theory
+- **How you hit it:** AI-suggested `2.5D+ Neural Relief` depth-warping and single-image room dioramas sounded brilliant on paper but failed visual QA in `v2`; HiDPI desktop fill-rate dropped `< 30 FPS` in `v3` until measured on real screens.
+- **The Rule:** Treat architectural advice—especially from AI—as a **hypothesis to test**, never guaranteed truth. Test risky ideas in a tiny throwaway `spike/` branch (~100–200 lines) on real hardware before rewriting the whole app.
+
+### 2.6 Separate "Fix Before Merge" Regressions From Future Ideas
+- **How you hit it:** Testing Milestone 3 (`v2.8.0-beta`) on mobile surfaced both **Release Blockers** (doubled RAM, black-frame stutter, outfit-swap lag, cave echo, clipped curtains) and **new feature ideas** (Photo Mode, Draggable Chat Handle, Room Spots, Affinity Levels).
+- **The Rule:** Never merge a branch onto `main` while it introduces regressions—run a **Stabilization Pass** on the same branch first, and send *every* new idea or non-blocking wish straight to [`BACKLOG.md`](../BACKLOG.md).
+
+### 2.7 Build Stepping Stones Before Giant Leaps
+- **How you hit it:** Deciding to test moving between spots *inside* the existing room (Desk → Window → Bed → Balcony) before building whole separate worlds (Café / Park).
+- **The Rule:** Before building a massive new system, look for a smaller stepping stone that validates the hardest mechanics (camera anchors, lighting zones, multi-pose packs) inside what you already have at a fraction of the risk.
+
+### 2.8 Lock Down One Shared Vocabulary ("Ubiquitous Language")
+- **How you hit it:** Noticing our docs had started mixing *"Checkpoint"*, *"Phase"*, and *"Wave"* for the same concept, and asking for one harmonized glossary.
+- **The Rule:** In real software engineering (Domain-Driven Design calls this **Ubiquitous Language**), pick **one** official name for every concept (e.g., **Milestone**, **Branch**, **Stabilization Pass**, **Release Blocker**, **Design Review**) and define it in a central glossary so humans, docs, and AI agents never talk past each other. See Section 1 of [`PLAYBOOK.md`](./PLAYBOOK.md).
+
+### 2.9 Use an Idea Pool, Pre/Post-Milestone Reviews & Hard Exit Criteria
+- **How you hit it:** After an external audit showed Milestones 4 and 5 getting overloaded (7–8 big systems each) and Milestone 3 running 3 stabilization rounds, you proposed parking new ideas in an **Idea Pool** (tagged **Minor** vs. **Major**) and doing full **Pre-Milestone** and **Post-Milestone** assessments.
+- **The Rule:**
+  1. **Idea Pool first:** Never assign brand-new ideas straight into upcoming Milestones—park them in an unassigned Idea Pool tagged **Minor** (quick polish) or **Major** (needs deep design assessment).
+  2. **Hard Exit Criteria (Definition of Done):** Before stabilizing a branch, write down the exact checklist that triggers a merge so polish passes don't loop forever.
+  3. **Post-Milestone Assessment:** Right *after* merging a Milestone, inspect health/debt, review the Idea Pool, re-prioritize the whole timeline, and keep the *next* Milestone small (**~3–4 cohesive items max**).
+
+### 2.10 Single Source of Truth Applies to Docs Too (Prevent Doc Drift)
+- **How you hit it:** An external review revealed that our local playbook had 9 roadmap ideas the GitHub repo's `BACKLOG.md` had never been told about—recreating the old split-brain problem in documentation instead of code.
+- **The Rule:** Never maintain the same task list in two separate files. Let **the repo's [`CONTEXT.md`](../CONTEXT.md) + [`BACKLOG.md`](../BACKLOG.md)** be the *one* live source of truth for state and tasks, and keep process guides inside the repo's `docs/` folder so every session reads the exact same files.
+
+### 2.11 80/20 Engineering: Ship a Lightweight Bridge Before the Heavy System
+- **How you hit it:** Realizing you could delay full multi-provider Image Generation APIs on the APK if you first add **`.zip` Generated Portrait Pack Export/Import**—letting you generate expressions free in Gemini Canvas and drop them straight into your APK.
+- **The Rule:** When a big architectural feature is far away or complex, look for a small **bridge feature** (20% of the code that unlocks 80% of the daily user workflow immediately) and pull that bridge forward first.
+
+---
+
+## 3. Software Architecture & Data Design
+
+### 3.1 Author Modular, Build Single-File (Kill the Monolith)
+- **How you hit it:** Editing a `~9,400`-line `public/index.html` made merges terrifying; splitting it in Milestone 1 (`statePersistence.js`, `chatMoodEngine.js`, `providerEngine.js`, `modalsAndChatUI.js`) made `fix/v2.7-mobile-ux` clean and surgical.
+- **The Rule:** Treat a single-file `.html` purely as a **compiled output**, never the file you edit by hand. Keep source files small, focused, and single-purpose.
+
+### 3.2 Separate Content & Configuration From Engine Code
+- **How you hit it:** Hardcoding Alice's hair/eyes/outfits inside `generateExpressionPortrait()` and global storage keys prevented 1-photo custom characters from working cleanly.
+- **The Rule:** Never hardcode character traits, names, outfits, or storage keys inside engine logic. Namespace persisted data by `characterId` and drive character/room behavior from swappable config profiles.
+
+### 3.3 Decouple Independent Capabilities
+- **How you hit it:** Chat became multi-provider (`v2.3.0`), while image generation remained coupled to Gemini—breaking expression/selfie generation on the APK whenever using OpenRouter, Groq, Claude, or Ollama.
+- **The Rule:** Independent features (Chat LLM, Image Generator, Voice Pack, Offline Affective Engine) should never assume they all come from the same provider or API key.
+
+### 3.4 Pick the Right Data Format & Keep Secrets Out of Backups
+- **How you hit it:** Checking what belonged inside the JSON backup after hitting Android's clipboard truncation limit.
+- **The Rule:**
+  - **JSON** is the gold standard for lightweight text backups (memories, chat log, profiles, mood state)—keep it minified and free of duplicate mirrors.
+  - **Never** stuff base64 images/audio into text JSON backups (use a `.zip` bundle if you ever export full media packs later).
+  - **Never** include API keys or secrets in shareable backups or Git repos.
+  - **Don't over-engineer storage early:** `localStorage` + `SharedPreferences` is great for dozens of memories; only graduate live text storage to `IndexedDB`/SQLite when you reach thousands of searchable messages.
+
+### 3.5 Defensive Parsing & Deterministic Fallbacks (Never Trust External APIs)
+- **How you hit it:** Third-party OpenAI proxies (`pawan.krd`) returning `422` or omitting/mangling emotion tags, and LLMs occasionally forgetting to save obvious facts like your name into memory.
+- **The Rule:** External APIs and LLMs are unpredictable. Parse permissively, strip unknown control tags so raw markup never leaks into the UI, and pair probabilistic AI outputs with lightweight deterministic fallbacks (like a local affective lexicon or explicit EN/ID name-intro detector).
+
+### 3.6 Expose Intent-Based Presets, Not Raw Engine Knobs (and Measure First)
+- **How you hit it:** Asking during Milestone 3 whether to add a Quality setting on top of `HDR` and `Low-RAM` toggles to support both lightweight phones and heavier future visuals.
+- **The Rule:** Instead of exposing 6 cryptic graphics switches (`bypassHDR`, `MAX_RENDER_PIXELS`, `LRU slots`, shadow resolution), bundle them behind 3–4 clean intent-based presets (**Auto / Lite / Balanced / Ultra**) driven by one config table—and **measure real FPS & heat on actual devices first** before deciding where each tier's defaults belong.
+
+### 3.7 Never Confuse a Cache With the Source of Truth
+- **How you hit it:** After bounding `PortraitCacheManager` to 10 GPU texture slots in Milestone 3, already-generated portraits in Gemini Canvas lost their "Generated" status and reverted to the placeholder photo once evicted.
+- **The Rule:** A **cache** (like GPU VRAM slots) is disposable speed memory—it must **never** be the app's source of truth for whether user data exists. Keep lightweight saved assets/flags separate from GPU texture eviction so evicted portraits reload seamlessly without losing user work or wasting API calls.
+
+### 3.8 Do the Multiplication Early (Avoid "Combinatorial Explosion")
+- **How you hit it:** Exploring multi-angle side-profile sprites (`3 angles`) and multiple room positions (`4 spots`) on top of `4 outfits × 37 expressions`.
+- **The Rule:** Content dimensions multiply fast (`4 × 37 = 148` → `× 3 angles = 444` → `× 4 spots = 1,776` images!). Always multiply dimensions on paper before committing to an asset architecture, and break the multiplication using shared presets, smaller core subsets per spot, or on-demand generation.
+
+---
+
+## 4. Mobile, Android & Quality Assurance
+
+### 4.1 Guard Your Signing Keystore Like a House Key
+- **How you hit it:** Switching to a fresh Antigravity session generated a new signing key, causing Android to block updating the new APK over your existing `v2.6.2` install.
+- **The Rule:** Android verifies app ownership using the **signing keystore** (not the app name). Keep **one** persistent keystore safely backed up in private storage (e.g., private Google Drive — **never** committed to GitHub!) so every future `versionCode` updates smoothly in-place.
+
+### 4.2 WebView ≠ Full Browser (Test on Real Phones & Bridge OS Features)
+- **How you hit it:** `<a download>` on a `blob:` URL silently failed on Android WebView, copy-paste hit Android's clipboard cap, and mobile keyboards clipped flex chat layouts (`min-h-0`).
+- **The Rule:** Android WebView behaves differently from desktop Chrome. Always test on a real phone, and route OS-level features (saving files to `Downloads`, saving selfies to Gallery, CORS-free HTTP, persistent storage) through a native bridge (`AndroidBridge`).
+
+### 4.3 Automated Regression Tests (`npm test`) Are Your Safety Net
+- **How you hit it:** Growing your test suite from `20/20` → `27/27` → `29/29` → `35/35` → `38/38` let you split 9,400 lines into modules and ship engine/mobile/API upgrades without silently breaking older features.
+- **The Rule:** Every time you fix a real bug, add an automated test that reproduces it. Once tested, that exact bug can never quietly sneak back in later.
+
+### 4.4 Use Guardrail Tests — and Test the Real Goal, Not Brittle Code Strings
+- **How you hit it:** During Milestone 3 planning, your automated `< 1,500`-line guardrail test automatically caught a `1,894`-line upstream file and forced a clean split into `studyRoomArchitecture.js` + `studyRoomV2.js`. Meanwhile, Test 1's old string check (`!includes('deskSpotLight.castShadow')`) had to evolve to test the *real goal* (static-baked shadows + zero shadow-casting `PointLight`s) instead of banning a safe static-baked `SpotLight`.
+- **The Rule:** Add automated **guardrail tests** (file-size caps, no circular imports, canonical key names) so bad habits get caught before merge—and when updating an old test, never just delete it; rewrite it to check the true underlying rule.
+
+### 4.5 Diagnose the Root Cause Before Patching Symptoms
+- **How you hit it:** Asking for a root-cause diagnosis before coding Milestone 3's Stabilization Pass uncovered exact smoking guns (shadow maps accidentally re-baking on every tap, the lamp shade aiming backward and self-shadowing its own bulb, and `aliceRimHalo` sitting inside the click hitbox) instead of guessing with crude workarounds.
+- **The Rule:** Always ask *"Why is this actually happening?"* and trace the exact offending lines before writing fixes—true root-cause fixes are usually cleaner, faster, and smaller than symptom band-aids.
+
+### 4.6 Watch for Mobile "Ghost Clicks" (Tap-Through) When Opening Modals From a Canvas
+- **How you hit it:** Double-tapping the 3D Wall Calendar on mobile opened the Weekly Schedule modal and immediately auto-clicked **"Monday (Red Turtleneck)"** underneath your finger.
+- **The Rule:** On touchscreens, firing UI navigation on `pointerup`/`touchend` can let the browser's delayed synthetic `click` event (~50–300 ms later) land on whatever button just appeared under the same `(x, y)` coordinates. Always guard newly opened modals against tap-through (defer opening until after the click cycle or ignore clicks for ~300 ms).
+
+### 4.7 Test Audio & Graphics Across *Both* Phone and Desktop (Hardware Lies!)
+- **How you hit it:** Rain audio sounded balanced on phone speakers (which physically roll off bass) but drowned out the Rhodes piano on desktop speakers/headphones; meanwhile Desktop Gemini Canvas blinked black inside an iframe while Mobile Gemini Canvas ran butter-smooth.
+- **The Rule:** Phone speakers hide low-mid frequency mud (use a high-pass filter on ambient rain/noise so it balances on headphones too), and WebGL inside desktop iframes behaves differently from mobile WebView (avoid mid-frame DPR/FBO resizing). Always test both platforms before declaring a Milestone done.

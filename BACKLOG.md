@@ -42,80 +42,128 @@
 
 ---
 
-## Milestone 4 — `fix/memory-and-reset-ux` *(Queued · Design Review Required Before Starting)*
+## Milestone 4a (`v2.9.0`) — `refactor/settings-ia` *(Next Up · Pre-Milestone Review Required)*
 
-- [ ] **[P1 - Memory Accuracy] Auto-memory misses explicit facts (e.g., user's name) & saves vague behavioral notes**
+- [ ] **[P0 - Guardrail Prep (Step 1)] Modularize `public/index.html` & Oversized UI Modules**
+  - Split `public/index.html` (`1,461` → `~600` lines) and `src/ui/roomAndStudioUI.js` (`1,366` → 2 focused modules), and review/split `src/ui/eventBindings.js` (`1,330` lines) **first** so every UI file has safe headroom under the `< 1,500`-line guardrail before adding new controls.
+- [ ] **[P2 - UX] Reorganize UI Controls & Settings Modals into 4 Logical Categories**
+  - Group scattered sheets & modals cleanly into: **Character**, **AI / APIs**, **Audio / Graphics**, and **Memory / Backup**.
+- [ ] **[P2 - Graphics UX] Intent-Based Graphics Quality Presets + Engine Telemetry HUD**
+  - Unify `HDR` (`bypassHDR`) and `Low-RAM` toggles into a single **Graphics Quality** selector (`Auto / Lite / Balanced / Ultra`) driven by one config table and real PC & Android FPS/RAM metrics.
+  - Add an optional **Engine Telemetry HUD** (`Key H` / Settings → Diagnostics toggle, OFF by default) showing FPS, frame ms, active DPR, quality tier, HDR/MSAA state, VRAM LRU slot usage, and generated cache count.
+- [ ] **[P2 - Audio UX] Unified Volume Mixer & Default Music ON (50%)**
+  - Add per-bus volume controls (**Lo-Fi Music**, **Rain / Atmosphere**, **Companion Voice**, **Prop Foley**) with **Music defaulting to ON at 50% volume**, plus optional Lo-Fi mood/channel selection or custom ambient audio track loading.
+- [ ] **[P2 - Mobile UX] Draggable Chat Top Capsule Handle**
+  - Replace the `⤢` Expand Chat button with a smooth draggable top capsule handle for resizing the chat sheet on mobile & desktop.
+  - *Guardrail:* Must pass explicit Android WebView + `visualViewport` keyboard testing in `4a`'s Exit Criteria.
+- [ ] **[P2 - Desktop UX] Desktop Keyboard Controls**
+  - WASD / Arrow keys orbit & zoom, `1`/`2`/`3` camera presets, `R` reset camera, `M` audio toggle, `H` telemetry HUD — strictly disabled while typing in any text input/textarea.
+
+---
+
+## Milestone 4b (`v2.9.1`) — `feat/memory-reset-zip-polish` *(Queued · Pre-Milestone Review Required — split into `4b` & `4c` if > 4–5 cohesive items)*
+
+- [ ] **[P1 - Memory Accuracy] Auto-Memory Explicit Facts & Bilingual Self-Intro Safety Net**
   - Tighten the `MEMORY RULE` prompt in `src/affective/chatMoodEngine.js` & `src/ui/modalsAndChatUI.js` to prioritize concrete enduring facts (name, nickname, preferences, studies/work, goals, pets) over fleeting meta-notes (`"user issued a challenge"`).
   - Add a lightweight local bilingual EN/ID safety-net detector for explicit self-introductions (`"my name is ..."`, `"call me ..."`, `"nama aku ..."`, `"panggil aku ..."`).
-- [ ] **[P2 - Offline Memory] Optional toggle to save offline chats into chat history & memory**
+- [ ] **[P2 - Offline Memory] Optional Toggle to Save Offline Chats to History & Memory**
   - Add an opt-in toggle **"Allow offline chats to save to chat history & memory"** (disabled by default to preserve `v2.4.0`'s safe default).
-- [ ] **[P2 - Reset UX] Granular customizable Reset checklist**
-  - Replace all-or-nothing reset with a customizable checklist: **Chat History**, **Long-Term Memories**, **Mood/Affective State**, **Room/Schedule State**, **Custom Portraits/Voices**, or **All Data**, scoped to **Current Character** vs. **All Characters / Everything**.
+- [ ] **[P2 - Reset UX] Granular Customizable Reset Checklist**
+  - Replace all-or-nothing reset inside the new **Memory / Backup** settings tab with a customizable checklist: **Chat History**, **Long-Term Memories**, **Mood/Affective State**, **Room/Schedule State**, **Custom Portraits/Voices**, or **All Data**, scoped to **Current Character** vs. **All Characters / Everything**.
+- [ ] **[P2 - Affective Tuning] Tone Down Plutchik `love` Threshold**
+  - Adjust Plutchik `love` activation threshold so polite chat does not escalate to `love` prematurely.
+- [ ] **[P0 Bridge - Packaging] `.zip` Generated Portrait Pack Export & Import *(80/20 Bridge)***
+  - Export/import generated expression portraits in an uncompressed `STORE`-mode `.zip` pack (zero wasted CPU/RAM since WebP is already compressed), routing APK saves through `AndroidBridge` to `Downloads/AliceStudyRoom/`.
+  - *Strategic Value:* Immediately unblocks generating custom character expressions free in Gemini Canvas and dropping them straight into the Android APK while full multi-provider Image Gen APIs wait cleanly for Milestone 5a.
+- [ ] **[P2 - Daily Feel, Icon & Prop Polish]** *(Candidate for Milestone `4c` split during Pre-Milestone Review)*
+  - **Waist/Abdomen Desk Tuck + Chair & Orbit Polish:** Soft bottom-edge portrait feathering + desk chair clearance + 3D Alice orbit camera polish (verify portrait Y-anchor tuck in **both** portrait and universal side-by-side landscape modes).
+  - **Pre-Abyssal Fluffy Coffee Steam:** Restore the soft fluffy radial-cloud mug steam look & billowing tap-puff using a zero-GC pre-allocated cloud texture/pool.
+  - **Android Adaptive Icon:** Fix Samsung One UI squircle crop and move the app icon off Alice's face to a neutral cozy brand emblem.
+  - **2-Tap Laptop & Book Prop Interaction Framework:** Replace simple voice stubs with a clean 2-tap framework ready for Milestone 6 Pomodoro wiring.
+  - **End-User Quick Guide:** First-run dismissible tips / static Quick Guide card covering controls & hidden prop interactions.
 
 ---
 
-## Milestone 5 — `refactor/settings-ia` *(Queued · Design Review Required Before Starting)*
+## Milestone 5a (`v2.10.0`) — `feat/character-studio-v2` *(Queued · Pre-Milestone Review Required)*
 
-- [ ] **[P2 - UX] Reorganize UI controls & settings modals into 4 logical categories**
-  - Group scattered sheets & modals cleanly into: **Character**, **AI / APIs**, **Audio / Graphics**, and **Memory / Backup**.
-- [ ] **[P2 - Graphics UX] Unify `HDR` and `Low-RAM` toggles into an intent-based Graphics Quality preset**
-  - Unify `HDR` (`bypassHDR`) and `Low-RAM` into a single **Graphics Quality** selector (`Auto / Lite / Balanced / Ultra`) informed by real PC & Android FPS/RAM metrics.
-- [ ] **[P2 - Diagnostics] Engine Telemetry HUD (`Key H` / Settings → Diagnostics toggle, OFF by default)**
-  - Compact optional overlay showing FPS, frame ms, active DPR, quality tier, HDR/MSFT state, VRAM LRU slot usage, and generated cache count.
-- [ ] **[P2 - Audio UX] Unified Volume Mixer & Ambient Music Options**
-  - Add per-bus volume controls (**Lo-Fi Music**, **Rain / Atmosphere**, **Companion Voice**, **Prop Foley**) and explore optional Lo-Fi mood/channel selection or custom ambient audio track loading.
-
----
-
-## Milestone 6 — `feat/character-studio-v2` *(Queued · Design Review Required Before Starting)*
-
-- [ ] **[P0 - Architecture] Decouple Image Generation provider/key from active Chat provider + manual expression pack uploads**
+- [ ] **[P0 - Architecture] Decouple Image Generation Provider/Key From Active Chat Provider + Manual Expression Pack Uploads**
   - Allow chatting via any OpenAI-compatible/Claude/Ollama/OpenRouter provider while generating portraits with a separately configured Gemini/image-capable key.
   - Add manual multi-file expression pack uploads in Face Studio (filename-matched by emotion key, mirroring Voice Studio's bulk uploader) for 100% offline custom packs.
-- [ ] **[P1 - Quality] Custom Outfit Profiles (`outfits[]` schema with `palette`) & Vision auto-describe**
+- [ ] **[P1 - Quality] Custom Outfit Profiles (`outfits[]` Schema With `palette`) & Vision Auto-Describe**
   - Define per-character `outfits[]` schema (including swatch `palette` colors) inside `characterProfile` instead of globally applying Alice's 4 outfits to custom companions.
-  - **Dependency Note:** Define and stabilize the `outfits[]` schema (with `palette`) *before* building procedural SVG Outfit Picker icons!
+  - **Dependency Rule:** Define and stabilize the `outfits[]` schema (with `palette`) *before* building procedural SVG Outfit Picker icons!
   - Run an optional one-time vision auto-describe pass on first photo upload to preserve headgear (hijab, glasses, hats, accessories) and lock the photo's own clothing as default **Outfit 1**.
-- [ ] **[P1 - Audio Architecture] Voice System Upgrade**
+- [ ] **[P1 - Character Consistency] Grounded Character Fact Sheet / Bio Card**
+  - Add a grounded per-character Bio Card / Fact Sheet injected cleanly into character context to stop LLMs from inventing inconsistent details (such as Alice's college major).
+- [ ] **[P2 - Packaging] Full Character Bundle `.zip` Export / Import**
+  - Extend Milestone 4b's `.zip` pack format to bundle full character profiles, compressed base photo, custom voices, and generated portraits together while keeping text-only JSON backups lean.
+
+---
+
+## Milestone 5b (`v2.10.1`) — `feat/time-schedule-photo-mode` *(Queued · Pre-Milestone Review Required)*
+
+- [ ] **[P2 - Lighting Terminology] Rename `"Weekend"` → `"Golden Hour"`**
+  - Decouple lighting preset naming cleanly from the day of the week.
+- [ ] **[P1 - Robust Time System] 4–5 Lighting Presets + Auto Real Clock vs. Lock Time**
+  - Support **Morning / Afternoon / Golden Hour / Evening / Night** lighting presets with **Auto Real Clock** vs. **Lock Time**.
+  - *Guardrail:* Reuse the existing single static shadow map and re-bake once (`~4 ms`) only when the active time preset transitions (do **not** allocate 5 shadow maps in VRAM).
+- [ ] **[P1 - Character-Agnostic Schedule] Character-Agnostic Weekly Schedule**
+  - Drive the Weekly Schedule dynamically from the active `characterProfile` and its `outfits[]` schema instead of Alice-specific hardcoded schedule entries.
+- [ ] **[P2 - Photo Mode] Rename Selfie → Photo Mode With `1× / 2× / 3×` Quality Tiers & Framing Controls**
+  - Upgrade Selfie capture to **Photo Mode** with selectable `1× / 2× / 3×` resolution/quality tiers and expanded camera framing controls.
+  - *Guardrail:* Cap Photo Mode's `3×` multiplier to `2×` max on `Lite` / Low-RAM phones to prevent Android WebView OOM crashes.
+
+---
+
+## Milestone 6 (`v2.11.0`) — `feat/voice-living-pomodoro` *(Queued · Pre-Milestone Review Required)*
+
+- [ ] **[P1 - Audio Architecture] Voice System Upgrade & Mix Re-Balance**
   - Add a **Reusable Voice Preset Library** (e.g., *Alice Female* + *Default Male*), per-character custom voice binding, complete `37`-slot vocal cues across Plutchik expressions, and optional Full TTS API synthesis.
-- [ ] **[P2 - Packaging] `.zip` Generated Asset Pack Export / Import**
-  - Keep text-only JSON backups lean while adding a `.zip` Generated Asset Pack export/import carrying generated portraits, compressed base photo, custom voices, and profile metadata together.
+  - Revisit Music vs. Voice volume contrast once the Unified Volume Mixer (Milestone 4a) & expanded Voice Library are live.
+  - *Guardrail:* Keep Full TTS strictly optional & non-blocking (instant offline vocal cue fallback if TTS > `1.5s` or offline).
+- [ ] **[P2 - Living Companion] Autonomous Zero-API Idle Reactions, Tiered Time-Away & Boot Condition Awareness**
+  - Add autonomous zero-API idle reactions and tiered Time-Away greetings (e.g., *"daydreaming"* for short absences, witty convenience-store return for longer absences).
+  - Implement **Boot / Return Condition Awareness** via a `0 ms` local Pass-1 room/affective/time-away context header injected into a single greeting/chat LLM call.
+  - *Guardrail:* Never fire two sequential LLM calls on boot/return.
+- [ ] **[P2 - Study Companion] Offline Pomodoro Timer & Study Check-Ins**
+  - Wire the built-in Offline Pomodoro / break timer to the 2-tap Laptop & Book prop framework (Milestone 4b) and the 3D Wall Clock, with focus streaks and gentle companion check-ins.
 
 ---
 
-## Milestone 7 — `feat/offline-pomodoro-pwa` *(Queued · Design Review Required Before Starting)*
+## Milestone 7 (`v3.0.0`) — `feat/room-v2-multispot-affinity` *(Queued · Pre-Milestone Review Required)*
 
-- [ ] **[P2 - Study Companion] 2-Tap Laptop & Book Prop Interaction Framework + Offline Pomodoro Timer**
-  - Build a clean **2-tap Laptop & Book prop interaction framework** (replacing simple voice stubs) later tied directly into the built-in Offline Pomodoro / break timer synced with the 3D wall clock, focus streaks, and gentle companion check-ins.
-- [ ] **[P2 - Offline-First PWA] Service Worker Caching & WebLLM / Chrome Nano Coexistence**
-  - Full offline PWA installability plus local browser LLM integration wired automatically to `Low-RAM` (`6–8`-slot portrait LRU + `bypassHDR` + `20 FPS` streaming throttle).
-- [ ] **[P2 - Room & Staging Polish] Waist/Abdomen Desk Tuck + Chair & Orbit Polish**
-  - Waist/abdomen desk tuck + soft bottom-edge portrait feathering bundled cleanly with desk chair clearance and 3D Alice orbit camera polish, plus optional live laptop screen study notes / real-clock atmosphere refinements.
+- [ ] **[P2 - Room v2] Door, Balcony & Layered 2.5D Parallax Exterior**
+  - Expand the enclosed study room with a Door and Balcony opening onto a layered 2.5D parallax exterior.
+- [ ] **[P2 - Multi-Spot Positioning] Room Spot Anchors (Desk / Window / Bed / Balcony)**
+  - Allow the companion to occupy multiple spots inside the room before attempting separate multi-location worlds.
+  - *Guardrail 1 (Spike First):* Run a 15-minute `spike/` branch first to prove 2.5D cutouts look grounded where no desk hides the waist/legs.
+  - *Guardrail 2 (Combinatorial Explosion Cap):* Use a **5–8 core expression subset** (or on-demand generation) for secondary room spots rather than `37 × 4` packs per spot.
+- [ ] **[P2 - Progression] Affinity / Intimacy Progression**
+  - Add structured long-term Affinity progression integrated cleanly with per-character saved state.
+- [ ] **[P2 - Camera Spike] Multi-Angle / Full-Body Framing Spike & Strategic `"Sim Mode"` Review**
+  - Run a lightweight multi-angle / full-body camera framing spike and conduct a deep strategic review of optional `"Sim Mode"`.
 
 ---
 
-## Milestone 8 — `feat/multi-location-litert` *(Queued · Design Review Required Before Starting)*
+## Milestone 8 (`v3.1+`) — `feat/offline-pwa-worlds-litert` *(Queued · Pre-Milestone Review Required)*
 
-- [ ] **[P2 - Multi-Location Worlds] Swappable Enclosed 3D Locations (`locationConfig`) + Scene Spikes**
-  - **Layered 2.5D parallax exteriors** outside window/balcony + lightweight multi-angle / full-body camera framing spike.
-  - **"Open-Feel Connected Nodes"** + **360° photo skybox vs. full 3D Cozy Café** architectural spike (using `locationConfig` enclosed shells & date/visit-seeded pre-validated floor slots; Outdoors Park/Courtyard with protected clearing + `Hr` GPU-instanced foliage; true free-roam open world parked for far-future `v4+` R&D only).
+- [ ] **[P2 - Offline-First PWA] Service Worker Caching & Desktop WebLLM / Chrome Nano Coexistence**
+  - Full offline PWA installability plus local browser LLM integration wired automatically to `Lite` / Low-RAM (`6–8`-slot portrait LRU + `bypassHDR` + `20 FPS` streaming throttle).
+- [ ] **[P2 - Multi-Location Worlds] Swappable Enclosed 3D Locations (`locationConfig`) — "Open-Feel Connected Nodes"**
+  - **Cozy Café:** Run a `360°` photo skybox vs. full 3D shell architectural spike using `locationConfig` enclosed shells & date/visit-seeded pre-validated floor slots (background tables/props/visitors).
+  - **Sunlit Park / Courtyard:** Protected foreground clearing around character/camera + `Hr` GPU-instanced swaying foliage perimeter.
 - [ ] **[P2 - Native On-Device LLM] Android LiteRT-LM Integration**
-  - Native Android `AndroidBridge` hook for on-device LiteRT-LM inference coexisting smoothly with `Low-RAM` VRAM budgets.
+  - Native Android `AndroidBridge` hook for on-device LiteRT-LM inference strictly coupled to `Lite` graphics mode (`bypassHDR: true`, `6`-slot portrait LRU, `20 FPS` streaming throttle).
 
 ---
 
-## Idea Pool *(Unassigned — Triage & Re-Slice in Post-Milestone 3 Assessment)*
+## Idea Pool *(Unassigned — Triage & Re-Slice in Post-Milestone Assessments)*
 
-> **Standing Rule:** Items here are parked for prioritization and scoping after Milestone 3 merges. Do **not** implement without explicit milestone assignment & Design Review.
+> **Standing Rule:** Every brand-new idea or non-blocking test wish lands here first tagged **`[Minor]`** or **`[Major]`** (see [`docs/PLAYBOOK.md`](./docs/PLAYBOOK.md)). Do **not** implement without explicit Milestone assignment & Pre-Milestone Review.
+> *Note: Earlier `v2.8.0` Idea Pool entries were triaged and assigned into Milestones `4a`–`7` per [`docs/audits/v2.8.0-audit.md`](./docs/audits/v2.8.0-audit.md).*
 
-- [ ] **[Minor]** Rename `"Weekend"` → `"Golden Hour"` (decouple lighting preset from day of week cleanly).
-- [ ] **[Major]** Robust Time System (Auto real clock + 4–5 lighting presets + Lock Time, keeping static-baked per-preset shadows).
-- [ ] **[Minor]** Android Adaptive Icon (fix Samsung One UI squircle crop + move app icon off Alice's face to a neutral cozy brand emblem).
-- [ ] **[Major]** Boot / Return Condition Awareness (local `0 ms` Pass-1 room/affective/time-away context summary injected into a single greeting/chat LLM call).
-- [ ] **[Minor]** Tone down Plutchik `love` threshold (currently reaches `love` too easily from polite chat).
-- [ ] **[Major - Strategic]** Optional `"Sim Mode"` (more realistic person pacing/dynamics vs. study partner — parked for deep strategic reassessment).
-- [ ] **[Minor]** Revisit Music vs. Voice volume contrast once the Unified Volume Mixer (Milestone 5) & expanded Voice Pack (Milestone 6) are built.
-- [ ] **[Minor]** Desktop keyboard controls (WASD/Arrows orbit & zoom, `1`/`2`/`3` camera presets, `R` reset, `M` audio, `H` telemetry — disabled while typing in text inputs).
-- [ ] **[Minor]** End-user Quick Guide / first-run dismissible tips covering controls & hidden prop interactions (build after Settings UI revamp).
-- [ ] **[Minor]** Restore the pre-Abyssal soft fluffy radial-cloud mug steam look & billowing tap-puff using a zero-GC pre-allocated cloud texture/pool.
+- [ ] **[Major - Strategic]** Optional `"Sim Mode"` (more realistic person pacing/dynamics vs. study partner — parked for deep strategic reassessment in Milestone 7).
+- [ ] **[Minor]** Optional live laptop screen study notes / real-clock atmosphere micro-polish.
+- [ ] **[Major - v4+ R&D]** True free-roam open world (explicitly parked beyond Milestone 8's Connected-Node architecture).
+
 
