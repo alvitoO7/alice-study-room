@@ -171,3 +171,7 @@
   - **Attach GitHub at session start** (mid-session repo connects don't retrofit onto an older VM).
   - **Never rely on VM disk for irreplaceable secrets** — store your Android signing keystore in private Google Drive (`AliceStudyRoom-Signing`) and restore it at build time.
   - **Know the manual escape hatch:** if `gh release create` hits a `401` proxy error uploading binaries to `uploads.github.com`, drag-and-drop the `.apk` and `.html` onto GitHub's web Release page (15 seconds) so the release archive stays complete.
+
+### 4.9 Give One System Ownership of Canvas CSS Size (The Three.js `setSize(..., false)` Trap)
+- **How you hit it:** Rotating `v2.8.0` to landscape on Android left the 3D room squished into the left half of the screen with a black void on the right and vertically stretched proportions—because initial boot called `renderer.setSize(w, h)` (default `updateStyle = true`, stamping inline portrait `style="width: ...px; height: ...px"` onto `<canvas>`), while `resizeStudyRoom()` later called `renderer.setSize(w, h, false)` and never updated those inline styles!
+- **The Rule:** Never mix JS inline pixel sizing with CSS `width: 100%; height: 100%` layout—inline styles always win in CSS specificity. Let CSS own display dimensions exclusively, pass `updateStyle = false` to **every** `renderer.setSize(w, h, false)` call (including boot!), and test portrait ↔ landscape rotation on a real device after any resize refactor.

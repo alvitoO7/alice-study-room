@@ -42,6 +42,17 @@
 
 ---
 
+## Hotfix `v2.8.1` (`vc21`) — `fix/v2.8.1-landscape-resize` *(P0 Regression · Fix Before Milestone 4a)*
+
+- [ ] **[P0 - Rendering Regression] Landscape rotation leaves WebGL canvas pinned to portrait left half with vertical stretch**
+  - **Root Cause:** `init3DScene()` in `src/scene/studyRoomV2.js:600` calls `renderer.setSize(window.innerWidth, window.innerHeight)` with default `updateStyle = true`, stamping inline portrait pixel styles (`style="width: ~393px; height: ~851px"`) onto `<canvas>`. On rotation/resize, `resizeStudyRoom()` (`src/scene/studyRoomV2.js:943`) calls `renderer.setSize(w, h, false)`, updating the WebGL buffer & `camera.aspect` to landscape while leaving the stale inline portrait CSS pixels overriding `#canvas-container canvas { width: 100%; height: 100%; }`.
+  - **Fix:** Pass `false` at boot (`renderer.setSize(window.innerWidth, window.innerHeight, false)` at `src/scene/studyRoomV2.js:600`), clear any inline `canvas.style.width` / `canvas.style.height` defensively, and add an automated regression test verifying zero inline pixel dimensions on `<canvas>` across portrait → landscape rotation.
+- [ ] **[P1 - Mobile Landscape UI] Expression strip overlaps `#bottom-nav` in compact mobile landscape**
+  - **Root Cause:** In `body.landscape-mobile`, `"Face & Pack"` wraps onto 2 lines inside the `max-width: 340px` `#bottom-nav` container (`public/index.html:228-237`), making `#bottom-nav` taller than the hardcoded `bottom: calc(52px + var(--safe-bottom))` offset on `#quick-expr-strip` (`public/index.html:238-240`).
+  - **Fix:** Prevent label wrapping on `body.landscape-mobile #bottom-nav .nav-btn` (`white-space: nowrap` + widen container `max-width: 400px`) and raise `#quick-expr-strip` clearance (`bottom: calc(58px + var(--safe-bottom))`).
+
+---
+
 ## Milestone 4a (`v2.9.0`) — `refactor/settings-ia` *(Next Up · Pre-Milestone Review Required)*
 
 - [ ] **[P0 - Guardrail Prep (Step 1)] Modularize `public/index.html` & Oversized UI Modules**
