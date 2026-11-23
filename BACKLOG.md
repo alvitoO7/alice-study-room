@@ -52,7 +52,7 @@
   - Unify `HDR` (`bypassHDR`) and `Low-RAM` toggles into a single **Graphics Quality** selector (`Auto / Lite / Balanced / Ultra`) driven by one config table and real PC & Android FPS/RAM metrics.
   - Add an optional **Engine Telemetry HUD** (`Key H` / Settings → Diagnostics toggle, OFF by default) showing FPS, frame ms, active DPR, quality tier, HDR/MSAA state, VRAM LRU slot usage, and generated cache count.
 - [ ] **[P2 - Audio UX] Unified Volume Mixer & Default Music ON (50%)**
-  - Add per-bus volume controls (**Lo-Fi Music**, **Rain / Atmosphere**, **Companion Voice**, **Prop Foley**) with **Music defaulting to ON at 50% volume**, plus optional Lo-Fi mood/channel selection or custom ambient audio track loading.
+  - Add per-bus volume controls (**Lo-Fi Music**, **Rain / Atmosphere**, **Companion Voice**, **Prop Foley**) with **Music defaulting to ON at 50% volume**, plus **Lo-Fi mood/channel selection** (and optional custom ambient audio track loading if scope fits).
 - [ ] **[P2 - Mobile UX] Draggable Chat Top Capsule Handle**
   - Replace the `⤢` Expand Chat button with a smooth draggable top capsule handle for resizing the chat sheet on mobile & desktop.
   - *Guardrail:* Must pass explicit Android WebView + `visualViewport` keyboard testing in `4a`'s Exit Criteria.
@@ -90,7 +90,7 @@
   - Allow chatting via any OpenAI-compatible/Claude/Ollama/OpenRouter provider while generating portraits with a separately configured Gemini/image-capable key.
   - Add manual multi-file expression pack uploads in Face Studio (filename-matched by emotion key, mirroring Voice Studio's bulk uploader) for 100% offline custom packs.
 - [ ] **[P1 - Quality] Custom Outfit Profiles (`outfits[]` Schema With `palette`) & Vision Auto-Describe**
-  - Define per-character `outfits[]` schema (including swatch `palette` colors) inside `characterProfile` instead of globally applying Alice's 4 outfits to custom companions.
+  - Define per-character `outfits[]` schema (including swatch `palette` colors) inside `characterProfile` instead of globally applying Alice's 4 outfits to custom companions, mirroring **`Saved API Profiles` CRUD UX** (add / save / switch / delete named outfit profiles per character).
   - **Dependency Rule:** Define and stabilize the `outfits[]` schema (with `palette`) *before* building procedural SVG Outfit Picker icons!
   - Run an optional one-time vision auto-describe pass on first photo upload to preserve headgear (hijab, glasses, hats, accessories) and lock the photo's own clothing as default **Outfit 1**.
 - [ ] **[P1 - Character Consistency] Grounded Character Fact Sheet / Bio Card**
@@ -117,16 +117,16 @@
 
 ## Milestone 6 (`v2.11.0`) — `feat/voice-living-pomodoro` *(Queued · Pre-Milestone Review Required)*
 
-- [ ] **[P1 - Audio Architecture] Voice System Upgrade & Mix Re-Balance**
+- [ ] **[P1 - Audio Architecture] Voice System Upgrade**
   - Add a **Reusable Voice Preset Library** (e.g., *Alice Female* + *Default Male*), per-character custom voice binding, complete `37`-slot vocal cues across Plutchik expressions, and optional Full TTS API synthesis.
-  - Revisit Music vs. Voice volume contrast once the Unified Volume Mixer (Milestone 4a) & expanded Voice Library are live.
   - *Guardrail:* Keep Full TTS strictly optional & non-blocking (instant offline vocal cue fallback if TTS > `1.5s` or offline).
 - [ ] **[P2 - Living Companion] Autonomous Zero-API Idle Reactions, Tiered Time-Away & Boot Condition Awareness**
   - Add autonomous zero-API idle reactions and tiered Time-Away greetings (e.g., *"daydreaming"* for short absences, witty convenience-store return for longer absences).
   - Implement **Boot / Return Condition Awareness** via a `0 ms` local Pass-1 room/affective/time-away context header injected into a single greeting/chat LLM call.
   - *Guardrail:* Never fire two sequential LLM calls on boot/return.
-- [ ] **[P2 - Study Companion] Offline Pomodoro Timer & Study Check-Ins**
-  - Wire the built-in Offline Pomodoro / break timer to the 2-tap Laptop & Book prop framework (Milestone 4b) and the 3D Wall Clock, with focus streaks and gentle companion check-ins.
+- [ ] **[P2 - Study Companion] Offline Pomodoro, One-Tap Guided Check-Ins, VAD Mood Log & Live Laptop Study Notes**
+  - Wire the built-in Offline Pomodoro / break timer to the 2-tap Laptop & Book prop framework (Milestone 4b) and the 3D Wall Clock, with focus streaks and optional live laptop screen study notes.
+  - Add **One-Tap Guided Check-Ins** (*"Help me get unstuck"*, *"30-second vent"*, *"Wind down tonight"*) and an exportable VAD mood log.
 
 ---
 
@@ -140,8 +140,8 @@
   - *Guardrail 2 (Combinatorial Explosion Cap):* Use a **5–8 core expression subset** (or on-demand generation) for secondary room spots rather than `37 × 4` packs per spot.
 - [ ] **[P2 - Progression] Affinity / Intimacy Progression**
   - Add structured long-term Affinity progression integrated cleanly with per-character saved state.
-- [ ] **[P2 - Camera Spike] Multi-Angle / Full-Body Framing Spike & Strategic `"Sim Mode"` Review**
-  - Run a lightweight multi-angle / full-body camera framing spike and conduct a deep strategic review of optional `"Sim Mode"`.
+- [ ] **[P2 - Camera Spike] Multi-Angle / Full-Body Framing Spike**
+  - Run a lightweight multi-angle / full-body camera framing spike before committing to multi-angle portrait packs.
 
 ---
 
@@ -152,6 +152,7 @@
 - [ ] **[P2 - Multi-Location Worlds] Swappable Enclosed 3D Locations (`locationConfig`) — "Open-Feel Connected Nodes"**
   - **Cozy Café:** Run a `360°` photo skybox vs. full 3D shell architectural spike using `locationConfig` enclosed shells & date/visit-seeded pre-validated floor slots (background tables/props/visitors).
   - **Sunlit Park / Courtyard:** Protected foreground clearing around character/camera + `Hr` GPU-instanced swaying foliage perimeter.
+  - **Audio & VRAM Lifecycle:** Switch per-world acoustic reverb IR + ambient bed dynamically and run clean `.dispose()` VRAM unloading (geometries, materials, textures, FBOs) whenever traveling between locations.
 - [ ] **[P2 - Native On-Device LLM] Android LiteRT-LM Integration**
   - Native Android `AndroidBridge` hook for on-device LiteRT-LM inference strictly coupled to `Lite` graphics mode (`bypassHDR: true`, `6`-slot portrait LRU, `20 FPS` streaming throttle).
 
@@ -159,11 +160,11 @@
 
 ## Idea Pool *(Unassigned — Triage & Re-Slice in Post-Milestone Assessments)*
 
-> **Standing Rule:** Every brand-new idea or non-blocking test wish lands here first tagged **`[Minor]`** or **`[Major]`** (see [`docs/PLAYBOOK.md`](./docs/PLAYBOOK.md)). Do **not** implement without explicit Milestone assignment & Pre-Milestone Review.
-> *Note: Earlier `v2.8.0` Idea Pool entries were triaged and assigned into Milestones `4a`–`7` per [`docs/audits/v2.8.0-audit.md`](./docs/audits/v2.8.0-audit.md).*
+> **Standing Rule:** Every brand-new idea or non-blocking test wish lands here first tagged **`[Minor]`** or **`[Major]`** (see [`docs/PLAYBOOK.md`](./docs/PLAYBOOK.md)). Promoted items move cleanly into their assigned Milestone—never leave duplicates here.
+> *Note: Earlier `v2.8.0` Idea Pool entries were triaged and promoted into Milestones `4a`–`7` per [`docs/audits/v2.8.0-audit.md`](./docs/audits/v2.8.0-audit.md).*
 
-- [ ] **[Major - Strategic]** Optional `"Sim Mode"` (more realistic person pacing/dynamics vs. study partner — parked for deep strategic reassessment in Milestone 7).
-- [ ] **[Minor]** Optional live laptop screen study notes / real-clock atmosphere micro-polish.
+- [ ] **[Major - Strategic]** Optional `"Sim Mode"` (more realistic person pacing/dynamics vs. study partner — parked for deep strategic reassessment).
+- [ ] **[Minor]** Revisit Music vs. Voice volume contrast once the Unified Volume Mixer (Milestone 4a) & expanded Voice Library (Milestone 6) are live.
 - [ ] **[Major - v4+ R&D]** True free-roam open world (explicitly parked beyond Milestone 8's Connected-Node architecture).
 
 

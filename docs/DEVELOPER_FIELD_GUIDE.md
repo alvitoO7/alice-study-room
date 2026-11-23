@@ -76,7 +76,7 @@
 
 ### 2.8 Lock Down One Shared Vocabulary ("Ubiquitous Language")
 - **How you hit it:** Noticing our docs had started mixing *"Checkpoint"*, *"Phase"*, and *"Wave"* for the same concept, and asking for one harmonized glossary.
-- **The Rule:** In real software engineering (Domain-Driven Design calls this **Ubiquitous Language**), pick **one** official name for every concept (e.g., **Milestone**, **Branch**, **Stabilization Pass**, **Release Blocker**, **Design Review**) and define it in a central glossary so humans, docs, and AI agents never talk past each other. See Section 1 of [`PLAYBOOK.md`](./PLAYBOOK.md).
+- **The Rule:** In real software engineering (Domain-Driven Design calls this **Ubiquitous Language**), pick **one** official name for every concept (e.g., **Milestone**, **Branch**, **Stabilization Pass**, **Release Blocker**, **Pre-Milestone Review**, **Post-Milestone Assessment**) and define it in a central glossary so humans, docs, and AI agents never talk past each other. See Section 1 of [`PLAYBOOK.md`](./PLAYBOOK.md).
 
 ### 2.9 Use an Idea Pool, Pre/Post-Milestone Reviews & Hard Exit Criteria
 - **How you hit it:** After an external audit showed Milestones 4 and 5 getting overloaded (7–8 big systems each) and Milestone 3 running 3 stabilization rounds, you proposed parking new ideas in an **Idea Pool** (tagged **Minor** vs. **Major**) and doing full **Pre-Milestone** and **Post-Milestone** assessments.
@@ -164,3 +164,10 @@
 ### 4.7 Test Audio & Graphics Across *Both* Phone and Desktop (Hardware Lies!)
 - **How you hit it:** Rain audio sounded balanced on phone speakers (which physically roll off bass) but drowned out the Rhodes piano on desktop speakers/headphones; meanwhile Desktop Gemini Canvas blinked black inside an iframe while Mobile Gemini Canvas ran butter-smooth.
 - **The Rule:** Phone speakers hide low-mid frequency mud (use a high-pass filter on ambient rain/noise so it balances on headphones too), and WebGL inside desktop iframes behaves differently from mobile WebView (avoid mid-frame DPR/FBO resizing). Always test both platforms before declaring a Milestone done.
+
+### 4.8 Understand AI Workspace / Sandbox Isolation Limits
+- **How you hit it:** Connecting GitHub mid-session didn't mount into an already-provisioned VM, fresh sessions lost local VM signing keys until backed up to Drive, and `gh release create` hit an `HTTP 401` proxy error on `uploads.github.com` inside the VM sandbox.
+- **The Rule:**
+  - **Attach GitHub at session start** (mid-session repo connects don't retrofit onto an older VM).
+  - **Never rely on VM disk for irreplaceable secrets** — store your Android signing keystore in private Google Drive (`AliceStudyRoom-Signing`) and restore it at build time.
+  - **Know the manual escape hatch:** if `gh release create` hits a `401` proxy error uploading binaries to `uploads.github.com`, drag-and-drop the `.apk` and `.html` onto GitHub's web Release page (15 seconds) so the release archive stays complete.

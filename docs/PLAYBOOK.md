@@ -70,6 +70,7 @@ Looks good! All Exit Criteria are met. Please:
 2. Merge this branch into `main`, create & push the release tag (`git push --tags`), publish a GitHub Release attaching the `.apk` and `.html` as permanent download archives, and delete the finished branch.
 3. Update `CONTEXT.md` and `BACKLOG.md` (including any new Idea Pool entries) and push to GitHub.
 ```
+> *Release Upload Tip:* If `gh release create` hits an `HTTP 401` proxy error on `uploads.github.com` inside the VM, drag-and-drop the `.apk` and `.html` onto the GitHub web Release page manually (15 seconds).
 
 ### Beat 5 — Post-Milestone Assessment *(Before Starting the Next Milestone)*
 1. **Health & Housekeeping Check:** Verify test count, mobile RAM/FPS, Git tags exist on GitHub, and Android signing keystore is backed up privately.
