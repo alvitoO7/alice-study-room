@@ -83,8 +83,8 @@ Looks good! All Exit Criteria are met. Please:
 
 - **Milestone 1 (`v2.6.2`)** — Modular Foundation ✅ *Merged on `main`, tagged `v2.6.2-checkpoint-a`*
 - **Milestone 2 (`v2.7.1-beta`)** — Affective Core, 1-Photo Custom Characters & Mobile UX Fixes ✅ *Merged on `main`, tagged `v2.7.0` & `v2.7.1-beta`*
-- **Milestone 3 (`v2.8.0` / `vc20`, `38/38` tests)** — Abyssal 3D Room, Shaders & Audio Engine ✅ *Merged on `main`, tagged `v2.8.0` (15-sec manual GitHub Release upload for `.apk`/`.html`)*
-- **Next Up — Post-Milestone 3 Assessment → Milestone 4a:** Re-prioritize the `## Idea Pool`, unblock `public/index.html` (`1,461 / 1,500` lines), and start the lean next Milestone!
+- **Milestone 3 (`v2.8.0` / `vc20`, `38/38` tests) + Hotfix `v2.8.1` (`vc21`, `39/39` tests)** — Abyssal 3D Room, Shaders, Audio Engine & Landscape Resize Fix ✅ *Merged on `main`, tagged `v2.8.0` & `v2.8.1` with `.apk` + `.html` archived on GitHub Releases*
+- **Next Up — Milestone 4a (`v2.9.0` · `refactor/settings-ia`):** Step 1: split `public/index.html` (`1,462 / 1,500`), `src/ui/roomAndStudioUI.js` (`1,366 / 1,500`), and `src/ui/eventBindings.js` (`1,330 / 1,500`), then ship 4-category Settings IA, Graphics Quality presets, Volume Mixer, Draggable Chat Handle & Desktop Keyboard Controls.
 
 > [!TIP]
 > **Single Source of Truth:** All granular Milestone task lists and the unassigned `## Idea Pool` live strictly in your GitHub repo's **[`BACKLOG.md`](../BACKLOG.md)**—never duplicated here.

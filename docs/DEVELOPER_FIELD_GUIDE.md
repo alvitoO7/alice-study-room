@@ -150,7 +150,7 @@
 - **The Rule:** Android WebView behaves differently from desktop Chrome. Always test on a real phone, and route OS-level features (saving files to `Downloads`, saving selfies to Gallery, CORS-free HTTP, persistent storage) through a native bridge (`AndroidBridge`).
 
 ### 4.3 Automated Regression Tests (`npm test`) Are Your Safety Net
-- **How you hit it:** Growing your test suite from `20/20` → `27/27` → `29/29` → `35/35` → `38/38` let you split 9,400 lines into modules and ship engine/mobile/API upgrades without silently breaking older features.
+- **How you hit it:** Growing your test suite from `20/20` → `27/27` → `29/29` → `35/35` → `38/38` → `39/39` let you split 9,400 lines into modules and ship engine/mobile/API/landscape upgrades without silently breaking older features.
 - **The Rule:** Every time you fix a real bug, add an automated test that reproduces it. Once tested, that exact bug can never quietly sneak back in later.
 
 ### 4.4 Use Guardrail Tests — and Test the Real Goal, Not Brittle Code Strings
