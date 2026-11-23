@@ -22,7 +22,7 @@
 
 ---
 
-## Milestone 3 — Abyssal `v3` Engine & Stabilization Pass *(Checkpoint C · Final Candidate `v2.8.0` / `vc20` on `feat/abyssal-v3-engine`)*
+## Milestone 3 — Abyssal `v3` Engine & Stabilization Pass *(Checkpoint C · Completed & merged to `main`, tagged `v2.8.0` / `vc20`)*
 
 ### Core Checkpoint C Integration (`v2.8.0-beta` / `vc17`)
 - [x] Enclosed 3D PBR room architecture (`Et` beveled furniture + Vertex AO) + 10/10 GLSL Window Sky & Rain-on-Glass shader.
@@ -30,7 +30,7 @@
 - [x] Dual-mode (HDR & Fast Direct) 9:16 selfie capture + Rhodes/Reverb/Foley audio layered under 13-clip Voice Pack.
 - [x] **[P2 - Build DX] Versioned build output filenames:** `scripts/build-apk.sh` and `scripts/build-singlefile.mjs` automatically emit `AliceStudyRoom-v<ver>-vc<code>.apk` and `alice_study_room_v<ver>.html`.
 
-### Real-Device Stabilization Pass (`v2.8.0-beta.2` → `v2.8.0` / `vc20` — Final Release Candidate)
+### Real-Device Stabilization Pass (`v2.8.0-beta.2` → `v2.8.0` / `vc20` — Completed)
 - [x] **[Blocker 1 - Mobile RAM]** Reduced mobile WebView RAM footprint without degrading visuals: mobile `10`-slot portrait LRU (`6` in Low-RAM), `1.45 MP` mobile pixel cap (`1.1 MP` Low-RAM), Tier 1 `2× MSAA` HDR FBO, `512×512` mobile shadow maps, `256×256` mobile PBR maps, no-mipmap portraits with explicit `THREE.LinearFilter` (WebGL2 safe), skipped redundant WebP/thumb encodes & `rawImage` retention on prebuilt Alice portraits, immediate Canvas2D backing-store release on cutout finish & LRU eviction, bounded `starterCache` (`4`), and cached shorter `6s` rain / `5s` vinyl PCM buffers.
 - [x] **[Blocker 2 - Swap Lag & Black Blinks]** Eliminated outfit-swap freezes, rapid-pose black blinks, laptop-tap black stutter, and desktop Gemini Canvas DPR/resize black blinks: pre-upload textures via `renderer.initTexture(tex)` BEFORE assigning `uTexCurr`, removed shadow-map re-bakes & redundant geometry rebuilds from `applyPortraitTextureToBillboard()`, deduplicated in-flight prebuilt hydrations, added cancellable `outfitSwitchSeq` sequential idle pre-warming, queued DPR resizes (`pendingDprResize`) strictly BEFORE `composer.render()`, added `2s`/`6s` DPR cooldowns + `12.5 ms` step-up hysteresis + `0.05` deadband, capped embedded desktop iframes at `2× MSAA` (retaining 4-level Karis bloom), skipped unchanged `setSize()` FBO reallocations, and rendered synchronously after external resizes.
 - [x] **[Blocker 3 - Dorm Room Reverb]** Replaced cave-like `4.5s` hall reverb with a cozy `0.85s` dorm room impulse (`reverbDecay: 3.6`, warm `2.2 kHz` LP damping, gentler return `0.34` / ambient send `0.24`, and subtle `5–8%` voice wet blend).
@@ -115,4 +115,7 @@
 - [ ] **[Minor]** Tone down Plutchik `love` threshold (currently reaches `love` too easily from polite chat).
 - [ ] **[Major - Strategic]** Optional `"Sim Mode"` (more realistic person pacing/dynamics vs. study partner — parked for deep strategic reassessment).
 - [ ] **[Minor]** Revisit Music vs. Voice volume contrast once the Unified Volume Mixer (Milestone 5) & expanded Voice Pack (Milestone 6) are built.
+- [ ] **[Minor]** Desktop keyboard controls (WASD/Arrows orbit & zoom, `1`/`2`/`3` camera presets, `R` reset, `M` audio, `H` telemetry — disabled while typing in text inputs).
+- [ ] **[Minor]** End-user Quick Guide / first-run dismissible tips covering controls & hidden prop interactions (build after Settings UI revamp).
+- [ ] **[Minor]** Restore the pre-Abyssal soft fluffy radial-cloud mug steam look & billowing tap-puff using a zero-GC pre-allocated cloud texture/pool.
 
