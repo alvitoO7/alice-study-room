@@ -12,6 +12,7 @@ import {
   SESSION_STORAGE_KEY,
   MEMORY_STORAGE_KEY,
   storageRemove,
+  expressionCache,
   getActiveCharacterId,
   getActiveCharacterProfile,
   listCharacterProfiles,
@@ -345,6 +346,7 @@ export function bindEvents() {
     if (!cid || cid === 'alice') return;
     const prevName = getActiveCharacterProfile()?.name || 'Companion';
     audioEngine.stopVoice();
+    expressionCache.clearGenerated?.({ characterId: cid });
     await deleteCharacterPortraitsFromDB(cid).catch(() => {});
     await clearCustomVoicePackFromDB(cid).catch(() => {});
     for (const k of Array.from(voiceBufferCache.keys())) {
@@ -810,6 +812,7 @@ export function bindEvents() {
       storageRemove(SESSION_STORAGE_KEY);
       storageRemove(MEMORY_STORAGE_KEY);
       audioEngine.stopVoice();
+      expressionCache.clear?.({ clearThumbs: true, clearGenerated: true });
       await Promise.all(existingCharIds.map(async (cid) => {
         await deleteCharacterPortraitsFromDB(cid).catch(() => {});
         await clearCustomVoicePackFromDB(cid).catch(() => {});

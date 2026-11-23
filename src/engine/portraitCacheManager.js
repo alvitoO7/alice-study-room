@@ -35,8 +35,9 @@ export class PortraitCacheManager {
     this.maxVramSlots = this.lowRamMode ? this.lowRamVramSlots : this.defaultVramSlots;
     this.onEvict = typeof opts.onEvict === 'function' ? opts.onEvict : null;
 
-    this.vramMap = new Map();     // cacheKey -> { texture, thumbUrl, aspect, ... }
-    this.thumbMap = new Map();    // cacheKey -> thumbUrl (tiny ~2 KB WebP, persists across GPU eviction)
+    this.vramMap = new Map();     // cacheKey -> { texture, thumbUrl, aspect, ... } (bounded GPU VRAM LRU)
+    this.thumbMap = new Map();    // cacheKey -> thumbUrl (tiny ~2 KB WebP/JPEG, persists across GPU eviction)
+    this.generatedMap = new Map(); // cacheKey -> { dataUrl, thumbUrl, chromaHint, characterId, outfitKey, exprKey, refId, aspect, createdAt, isAI: true, isGenerated: true }
     this.starterMap = new Map();  // `${outfit}::${expr}` -> fallback starter entry
     this.directCutout = null;
   }
@@ -57,6 +58,10 @@ export class PortraitCacheManager {
     return this.vramMap.size;
   }
 
+  getGeneratedCount() {
+    return this.generatedMap.size;
+  }
+
   getStats() {
     return {
       size: this.vramMap.size,
@@ -65,6 +70,7 @@ export class PortraitCacheManager {
       lowRamCapacity: this.lowRamVramSlots,
       lowRamMode: this.lowRamMode,
       thumbCount: this.thumbMap.size,
+      generatedCount: this.generatedMap.size,
     };
   }
 
@@ -124,8 +130,59 @@ export class PortraitCacheManager {
     return this.vramMap.has(key);
   }
 
+  hasGenerated(key) {
+    return this.generatedMap.has(key);
+  }
+
+  getGenerated(key) {
+    return this.generatedMap.get(key) || null;
+  }
+
+  setGenerated(key, genEntry) {
+    if (!key || !genEntry || !genEntry.dataUrl) return null;
+    const prev = this.generatedMap.get(key) || null;
+    const record = {
+      dataUrl: String(genEntry.dataUrl),
+      thumbUrl: String(genEntry.thumbUrl || prev?.thumbUrl || genEntry.dataUrl),
+      chromaHint: String(genEntry.chromaHint || prev?.chromaHint || 'green'),
+      characterId: String(genEntry.characterId ?? prev?.characterId ?? ''),
+      outfitKey: String(genEntry.outfitKey ?? prev?.outfitKey ?? ''),
+      exprKey: String(genEntry.exprKey ?? prev?.exprKey ?? ''),
+      refId: String(genEntry.refId ?? prev?.refId ?? ''),
+      aspect: Number.isFinite(Number(genEntry.aspect)) ? Number(genEntry.aspect) : (prev?.aspect || 1.0),
+      createdAt: Number(genEntry.createdAt) || Date.now(),
+      isAI: true,
+      isGenerated: true,
+    };
+    this.generatedMap.set(key, record);
+    if (record.thumbUrl) this.thumbMap.set(key, record.thumbUrl);
+    return record;
+  }
+
+  deleteGenerated(key) {
+    return this.generatedMap.delete(key);
+  }
+
+  clearGenerated({ characterId } = {}) {
+    if (!characterId) {
+      this.generatedMap.clear();
+      return;
+    }
+    const cid = String(characterId);
+    for (const [k, rec] of Array.from(this.generatedMap.entries())) {
+      const matchesPrefix = cid === 'alice'
+        ? !k.includes('::') || (!rec?.characterId || rec.characterId === 'alice')
+        : (rec?.characterId === cid || k.startsWith(`${cid}::`));
+      if (matchesPrefix) {
+        this.generatedMap.delete(k);
+        this.thumbMap.delete(k);
+      }
+    }
+  }
+
   getThumb(key) {
-    return this.vramMap.get(key)?.thumbUrl || this.thumbMap.get(key) || null;
+    const gen = this.generatedMap.get(key);
+    return this.vramMap.get(key)?.thumbUrl || this.thumbMap.get(key) || gen?.thumbUrl || gen?.dataUrl || null;
   }
 
   setThumb(key, thumbUrl) {
@@ -151,6 +208,19 @@ export class PortraitCacheManager {
     }
     this.vramMap.set(key, entry);
     if (entry?.thumbUrl) this.thumbMap.set(key, entry.thumbUrl);
+    const persistDataUrl = entry?.webpDataUrl || entry?.dataUrl;
+    if (entry && !entry.isPrebuilt && entry.isGenerated !== false && persistDataUrl) {
+      this.setGenerated(key, {
+        dataUrl: persistDataUrl,
+        thumbUrl: entry.thumbUrl || persistDataUrl,
+        chromaHint: entry.chromaHint || 'green',
+        characterId: entry.characterId || '',
+        outfitKey: entry.outfitKey || '',
+        exprKey: entry.exprKey || '',
+        refId: entry.refId || '',
+        aspect: entry.aspect || 1.0,
+      });
+    }
     this._evictIfNeeded(protectedTextures);
   }
 
@@ -184,29 +254,31 @@ export class PortraitCacheManager {
 
   /**
    * Evicts all non-protected GPU textures (e.g. when switching character profiles)
-   * while optionally preserving lightweight thumbnail URLs.
+   * while preserving lightweight thumbnails and generated source-of-truth records by default.
    */
-  clear(protectedTextures = [], { clearThumbs = false } = {}) {
+  clear(protectedTextures = [], { clearThumbs = false, clearGenerated = false } = {}) {
     for (const [k, entry] of Array.from(this.vramMap.entries())) {
       if (entry?.texture && protectedTextures.includes(entry.texture)) continue;
-      entry?.texture?.dispose?.();
+      this._disposeTexture(entry?.texture);
       this.vramMap.delete(k);
       this.onEvict?.(k, entry);
     }
     if (clearThumbs) this.thumbMap.clear();
+    if (clearGenerated) this.generatedMap.clear();
   }
 
   disposeAll() {
     for (const entry of this.vramMap.values()) {
-      entry?.texture?.dispose?.();
+      this._disposeTexture(entry?.texture);
     }
     this.vramMap.clear();
     for (const entry of this.starterMap.values()) {
-      entry?.texture?.dispose?.();
+      this._disposeTexture(entry?.texture);
     }
     this.starterMap.clear();
-    this.directCutout?.texture?.dispose?.();
+    this._disposeTexture(this.directCutout?.texture);
     this.directCutout = null;
     this.thumbMap.clear();
+    this.generatedMap.clear();
   }
 }

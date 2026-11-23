@@ -92,13 +92,16 @@ export function createGpuMugSteam(originPos) {
   for (let i = 0; i < totalCount; i++) {
     const isPuff = i >= idleCount;
     const idx = isPuff ? (i - idleCount) : i;
-    seeds[i * 4] = isPuff ? (idx / puffCount) * 0.28 : i / idleCount;
-    seeds[i * 4 + 1] = ((i * 73) % 100) / 100;
-    seeds[i * 4 + 2] = 0.24 + (((i * 31) % 100) / 100) * 0.12;
+    const goldenAng = (i * 2.39996323) + (isPuff ? 0.6 : 0.0);
+    const radFrac = Math.sqrt((idx + 0.45) / (isPuff ? puffCount : idleCount));
+    const maxRadius = isPuff ? 0.036 : 0.031; // Spread across the 0.042 ceramic mug tea opening
+    seeds[i * 4] = isPuff ? (idx / puffCount) * 0.34 : i / idleCount;
+    seeds[i * 4 + 1] = ((i * 73 + 19) % 100) / 100;
+    seeds[i * 4 + 2] = 0.20 + (((i * 37) % 100) / 100) * 0.16;
     seeds[i * 4 + 3] = isPuff ? 1.0 : 0.0;
-    positions[i * 3] = originPos.x;
-    positions[i * 3 + 1] = originPos.y;
-    positions[i * 3 + 2] = originPos.z;
+    positions[i * 3] = originPos.x + Math.cos(goldenAng) * radFrac * maxRadius;
+    positions[i * 3 + 1] = originPos.y + (((i * 41) % 10) * 0.0012);
+    positions[i * 3 + 2] = originPos.z + Math.sin(goldenAng) * radFrac * maxRadius;
   }
 
   geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
@@ -132,7 +135,7 @@ export function createGpuMugSteam(originPos) {
 
         if (vIsPuff > 0.5) {
           float age = uTime - uPuffTime - aSeed.x;
-          float dur = 2.05;
+          float dur = 2.15;
           float p = age / dur;
           if (p < 0.0 || p >= 1.0) {
             vActive = 0.0;
@@ -146,16 +149,17 @@ export function createGpuMugSteam(originPos) {
           vLife = p;
           vCurl = angle;
 
-          float spread = 0.008 + p * 0.044;
+          float spread = 0.014 + p * 0.056;
+          float driftPhase = angle + sin(uTime * 0.45 + angle * 1.7) * 0.55;
           vec3 pos = position;
-          pos.x += cos(angle + p * 2.6 + uTime * 0.65) * spread;
-          pos.z += sin(angle + p * 2.3 - uTime * 0.55) * spread;
-          // Strictly start above ceramic rim & expand softly like pre-Abyssal billowing puffs
-          pos.y += 0.012 + p * 0.255;
+          pos.x += cos(driftPhase + p * 2.9 + uTime * 0.65) * spread;
+          pos.z += sin(driftPhase + p * 2.4 - uTime * 0.52) * spread;
+          // Strictly start above ceramic rim & expand softly across mug opening
+          pos.y += 0.012 + p * 0.265;
 
           vec4 mvPos = modelViewMatrix * vec4(pos, 1.0);
           gl_Position = projectionMatrix * mvPos;
-          float puffSize = (26.0 + p * 38.0);
+          float puffSize = (27.0 + p * 40.0);
           gl_PointSize = clamp((puffSize * uPixelRatio) / max(0.35, -mvPos.z), 4.0, 96.0);
           return;
         }
@@ -166,16 +170,17 @@ export function createGpuMugSteam(originPos) {
         vLife = life;
         vCurl = angle;
 
-        float spread = 0.006 + life * 0.026;
+        float spread = 0.011 + life * 0.036;
+        float meander = sin(uTime * 0.42 + angle * 2.1) * 0.5;
         vec3 p = position;
-        p.x += cos(angle + life * 3.1 + uTime * 0.75) * spread;
-        p.z += sin(angle + life * 2.7 - uTime * 0.68) * spread;
+        p.x += cos(angle + life * 3.4 + uTime * 0.78 + meander) * spread;
+        p.z += sin(angle + life * 2.9 - uTime * 0.66 - meander) * spread;
         // Clear ceramic rim lip completely even with billboard sprite radius
-        p.y += 0.014 + life * 0.165;
+        p.y += 0.014 + life * 0.175;
 
         vec4 mvPos = modelViewMatrix * vec4(p, 1.0);
         gl_Position = projectionMatrix * mvPos;
-        float baseSize = 15.0 + life * 20.0;
+        float baseSize = 15.0 + life * 22.0;
         gl_PointSize = clamp((baseSize * uPixelRatio) / max(0.35, -mvPos.z), 3.0, 64.0);
       }
     `,
@@ -197,8 +202,8 @@ export function createGpuMugSteam(originPos) {
         float wisp = 0.85 + 0.15 * sin(ang * 2.0);
         float soft = exp(-r * r * (vIsPuff > 0.5 ? 12.5 : 16.5)) * wisp;
         float env = sin(vLife * 3.14159) * (1.0 - vLife * 0.22);
-        // Idle wisps stay delicate (0.042); dedicated puff billows cleanly at ~0.27 peak like pre-Abyssal steam
-        float peakAlpha = vIsPuff > 0.5 ? 0.275 : (0.042 + uBoost * 0.035);
+        // Idle wisps stay subtle (0.030) and tap-puff billows softly (~0.215 peak) across full mug width
+        float peakAlpha = vIsPuff > 0.5 ? 0.215 : (0.030 + uBoost * 0.024);
         float alpha = soft * env * peakAlpha;
         if (alpha < 0.003) discard;
         gl_FragColor = vec4(uTint, alpha);

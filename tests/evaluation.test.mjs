@@ -157,11 +157,12 @@ function loadRealAppHelpers({
       querySelectorAll: () => [],
     },
     console,
+    __appliedTextures: [],
   };
 
   const controllerChunk = includePortraitController ? `
-    function getSceneHandles() { return { aliceMat: { map: null } }; }
-    function applyPortraitTextureToBillboard() {}
+    function getSceneHandles() { return { alicePortraitMat: { map: null }, alicePrevMat: { map: null } }; }
+    function applyPortraitTextureToBillboard(tex, aspect, crossfade) { __appliedTextures.push({ tex, aspect, crossfade }); }
     function triggerAliceBounce() {}
     ${portraitControllerStripped}
   ` : '';
@@ -176,6 +177,11 @@ function loadRealAppHelpers({
       hydrateActiveCharacterAssets,
       createCharacterFromUploadedPhoto,
       switchActiveCharacterAndHydrate,
+      isPortraitGenerated,
+      isPortraitReady,
+      rehydrateGeneratedPortrait,
+      loadCharacterPortraitFromDB,
+      __appliedTextures,
   ` : '';
 
   const wrapped = `
@@ -2701,10 +2707,10 @@ test('AbyssalLoFiAudioEngine uses cozy 0.7-1.0s dorm reverb, 5-8% voice wet, dec
   if (audio.rainStopTimer) clearTimeout(audio.rainStopTimer);
 });
 
-test('Checkpoint C Stabilization Pass versioned outputs (v2.8.0-beta.3 / vc19), Milestones 1-8 docs & strict <1,500-line acyclic module graph', () => {
+test('Checkpoint C Stabilization Pass versioned outputs (v2.8.0 / vc20), Milestones 1-8 docs, Idea Pool & strict <1,500-line acyclic module graph', () => {
   // 1. Exact versioned build files exist
-  assert.equal(path.basename(distHtmlPath), 'alice_study_room_v2.8.0-beta.3.html');
-  assert.equal(path.basename(distApkPath), 'AliceStudyRoom-v2.8.0-beta.3-vc19.apk');
+  assert.equal(path.basename(distHtmlPath), 'alice_study_room_v2.8.0.html');
+  assert.equal(path.basename(distApkPath), 'AliceStudyRoom-v2.8.0-vc20.apk');
   assert.ok(fs.existsSync(distHtmlPath), 'versioned single-file HTML must exist');
   assert.ok(fs.existsSync(distApkPath), 'versioned signed APK must exist');
 
@@ -2736,10 +2742,13 @@ test('Checkpoint C Stabilization Pass versioned outputs (v2.8.0-beta.3 / vc19), 
     assert.ok(modLines < 1500, `${rel} must stay < 1,500 lines (got ${modLines})`);
   }
 
-  // 4. CONTEXT.md & BACKLOG.md are harmonized to Milestones 1-8 with Design Review gates on M4-M8
+  // 4. CONTEXT.md & BACKLOG.md are harmonized to Milestones 1-8 + Idea Pool with Design Review gates on M4-M8
   const contextDoc = fs.readFileSync(path.join(rootDir, 'CONTEXT.md'), 'utf8');
   const backlogDoc = fs.readFileSync(path.join(rootDir, 'BACKLOG.md'), 'utf8');
   assert.ok(backlogDoc.includes('Auto / Lite / Balanced / Ultra'), 'BACKLOG.md tracks future Graphics Quality preset unification');
+  assert.ok(backlogDoc.includes('## Idea Pool'), 'BACKLOG.md contains unassigned ## Idea Pool section');
+  assert.ok(backlogDoc.includes('outfits[]'), 'BACKLOG.md documents outfits[] schema dependency');
+  assert.ok(backlogDoc.includes('Golden Hour') && backlogDoc.includes('Sim Mode'), 'BACKLOG.md includes new Idea Pool entries');
   for (let m = 1; m <= 8; m++) {
     assert.ok(contextDoc.includes(`Milestone ${m}`), `CONTEXT.md must list Milestone ${m}`);
     assert.ok(backlogDoc.includes(`## Milestone ${m}`), `BACKLOG.md must list Milestone ${m}`);
@@ -2842,7 +2851,7 @@ test('Stabilization Pass v2.8.0-beta.2: mobile RAM budgets, WebGL2 LinearFilter,
   assert.ok(archSrc.includes('drape.position.set(cx, -0.05, 0.185)'), 'curtains placed forward at z=+0.185 clear of +0.16 windowsill');
   assert.ok(archSrc.includes('lamp.rotation.y = -0.48'), 'desk lamp angled inward toward the study desk');
   assert.ok(archSrc.includes('shadeOuter.castShadow = false'), 'lamp shade does not self-shadow the desk spotlight');
-  assert.ok(steamSrc.includes('const idleCount = 16;') && steamSrc.includes('0.042'), 'idle mug steam uses faint delicate wisps');
+  assert.ok(steamSrc.includes('const idleCount = 16;') && steamSrc.includes('0.030'), 'idle mug steam uses faint delicate wisps');
   assert.ok(skySrc.includes('mornRainSky') && skySrc.includes('wkRainSky') && roomV2Src.includes('rainSunDim'), 'rainy weather casts cohesive overcast sky and dims direct sun');
   assert.ok(eventsSrc.includes('outfitSwitchSeq') && eventsSrc.includes('resolveInteractableHit('), 'eventBindings wires cancellable outfit switching & alpha-aware hitbox');
 });
@@ -2984,6 +2993,212 @@ test('Stabilization Pass v2.8.0-beta.3: desktop Canvas stability, calendar ghost
   assert.ok(skySrc.includes('eveRainHaze') && skySrc.includes('mornStreakCol') && skySrc.includes('wkStreakCol'), 'windowSkyShader shows visible rain across Night/Evening, Morning, and Afternoon');
   assert.ok(roomV2Src.includes('eveRain'), 'studyRoomV2 modulates misty atmosphere when Evening rain is active');
 });
+
+test('Stabilization Pass v2.8.0 (vc20): decoupled generated-status/LRU persistence, zero-API rehydration, sandboxed fallback, mug steam spread & Canvas resilience', async () => {
+  // 1. Generated-Status / LRU Persistence Bug Regression Test (Canvas & APK)
+  let imageApiCalls = 0;
+  const placeholderDataUrl = 'data:image/webp;base64,PLACEHOLDER_REF';
+  const genH = loadRealAppHelpers({
+    canvasOnly: true,
+    includePortraitController: true,
+    fetchImpl: async () => {
+      imageApiCalls++;
+      return {
+        ok: true,
+        status: 200,
+        headers: new Headers(),
+        json: async () => ({
+          candidates: [{ content: { parts: [{ inlineData: { mimeType: 'image/png', data: `GENPNG_${imageApiCalls}` } }] } }],
+        }),
+      };
+    },
+  });
+  const ex = genH.exports;
+  const customRec = ex.createCustomCharacterSlot({ name: 'Nadia', personaPrompt: 'study partner' });
+  const cid = customRec.profile.id;
+  ex.state.referencePhoto = {
+    id: `base_${cid}`,
+    name: 'nadia.webp',
+    base64: 'PLACEHOLDER_REF',
+    mimeType: 'image/webp',
+    dataUrl: placeholderDataUrl,
+    imgElement: { width: 640, height: 640 },
+    isDefault: false,
+  };
+  ex.state.refUseMode = 'ai';
+  ex.state.outfit = 'red';
+  ex.state.wheelFilter = 'signature';
+
+  // Cap VRAM LRU strictly at 3 slots while generating 5 expressions -> forces 2 GPU evictions!
+  ex.expressionCache.setCapacity(3);
+  const packExprs = ['warm', 'happy', 'cozy', 'thinking', 'excited'];
+  for (const k of packExprs) {
+    ex.state.expression = k;
+    await ex.generateExpressionPortrait('red', k, { force: false, applyImmediately: true });
+  }
+
+  assert.equal(imageApiCalls, 5, 'generates 5 distinct expressions once via API');
+  assert.equal(ex.expressionCache.size, 3, 'bounded VRAM LRU strictly stays capped at 3 resident GPU textures');
+  assert.equal(ex.portraitCacheManager.getGeneratedCount(), 5, 'generatedMap retains all 5 generated records after VRAM eviction');
+  for (const k of packExprs) {
+    assert.equal(ex.isPortraitGenerated('red', k, `base_${cid}`, cid), true, `${k} stays marked generated even after LRU eviction`);
+  }
+
+  // Selecting an evicted slot ('warm') re-hydrates GPU texture on demand with ZERO placeholder fallback & ZERO extra API calls!
+  const swapsBeforeRehydrate = ex.__appliedTextures.length;
+  await ex.selectExpression('warm', { generateIfMissing: true, silent: true });
+  assert.equal(imageApiCalls, 5, 'selecting evicted expression makes ZERO extra Gemini API calls');
+  assert.equal(ex.expressionCache.has(ex.getCacheKey('red', 'warm', `base_${cid}`, cid)), true, 'evicted slot re-hydrates back into VRAM LRU');
+  assert.ok(ex.__appliedTextures.length > swapsBeforeRehydrate, 'applies re-hydrated texture to 3D billboard instead of placeholder');
+
+  // Re-running Quick Starter pack skips already-generated evicted slots with ZERO extra API calls!
+  await ex.generateFiveExpressionPack({ packType: 'starter', forceRegenerate: false });
+  assert.equal(imageApiCalls, 5, 'generateFiveExpressionPack skips evicted-but-generated expressions cleanly');
+
+  // Evict 'happy' cleanly again and execute real UI renderer from roomAndStudioUI.js
+  ex.expressionCache.delete(ex.getCacheKey('red', 'happy', `base_${cid}`, cid));
+  assert.equal(ex.expressionCache.has(ex.getCacheKey('red', 'happy', `base_${cid}`, cid)), false, 'happy evicted from VRAM');
+  assert.equal(ex.expressionCache.hasGenerated(ex.getCacheKey('red', 'happy', `base_${cid}`, cid)), true, 'happy still tracked in generatedMap');
+
+  const uiRaw = fs.readFileSync(path.join(rootDir, 'src', 'ui', 'roomAndStudioUI.js'), 'utf8');
+  const uiSliceStart = uiRaw.indexOf('export function renderPlutchikWheelSVG(');
+  const uiSliceEnd = uiRaw.indexOf('\nexport function renderCharacterSwitcherUI(');
+  assert.ok(uiSliceStart >= 0 && uiSliceEnd > uiSliceStart);
+  const uiSliceSrc = stripModuleSyntax(uiRaw.slice(uiSliceStart, uiSliceEnd));
+
+  const readyCountNode = { textContent: '' };
+  const studioCards = [];
+  const makeNode = (tag) => ({
+    tag,
+    type: '',
+    dataset: {},
+    className: '',
+    textContent: '',
+    _innerHTML: '',
+    children: [],
+    style: {},
+    set innerHTML(v) { this._innerHTML = String(v || ''); },
+    get innerHTML() { return this._innerHTML; },
+    setAttribute() {},
+    addEventListener() {},
+    classList: { toggle() {}, contains() { return false; } },
+    appendChild(child) {
+      this.children.push(child);
+      if (child?.dataset?.studioCard) studioCards.push(child);
+    },
+  });
+  const studioGridNode = makeNode('div');
+  const uiCtx = {
+    EXPRESSIONS: ex.EXPRESSIONS,
+    PLUTCHIK_PETALS: ex.PLUTCHIK_PETALS,
+    PLUTCHIK_EXPRESSIONS: ex.PLUTCHIK_EXPRESSIONS,
+    ALL_EXPRESSIONS: ex.ALL_EXPRESSIONS,
+    EXPRESSION_MAP: ex.EXPRESSION_MAP,
+    state: ex.state,
+    expressionCache: ex.expressionCache,
+    getCacheKey: ex.getCacheKey,
+    hasPrebuiltRedPortrait: ex.hasPrebuiltRedPortrait,
+    getPrebuiltPortraitUrl: ex.getPrebuiltPortraitUrl,
+    getActiveExpressionList: ex.getActiveExpressionList,
+    isCustomCharacterActive: ex.isCustomCharacterActive,
+    selectExpression: ex.selectExpression,
+    generateExpressionPortrait: ex.generateExpressionPortrait,
+    audioEngine: { playClick() {} },
+    setActiveSheet: () => {},
+    showToast: () => {},
+    document: {
+      createElement: (tag) => makeNode(tag),
+      querySelectorAll: () => [],
+      getElementById: (id) => {
+        if (id === 'pack-ready-count') return readyCountNode;
+        if (id === 'studio-expr-grid') return studioGridNode;
+        if (id === 'quick-expr-scroll' || id === 'selfie-expr-bar') return makeNode('div');
+        return null;
+      },
+    },
+  };
+  vm.runInNewContext(`${uiSliceSrc}\nglobalThis.renderAllExpressionUIs = renderAllExpressionUIs;`, uiCtx);
+  uiCtx.renderAllExpressionUIs();
+
+  assert.equal(readyCountNode.textContent, '5/37 AI Ready', 'UI ready counter keeps counting evicted generated slots (never drops below 5/37)');
+  const happyCard = studioCards.find((c) => c.dataset.studioCard === 'happy');
+  assert.ok(happyCard, 'renders studio card for evicted happy expression');
+  assert.equal(happyCard.dataset.generated, 'true', 'evicted expression card keeps data-generated="true"');
+  const mainBtnHtml = happyCard.children[0].innerHTML;
+  assert.ok(mainBtnHtml.includes('Generated ✓'), 'evicted card stays visually marked "Generated ✓"');
+  assert.ok(!mainBtnHtml.includes(placeholderDataUrl), 'evicted card displays generated thumbnail, NEVER placeholder reference image');
+  assert.ok(!mainBtnHtml.includes('>Gen<'), 'evicted card does NOT revert to un-generated "Gen" badge');
+
+  // Sandboxed Canvas / reload simulation: even with localStorage throwing SecurityError and VRAM wiped, memoryFallbackStore + generatedMap recover all 5 with 0 API calls
+  const throwingStorage = {
+    getItem() { throw new Error('SecurityError: sandboxed iframe'); },
+    setItem() { throw new Error('SecurityError: sandboxed iframe'); },
+    removeItem() { throw new Error('SecurityError: sandboxed iframe'); },
+  };
+  genH.sandbox.window.localStorage = throwingStorage;
+  ex.expressionCache.clear({ clearThumbs: false, clearGenerated: false });
+  assert.equal(ex.expressionCache.size, 0, 'simulated VRAM reload wipe clears GPU textures cleanly');
+  await ex.hydrateActiveCharacterAssets();
+  assert.equal(ex.portraitCacheManager.getGeneratedCount(), 5, 'hydrateActiveCharacterAssets restores all 5 generated records into generatedMap lazily');
+  assert.ok(ex.expressionCache.size <= 1, 'boot hydration only loads the active slot into GPU VRAM, preventing boot eviction storms');
+  await ex.selectExpression('excited', { generateIfMissing: false, silent: true });
+  assert.equal(imageApiCalls, 5, 're-hydrated sandboxed reload portrait switches with ZERO extra API calls');
+
+  // Character deletion cleans up generated registry cleanly
+  ex.expressionCache.clearGenerated({ characterId: cid });
+  assert.equal(ex.portraitCacheManager.getGeneratedCount(), 0, 'deleting character clears its generatedMap records cleanly');
+
+  // 2. Mug Steam Final Tweak check (circular spread across mug opening + slightly softer opacity)
+  const steamSrc = fs.readFileSync(path.join(rootDir, 'src', 'shaders', 'atmosphereShaders.js'), 'utf8');
+  assert.ok(steamSrc.includes('goldenAng') && steamSrc.includes('const maxRadius = isPuff ? 0.036 : 0.031;'), 'mug steam scatters across full 0.042 ceramic opening');
+  assert.ok(steamSrc.includes('0.030 + uBoost * 0.024') && steamSrc.includes('0.215'), 'mug steam softens idle and tap-puff peak opacity slightly');
+
+  // 3. Gemini Canvas Offline Check & Proxy Resilience (model sanitization + 404/400 fallback + 429 rate-limit status)
+  const staleStorage = new Map([
+    ['alice_ai_config_v1', JSON.stringify({ provider: 'openai', chatModel: 'gpt-4o-mini', imageModel: 'dall-e-3' })],
+  ]);
+  const urlsTried = [];
+  let sawSchemaStripped = false;
+  const canvasResilient = loadRealAppHelpers({
+    canvasOnly: true,
+    initialStorage: staleStorage,
+    fetchImpl: async (url, opts) => {
+      const u = String(url);
+      urlsTried.push(u);
+      const body = JSON.parse(opts.body);
+      if (u.includes('gemini-3-flash-preview')) {
+        if (urlsTried.filter((x) => x.includes('gemini-3-flash-preview')).length === 1) {
+          return { ok: false, status: 400, headers: new Headers(), text: async () => 'schema unsupported' };
+        }
+        return { ok: false, status: 404, headers: new Headers(), text: async () => 'model not found on proxy' };
+      }
+      if (!body.generationConfig?.responseSchema) sawSchemaStripped = true;
+      return {
+        ok: true,
+        status: 200,
+        headers: new Headers(),
+        json: async () => ({ candidates: [{ content: { parts: [{ text: '{"expression":"warm","reply":"Canvas recovered cleanly!"}' }] } }] }),
+      };
+    },
+  });
+  const loadedCfg = canvasResilient.exports.loadAiConfig();
+  assert.equal(loadedCfg.provider, 'gemini');
+  assert.equal(loadedCfg.chatModel, 'gemini-3-flash-preview', 'Canvas loadAiConfig sanitizes stale non-Gemini chatModel');
+
+  const fallbackReply = await canvasResilient.exports.callActiveChatModel({
+    sysPrompt: 'Test',
+    history: [{ role: 'user', parts: [{ text: 'Hello!' }] }],
+    allowedExprKeys: ['warm', 'happy'],
+    cfg: { provider: 'gemini', chatModel: 'gemini-3-flash-preview', temperature: 0.7, maxTokens: 256 },
+  });
+  assert.ok(fallbackReply.includes('Canvas recovered cleanly!'));
+  assert.equal(sawSchemaStripped, true, 'HTTP 400 retries once without nested responseSchema');
+  assert.ok(urlsTried.some((u) => u.includes('gemini-2.5-flash:generateContent?key=')), 'Canvas runtime falls back cleanly to gemini-2.5-flash if preview model returns 404');
+
+  const modalsUiSrc = fs.readFileSync(path.join(rootDir, 'src', 'ui', 'modalsAndChatUI.js'), 'utf8');
+  assert.ok(modalsUiSrc.includes('chatError?.status === 429'), 'surfaces HTTP 429 Canvas rate limits clearly instead of silent offline masking');
+});
+
 
 
 

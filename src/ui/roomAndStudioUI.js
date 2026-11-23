@@ -521,7 +521,8 @@ export function renderPlutchikWheelSVG() {
   PLUTCHIK_EXPRESSIONS.filter((e) => e.tier === 'dyad').forEach((dyad) => {
     const [dx, dy] = pt(124, dyad.angle);
     const selected = state.expression === dyad.key;
-    const cached = expressionCache.has(getCacheKey(state.outfit, dyad.key)) || hasPrebuiltRedPortrait(state.outfit, dyad.key);
+    const cKey = getCacheKey(state.outfit, dyad.key);
+    const cached = expressionCache.has(cKey) || Boolean(expressionCache.hasGenerated?.(cKey)) || hasPrebuiltRedPortrait(state.outfit, dyad.key);
     const pillW = Math.max(48, dyad.label.length * 5.2 + 10);
     out += `
       <g class="plutchik-dyad-btn" data-wheel-expr="${dyad.key}" role="button" tabindex="0" aria-pressed="${selected}" aria-label="${dyad.label} (${dyad.combo})">
@@ -547,7 +548,8 @@ export function renderPlutchikWheelSVG() {
       const expr = PLUTCHIK_EXPRESSIONS.find((e) => e.petal === petal.id && e.tier === tInfo.tier);
       if (!expr) return;
       const selected = state.expression === expr.key;
-      const cached = expressionCache.has(getCacheKey(state.outfit, expr.key)) || hasPrebuiltRedPortrait(state.outfit, expr.key);
+      const cKey = getCacheKey(state.outfit, expr.key);
+      const cached = expressionCache.has(cKey) || Boolean(expressionCache.hasGenerated?.(cKey)) || hasPrebuiltRedPortrait(state.outfit, expr.key);
       const d = tInfo.tier === 'mild'
         ? tipPath(tInfo.rIn, tInfo.rOut, tInfo.rTip, a0 + 2, petal.angle, a1 - 2)
         : sectorPath(tInfo.rIn, tInfo.rOut, a0, a1);
@@ -639,10 +641,12 @@ export function updateExpressionSelectionUI() {
   });
   document.querySelectorAll('#studio-expr-grid [data-studio-card]').forEach((card) => {
     const on = card.dataset.studioCard === activeKey;
+    const isGenCard = card.dataset.generated === 'true';
     card.classList.toggle('border-rose-400', on);
     card.classList.toggle('ring-1', on);
     card.classList.toggle('ring-rose-400/60', on);
-    card.classList.toggle('border-white/12', !on);
+    card.classList.toggle('border-emerald-300/45', !on && isGenCard);
+    card.classList.toggle('border-white/12', !on && !isGenCard);
   });
   document.querySelectorAll('#studio-expr-grid [data-studio-lbl]').forEach((lbl) => {
     const on = lbl.dataset.studioLbl === activeKey;
@@ -694,7 +698,10 @@ export function renderAllExpressionUIs() {
 
   let aiReadyCount = 0;
   allActive.forEach((expr) => {
-    if (expressionCache.has(getCacheKey(state.outfit, expr.key)) || hasPrebuiltRedPortrait(state.outfit, expr.key)) aiReadyCount++;
+    const key = getCacheKey(state.outfit, expr.key);
+    if (expressionCache.has(key) || expressionCache.hasGenerated?.(key) || hasPrebuiltRedPortrait(state.outfit, expr.key)) {
+      aiReadyCount++;
+    }
   });
 
   const wheelChip = document.createElement('button');
@@ -711,9 +718,11 @@ export function renderAllExpressionUIs() {
   allActive.forEach((expr) => {
     const key = getCacheKey(state.outfit, expr.key);
     const inCache = expressionCache.has(key);
-    const cachedThumb = expressionCache.getThumb?.(key) || null;
+    const isUserGenerated = Boolean(expressionCache.hasGenerated?.(key));
+    const genRec = isUserGenerated ? expressionCache.getGenerated?.(key) : null;
+    const cachedThumb = expressionCache.getThumb?.(key) || genRec?.thumbUrl || genRec?.dataUrl || null;
     const prebuilt = hasPrebuiltRedPortrait(state.outfit, expr.key);
-    const isReady = Boolean(inCache || prebuilt);
+    const isReady = Boolean(inCache || isUserGenerated || prebuilt);
     const isGen = state.generatingSlots.has(key);
     const isActive = state.expression === expr.key;
     const thumbSrc = cachedThumb || (prebuilt ? getPrebuiltPortraitUrl(state.outfit, expr.key) : customFallbackThumb);
@@ -721,6 +730,7 @@ export function renderAllExpressionUIs() {
     const pill = document.createElement('button');
     pill.type = 'button';
     pill.dataset.exprPill = expr.key;
+    pill.dataset.generated = isUserGenerated ? 'true' : 'false';
     pill.setAttribute('aria-pressed', String(isActive));
     pill.className = `tap-btn shrink-0 pl-1 pr-2.5 py-1 rounded-full border flex items-center gap-1.5 text-xs font-medium ${
       isActive
@@ -756,9 +766,11 @@ export function renderAllExpressionUIs() {
   gridList.forEach((expr) => {
     const key = getCacheKey(state.outfit, expr.key);
     const inCache = expressionCache.has(key);
-    const cachedThumb = expressionCache.getThumb?.(key) || null;
+    const isUserGenerated = Boolean(expressionCache.hasGenerated?.(key));
+    const genRec = isUserGenerated ? expressionCache.getGenerated?.(key) : null;
+    const cachedThumb = expressionCache.getThumb?.(key) || genRec?.thumbUrl || genRec?.dataUrl || null;
     const prebuilt = hasPrebuiltRedPortrait(state.outfit, expr.key);
-    const isReady = Boolean(inCache || prebuilt);
+    const isReady = Boolean(inCache || isUserGenerated || prebuilt);
     const isGen = state.generatingSlots.has(key);
     const isFailed = state.failedSlots.has(key);
     const isActive = state.expression === expr.key;
@@ -769,13 +781,19 @@ export function renderAllExpressionUIs() {
 
     const card = document.createElement('div');
     card.dataset.studioCard = expr.key;
+    card.dataset.generated = isUserGenerated ? 'true' : 'false';
     card.className = `relative w-full aspect-[3/4] rounded-xl overflow-hidden border bg-[#1a1420] ${
-      isActive ? 'border-rose-400 ring-1 ring-rose-400/60' : 'border-white/12'
+      isActive
+        ? 'border-rose-400 ring-1 ring-rose-400/60'
+        : (isUserGenerated ? 'border-emerald-300/45' : 'border-white/12')
     }`;
 
     const mainTap = document.createElement('button');
     mainTap.type = 'button';
-    mainTap.setAttribute('aria-label', `${expr.label} expression${isReady ? '' : ' (generate AI portrait)'}`);
+    mainTap.setAttribute(
+      'aria-label',
+      `${expr.label} expression${isUserGenerated ? ' (Generated ✓)' : isReady ? '' : ' (generate AI portrait)'}`,
+    );
     mainTap.className = 'tap-btn w-full h-full relative flex items-center justify-center';
     if (thumbSrc) {
       mainTap.innerHTML = `<img src="${thumbSrc}" alt="${expr.label}" class="w-full h-full object-cover ${isReady ? '' : 'opacity-70'}" />`;
@@ -783,7 +801,9 @@ export function renderAllExpressionUIs() {
       const tintBg = expr.color ? `background: radial-gradient(circle at 50% 38%, ${expr.color}40, #1a1420 78%);` : '';
       mainTap.innerHTML = `<div class="w-full h-full flex items-center justify-center text-2xl" aria-hidden="true" style="${tintBg}">${expr.emoji}</div>`;
     }
-    if (!isReady && !isGen) {
+    if (isUserGenerated && !isGen) {
+      mainTap.innerHTML += `<span data-generated-badge="true" class="absolute bottom-1 inset-x-1 font-semibold py-0.5 px-1 rounded bg-black/75 border border-emerald-400/40 text-emerald-200 text-center leading-tight truncate" style="font-size:10px;line-height:1.15;">Generated ✓</span>`;
+    } else if (!isReady && !isGen) {
       mainTap.innerHTML += `<span class="absolute bottom-1 inset-x-1 text-xs font-semibold py-0.5 rounded bg-black/70 text-amber-100 text-center leading-tight">${isFailed ? 'Retry' : 'Gen'}</span>`;
     }
     if (isGen) {

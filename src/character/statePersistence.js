@@ -1009,6 +1009,11 @@ function _getProtectedTextures() {
 export const expressionCache = {
   get size() { return portraitCacheManager.getVramCount(); },
   has(key) { return portraitCacheManager.has(key); },
+  hasGenerated(key) { return portraitCacheManager.hasGenerated(key); },
+  getGenerated(key) { return portraitCacheManager.getGenerated(key); },
+  setGenerated(key, genEntry) { return portraitCacheManager.setGenerated(key, genEntry); },
+  deleteGenerated(key) { return portraitCacheManager.deleteGenerated(key); },
+  clearGenerated(opts) { portraitCacheManager.clearGenerated(opts); },
   get(key) { return portraitCacheManager.get(key) || undefined; },
   set(key, entry) {
     portraitCacheManager.set(key, entry, _getProtectedTextures());
@@ -1029,12 +1034,14 @@ export const starterCache = new Map();    // `${outfit}::${expr}` -> { texture, 
 export function getCacheKey(
   outfit = state.outfit,
   expr = state.expression,
-  refId = state.referencePhoto?.id || 'default',
+  refId = undefined,
   charId = state.activeCharacterId || 'alice'
 ) {
-  return charId === 'alice'
-    ? `${refId}::${outfit}::${expr}`
-    : `${charId}::${refId}::${outfit}::${expr}`;
+  const cid = charId || 'alice';
+  const resolvedRef = refId || state.referencePhoto?.id || (cid === 'alice' ? 'default' : `base_${cid}`);
+  return cid === 'alice'
+    ? `${resolvedRef}::${outfit}::${expr}`
+    : `${cid}::${resolvedRef}::${outfit}::${expr}`;
 }
 
 export function isPortraitViewport() {

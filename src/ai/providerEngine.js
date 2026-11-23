@@ -69,19 +69,22 @@ export function loadAiConfig() {
     if (raw) {
       const parsed = JSON.parse(raw);
       if (parsed && typeof parsed === 'object') {
-        if (!isCanvasOnlyMode() && AI_PROVIDER_META[parsed.provider]) defaults.provider = parsed.provider;
-        if (typeof parsed.chatModel === 'string' && parsed.chatModel.trim()) {
-          defaults.chatModel = parsed.chatModel.trim().slice(0, 120);
+        const canvasOnly = isCanvasOnlyMode();
+        if (!canvasOnly && AI_PROVIDER_META[parsed.provider]) defaults.provider = parsed.provider;
+        const storedChatModel = typeof parsed.chatModel === 'string' ? parsed.chatModel.trim().slice(0, 120) : '';
+        if (storedChatModel && (!canvasOnly || /^gemini-/i.test(storedChatModel))) {
+          defaults.chatModel = storedChatModel;
         } else {
           defaults.chatModel = AI_PROVIDER_META[defaults.provider].defaultModel;
         }
-        if (typeof parsed.imageModel === 'string' && parsed.imageModel.trim()) {
-          defaults.imageModel = parsed.imageModel.trim().slice(0, 120);
+        const storedImgModel = typeof parsed.imageModel === 'string' ? parsed.imageModel.trim().slice(0, 120) : '';
+        if (storedImgModel && (!canvasOnly || /^gemini-/i.test(storedImgModel))) {
+          defaults.imageModel = storedImgModel;
         }
-        if (!isCanvasOnlyMode() && typeof parsed.baseUrl === 'string') {
+        if (!canvasOnly && typeof parsed.baseUrl === 'string') {
           defaults.baseUrl = parsed.baseUrl.trim().slice(0, 260);
         }
-        if (!isCanvasOnlyMode() && parsed.apiKeys && typeof parsed.apiKeys === 'object') {
+        if (!canvasOnly && parsed.apiKeys && typeof parsed.apiKeys === 'object') {
           for (const p of ['gemini', 'openai', 'anthropic']) {
             if (typeof parsed.apiKeys[p] === 'string') defaults.apiKeys[p] = parsed.apiKeys[p].trim();
           }
@@ -101,7 +104,7 @@ export function loadAiConfig() {
         if (typeof parsed.deepAppraisal === 'boolean') {
           defaults.deepAppraisal = parsed.deepAppraisal;
         }
-        if (!isCanvasOnlyMode() && typeof parsed.activeProfileId === 'string') {
+        if (!canvasOnly && typeof parsed.activeProfileId === 'string') {
           defaults.activeProfileId = parsed.activeProfileId.trim();
         }
       }
@@ -509,18 +512,57 @@ export async function fetchGeminiWithBackoff(model, payload, options = {}) {
   const normalized = typeof options === 'number' ? { maxRetries: options } : options;
   const maxRetries = Math.max(1, normalized.maxRetries ?? 3);
   const timeoutMs = Math.max(1000, normalized.timeoutMs ?? 15000);
+  const canvasOnly = isCanvasOnlyMode();
   let reqInfo = resolveGeminiRequest(model);
   let triedVertexFallback = false;
+  let triedCanvasModelFallback = false;
+  let activePayload = payload;
+  let triedSchemaFallback = false;
+
+  const canvasFallbackModel = canvasOnly
+    ? (/image/i.test(model)
+        ? (model !== 'gemini-2.5-flash-image' ? 'gemini-2.5-flash-image' : null)
+        : (model !== 'gemini-2.5-flash' ? 'gemini-2.5-flash' : null))
+    : null;
 
   for (let attempt = 0; attempt < maxRetries; attempt++) {
     let retryDelayMs = Math.pow(2, attempt) * 1000;
 
     try {
-      const response = await postJsonTransport(reqInfo.url, reqInfo.headers, payload, {
+      const response = await postJsonTransport(reqInfo.url, reqInfo.headers, activePayload, {
         timeoutMs,
         preferNative: reqInfo.surface === 'custom',
       });
       if (response.ok) return await response.json();
+
+      // Some proxies reject nested responseSchema with HTTP 400; retry once keeping responseMimeType JSON
+      if (
+        response.status === 400
+        && !triedSchemaFallback
+        && activePayload?.generationConfig?.responseSchema
+      ) {
+        triedSchemaFallback = true;
+        const { responseSchema: _omitted, ...restGenCfg } = activePayload.generationConfig;
+        activePayload = { ...activePayload, generationConfig: restGenCfg };
+        const schemaRetryRes = await postJsonTransport(reqInfo.url, reqInfo.headers, activePayload, {
+          timeoutMs,
+          preferNative: reqInfo.surface === 'custom',
+        });
+        if (schemaRetryRes.ok) return await schemaRetryRes.json();
+      }
+
+      // If Gemini Canvas runtime rejects a preview model ID (404/403/400) or exhausts rate-limit (429/503), fall back once to GA gemini-2.5-flash
+      if (
+        canvasOnly
+        && canvasFallbackModel
+        && !triedCanvasModelFallback
+        && (response.status === 404 || response.status === 403 || response.status === 400 || ((response.status === 429 || response.status >= 500) && attempt === maxRetries - 1))
+      ) {
+        triedCanvasModelFallback = true;
+        const altReq = resolveGeminiRequest(canvasFallbackModel);
+        const altRes = await postJsonTransport(altReq.url, altReq.headers, activePayload, { timeoutMs });
+        if (altRes.ok) return await altRes.json();
+      }
 
       // If an AQ.* key returns 403 on Studio, probe Vertex Express once and cache if it succeeds
       if (
@@ -531,7 +573,7 @@ export async function fetchGeminiWithBackoff(model, payload, options = {}) {
       ) {
         triedVertexFallback = true;
         const altReq = resolveGeminiRequest(model, 'vertex-express');
-        const altRes = await postJsonTransport(altReq.url, altReq.headers, payload, { timeoutMs });
+        const altRes = await postJsonTransport(altReq.url, altReq.headers, activePayload, { timeoutMs });
         if (altRes.ok) {
           cachedApiSurface = 'vertex-express';
           return await altRes.json();
@@ -597,12 +639,16 @@ export async function callActiveChatModel({
   maxRetries = 2,
   compactMode = false,
 }) {
-  const provider = isCanvasOnlyMode() ? 'gemini' : (cfg.provider || 'gemini');
+  const canvasOnly = isCanvasOnlyMode();
+  const provider = canvasOnly ? 'gemini' : (cfg.provider || 'gemini');
   const temperature = Number.isFinite(Number(cfg.temperature)) ? Number(cfg.temperature) : 0.85;
   const maxTokens = Number.isFinite(Number(cfg.maxTokens)) ? Math.round(Number(cfg.maxTokens)) : 600;
 
   if (provider === 'gemini') {
-    const model = (cfg.chatModel || AI_PROVIDER_META.gemini.defaultModel).trim();
+    const rawModel = (cfg.chatModel || AI_PROVIDER_META.gemini.defaultModel).trim();
+    const model = canvasOnly && !/^gemini-/i.test(rawModel)
+      ? AI_PROVIDER_META.gemini.defaultModel
+      : rawModel;
     const generationConfig = {
       temperature,
       maxOutputTokens: compactMode ? Math.min(maxTokens, 260) : maxTokens,

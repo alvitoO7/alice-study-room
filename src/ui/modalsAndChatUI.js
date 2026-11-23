@@ -350,14 +350,15 @@ export async function sendChatMessage(text) {
       });
 
   let parsed;
+  let chatError = null;
   try {
     const raw = await callActiveChatModel({
       sysPrompt,
       history: requestHistory,
       allowedExprKeys,
       cfg: aiConfig,
-      timeoutMs: 20000,
-      maxRetries: 2,
+      timeoutMs: isCanvasOnlyMode() ? 24000 : 20000,
+      maxRetries: isCanvasOnlyMode() ? 3 : 2,
       compactMode,
     });
     parsed = parseChatReply(raw, trimmed, false, {
@@ -366,7 +367,8 @@ export async function sendChatMessage(text) {
       affective: state.affective,
       now,
     });
-  } catch (_) {
+  } catch (err) {
+    chatError = err;
     parsed = parseChatReply('', trimmed, true, {
       compactMode,
       vad: effectiveVad,
@@ -381,12 +383,16 @@ export async function sendChatMessage(text) {
   if (parsed.isFallback) {
     state.aiOffline = true;
     updateChatStatusUI();
-    if (!state.offlineToastShown) {
+    if (chatError?.status === 429) {
+      showToast('⏳ Canvas AI rate-limited (429) — showing local reply for this turn');
+    } else if (!state.offlineToastShown) {
       state.offlineToastShown = true;
-      showToast('📡 AI offline — local reply shown (not saved to memory)');
+      const errDetail = chatError?.status ? ` (HTTP ${chatError.status})` : '';
+      showToast(`📡 AI offline${errDetail} — local reply shown (not saved to memory)`);
     }
   } else if (state.aiOffline) {
     state.aiOffline = false;
+    state.offlineToastShown = false;
     updateChatStatusUI();
   }
 
@@ -397,7 +403,9 @@ export async function sendChatMessage(text) {
   renderMoodInspectorUI();
 
   const cacheKey = getCacheKey(state.outfit, exprKey);
-  const isAICached = expressionCache.has(cacheKey) || hasPrebuiltRedPortrait(state.outfit, exprKey);
+  const isAICached = expressionCache.has(cacheKey)
+    || Boolean(expressionCache.hasGenerated?.(cacheKey))
+    || hasPrebuiltRedPortrait(state.outfit, exprKey);
 
   appendChatMessage('model', parsed.reply, exprKey, isAICached ? null : exprKey, { isOffline: parsed.isFallback });
 

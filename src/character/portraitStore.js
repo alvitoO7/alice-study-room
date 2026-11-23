@@ -6,8 +6,47 @@
 
 export const PORTRAIT_DB_NAME = 'companion_portraits_db_v1';
 export const PORTRAIT_DB_STORE = 'portraits';
+export const GENERATED_PORTRAITS_LS_KEY = 'alice_generated_portraits_v1';
 
 const memoryFallbackStore = new Map();
+
+function _readLsPortraitsMap() {
+  try {
+    const raw = window.localStorage?.getItem(GENERATED_PORTRAITS_LS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch (_) {
+    return {};
+  }
+}
+
+function _writeLsPortraitRecord(record) {
+  try {
+    const map = _readLsPortraitsMap();
+    map[record.id] = record;
+    window.localStorage?.setItem(GENERATED_PORTRAITS_LS_KEY, JSON.stringify(map));
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+function _deleteLsPortraitsForChar(cid) {
+  try {
+    const map = _readLsPortraitsMap();
+    let changed = false;
+    for (const [id, rec] of Object.entries(map)) {
+      if (rec?.characterId === cid) {
+        delete map[id];
+        changed = true;
+      }
+    }
+    if (changed) {
+      window.localStorage?.setItem(GENERATED_PORTRAITS_LS_KEY, JSON.stringify(map));
+    }
+  } catch (_) {}
+}
 
 export function openPortraitStoreDB() {
   return new Promise((resolve) => {
@@ -33,8 +72,9 @@ export function makeBasePhotoRecordId(characterId) {
   return `${String(characterId || 'alice')}::base`;
 }
 
-export function makeGeneratedPortraitRecordId(characterId, outfitKey, exprKey) {
-  return `${String(characterId || 'alice')}::${String(outfitKey || 'red')}::${String(exprKey || 'warm')}`;
+export function makeGeneratedPortraitRecordId(characterId, outfitKey, exprKey, refId = '') {
+  const base = `${String(characterId || 'alice')}::${String(outfitKey || 'red')}::${String(exprKey || 'warm')}`;
+  return refId ? `${base}::${String(refId)}` : base;
 }
 
 export async function saveCharacterBasePhotoToDB(characterId, refPhoto) {
@@ -51,7 +91,10 @@ export async function saveCharacterBasePhotoToDB(characterId, refPhoto) {
   memoryFallbackStore.set(record.id, record);
   try {
     const db = await openPortraitStoreDB();
-    if (!db) return true;
+    if (!db) {
+      _writeLsPortraitRecord(record);
+      return true;
+    }
     await new Promise((resolve, reject) => {
       const tx = db.transaction(PORTRAIT_DB_STORE, 'readwrite');
       tx.objectStore(PORTRAIT_DB_STORE).put(record);
@@ -60,7 +103,8 @@ export async function saveCharacterBasePhotoToDB(characterId, refPhoto) {
     });
     return true;
   } catch (_) {
-    return false;
+    _writeLsPortraitRecord(record);
+    return true;
   }
 }
 
@@ -82,25 +126,45 @@ export async function loadCharacterBasePhotoFromDB(characterId) {
       }
     }
   } catch (_) {}
+  const lsRec = _readLsPortraitsMap()[id];
+  if (lsRec?.dataUrl) {
+    memoryFallbackStore.set(id, lsRec);
+    return lsRec;
+  }
   return memoryFallbackStore.get(id) || null;
 }
 
-export async function saveCharacterPortraitToDB(characterId, outfitKey, exprKey, { dataUrl, chromaHint = 'green' } = {}) {
+export async function saveCharacterPortraitToDB(
+  characterId,
+  outfitKey,
+  exprKey,
+  { dataUrl, thumbUrl = '', chromaHint = 'green', refId = '', aspect = 1.0 } = {},
+) {
   if (!characterId || !outfitKey || !exprKey || !dataUrl) return false;
+  const cid = String(characterId);
+  const outfit = String(outfitKey);
+  const expr = String(exprKey);
+  const resolvedRefId = String(refId || (cid === 'alice' ? 'default' : `base_${cid}`));
   const record = {
-    id: makeGeneratedPortraitRecordId(characterId, outfitKey, exprKey),
-    characterId: String(characterId),
+    id: makeGeneratedPortraitRecordId(cid, outfit, expr, resolvedRefId),
+    characterId: cid,
     kind: 'expr',
-    outfit: String(outfitKey),
-    exprKey: String(exprKey),
+    outfit,
+    exprKey: expr,
+    refId: resolvedRefId,
     chromaHint: String(chromaHint || 'green'),
+    aspect: Number.isFinite(Number(aspect)) ? Number(aspect) : 1.0,
+    thumbUrl: String(thumbUrl || ''),
     dataUrl: String(dataUrl),
     updatedAt: Date.now(),
   };
   memoryFallbackStore.set(record.id, record);
   try {
     const db = await openPortraitStoreDB();
-    if (!db) return true;
+    if (!db) {
+      _writeLsPortraitRecord(record);
+      return true;
+    }
     await new Promise((resolve, reject) => {
       const tx = db.transaction(PORTRAIT_DB_STORE, 'readwrite');
       tx.objectStore(PORTRAIT_DB_STORE).put(record);
@@ -109,13 +173,71 @@ export async function saveCharacterPortraitToDB(characterId, outfitKey, exprKey,
     });
     return true;
   } catch (_) {
-    return false;
+    _writeLsPortraitRecord(record);
+    return true;
   }
+}
+
+export async function loadCharacterPortraitFromDB(characterId, outfitKey, exprKey, refId = '') {
+  if (!characterId || !outfitKey || !exprKey) return null;
+  const cid = String(characterId);
+  const outfit = String(outfitKey);
+  const expr = String(exprKey);
+  const resolvedRefId = String(refId || (cid === 'alice' ? 'default' : `base_${cid}`));
+  const candidateIds = [
+    makeGeneratedPortraitRecordId(cid, outfit, expr, resolvedRefId),
+    makeGeneratedPortraitRecordId(cid, outfit, expr),
+  ];
+
+  for (const cand of candidateIds) {
+    const mem = memoryFallbackStore.get(cand);
+    if (mem?.dataUrl) return mem;
+  }
+
+  try {
+    const db = await openPortraitStoreDB();
+    if (db) {
+      for (const cand of candidateIds) {
+        const rec = await new Promise((resolve, reject) => {
+          const tx = db.transaction(PORTRAIT_DB_STORE, 'readonly');
+          const req = tx.objectStore(PORTRAIT_DB_STORE).get(cand);
+          req.onsuccess = () => resolve(req.result || null);
+          req.onerror = () => reject(req.error);
+        });
+        if (rec?.dataUrl) {
+          memoryFallbackStore.set(rec.id, rec);
+          return rec;
+        }
+      }
+    }
+  } catch (_) {}
+
+  const lsMap = _readLsPortraitsMap();
+  for (const cand of candidateIds) {
+    if (lsMap[cand]?.dataUrl) {
+      memoryFallbackStore.set(cand, lsMap[cand]);
+      return lsMap[cand];
+    }
+  }
+  return null;
 }
 
 export async function loadCharacterPortraitsFromDB(characterId) {
   if (!characterId) return [];
   const cid = String(characterId);
+  const merged = new Map();
+  const absorb = (rows) => {
+    for (const r of rows || []) {
+      if (!r || r.characterId !== cid || r.kind !== 'expr' || typeof r.dataUrl !== 'string') continue;
+      const slotKey = `${r.outfit}::${r.exprKey}::${r.refId || ''}`;
+      const existing = merged.get(slotKey);
+      if (!existing || (Number(r.updatedAt) || 0) >= (Number(existing.updatedAt) || 0)) {
+        merged.set(slotKey, r);
+      }
+      memoryFallbackStore.set(r.id, r);
+    }
+  };
+
   try {
     const db = await openPortraitStoreDB();
     if (db) {
@@ -128,12 +250,13 @@ export async function loadCharacterPortraitsFromDB(characterId) {
         req.onsuccess = () => resolve(req.result || []);
         req.onerror = () => reject(req.error);
       });
-      return rows.filter((r) => r && r.characterId === cid && r.kind === 'expr' && typeof r.dataUrl === 'string');
+      absorb(rows);
     }
   } catch (_) {}
-  return Array.from(memoryFallbackStore.values()).filter(
-    (r) => r && r.characterId === cid && r.kind === 'expr'
-  );
+
+  absorb(Object.values(_readLsPortraitsMap()));
+  absorb(Array.from(memoryFallbackStore.values()));
+  return Array.from(merged.values());
 }
 
 export async function deleteCharacterPortraitsFromDB(characterId) {
@@ -142,6 +265,7 @@ export async function deleteCharacterPortraitsFromDB(characterId) {
   for (const [k, v] of Array.from(memoryFallbackStore.entries())) {
     if (v?.characterId === cid) memoryFallbackStore.delete(k);
   }
+  _deleteLsPortraitsForChar(cid);
   try {
     const db = await openPortraitStoreDB();
     if (!db) return true;
