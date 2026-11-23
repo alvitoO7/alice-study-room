@@ -23,14 +23,18 @@ import {
   transitionCamera,
   rebuildAliceGeometry,
   applyPortraitTextureToBillboard,
+  getProtectedPortraitTextures,
+  syncAffectiveToSceneAndAudio,
   startAnimationLoop,
 } from './scene/studyRoomV2.js';
 import {
   applyAtmosphereMode,
+  updateEngineControlsUI,
   setPortraitLoading,
   updateMoodBadgeUI,
   updateExpressionSelectionUI,
   renderAllExpressionUIs,
+  scheduleExpressionUIRender,
   updateReferenceUI,
   updateCharacterIdentityUI,
   updateOutfitUI,
@@ -77,6 +81,8 @@ function refreshUIAfterCharacterOrBackupChange({ announceGreeting = false } = {}
   applyChatExpandedUI();
   updateVoiceControlsUI();
   renderVoiceStudioUI();
+  updateEngineControlsUI();
+  syncAffectiveToSceneAndAudio(state.affective);
   updateClockUI();
   updateOutfitUI(state.outfit);
   updateReferenceUI();
@@ -94,6 +100,8 @@ function refreshUIAfterCharacterOrBackupChange({ announceGreeting = false } = {}
 // Wire cross-layer UI/scene hooks once at startup so the module graph stays strictly acyclic
 Object.assign(appHooks, {
   applyAtmosphereMode,
+  getProtectedPortraitTextures,
+  onAffectiveStateChanged: (aff) => syncAffectiveToSceneAndAudio(aff),
   update3DOverlays,
   setPortraitLoading,
   updateMoodBadgeUI,
@@ -145,6 +153,8 @@ export async function bootApp() {
     setStudioTab(state.studioTab || 'face');
     updateVoiceControlsUI();
     renderVoiceStudioUI();
+    updateEngineControlsUI();
+    syncAffectiveToSceneAndAudio(state.affective);
     rebuildAliceGeometry();
     updateReferenceUI();
     updateCharacterIdentityUI();
@@ -205,19 +215,31 @@ export async function bootApp() {
         if (entry && getActiveCharacterId() === 'alice' && state.outfit === bootOutfit && state.expression === bootExpr && state.refUseMode === 'ai') {
           const splashVisible = splash && splash.style.display !== 'none';
           applyPortraitTextureToBillboard(entry.texture, entry.aspect, !splashVisible);
-          renderAllExpressionUIs();
+          scheduleExpressionUIRender(90);
         }
+        // Gently pre-warm up to 2 core poses one-by-one on idle (aborts immediately if outfit/character changes)
+        const prewarmQueue = ['warm', 'happy', 'thinking'].filter((k) => k !== bootExpr).slice(0, 2);
+        const runNextPrewarm = (idx) => {
+          if (idx >= prewarmQueue.length) return;
+          if (getActiveCharacterId() !== 'alice' || state.outfit !== bootOutfit || state.refUseMode !== 'ai') return;
+          const nextKey = prewarmQueue[idx];
+          if (!hasPrebuiltRedPortrait(bootOutfit, nextKey)) {
+            runNextPrewarm(idx + 1);
+            return;
+          }
+          hydratePrebuiltRedPortrait(nextKey, bootOutfit)
+            .then(() => {
+              if (state.outfit === bootOutfit) scheduleExpressionUIRender(160);
+            })
+            .catch(() => {})
+            .finally(() => {
+              if (idx + 1 < prewarmQueue.length) {
+                setTimeout(() => runNextPrewarm(idx + 1), 360);
+              }
+            });
+        };
+        setTimeout(() => runNextPrewarm(0), 420);
       }).catch(() => {});
-
-      // Lazily chroma-key the 5 Signature Desk Poses for the active outfit
-      ['warm', 'happy', 'cozy', 'thinking', 'excited']
-        .filter((k) => k !== bootExpr)
-        .forEach((k, idx) => {
-          setTimeout(() => {
-            if (!hasPrebuiltRedPortrait(bootOutfit, k)) return;
-            hydratePrebuiltRedPortrait(k, bootOutfit).then(() => renderAllExpressionUIs()).catch(() => {});
-          }, 220 * (idx + 1));
-        });
     } else if (getActiveCharacterId() !== 'alice') {
       selectExpression(bootExpr, { generateIfMissing: false, silent: true });
     } else {

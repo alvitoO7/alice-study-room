@@ -1,0 +1,286 @@
+// ============================================================================
+// Abyssal Closed-Loop Performance & Survival Controller
+// - OOM Boot Watchdog (localStorage crash guard -> automatic tier fallback)
+// - Desktop & Mobile Pixel-Area Cap (MAX_RENDER_PIXELS = 2,200,000 / ~1080p)
+// - Hysteresis Dynamic DPR targeting locked 60 FPS (step-down at 18.5 ms / ~54 FPS)
+// - Optional lowRamMode for local WebLLM / LiteRT-LM coexistence
+// - Lifecycle visibilitychange + webglcontextlost handlers & live Telemetry HUD
+// ============================================================================
+
+export const MAX_RENDER_PIXELS = 2_200_000;
+export const MOBILE_MAX_RENDER_PIXELS = 1_450_000; // Lean mobile/Android WebView FBO budget (~half GPU PSS vs 2.2 MP)
+export const LOW_RAM_MAX_RENDER_PIXELS = 1_100_000; // Conservative budget during local WebLLM / LiteRT-LM coexistence
+export const STEP_DOWN_FRAME_MS = 18.5; // ~54 FPS threshold to defend locked 60 FPS
+export const STEP_UP_FRAME_MS = 12.5;   // Sustained ~80 FPS headroom required before stepping DPR back up
+
+export function isMobileRuntime() {
+  if (typeof window === 'undefined') return false;
+  if (window.AndroidBridge) return true;
+  const ua = typeof navigator !== 'undefined' ? (navigator.userAgent || '') : '';
+  if (/Android|iPhone|iPad|iPod|Mobile/i.test(ua)) return true;
+  const coarse = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+  const minDim = Math.min(window.innerWidth || 1280, window.innerHeight || 720);
+  return Boolean(coarse && minDim <= 900);
+}
+
+function _watchdogGet(key) {
+  try { return window.localStorage.getItem(key); } catch (_) { return null; }
+}
+function _watchdogSet(key, val) {
+  try { window.localStorage.setItem(key, String(val)); } catch (_) {}
+}
+function _watchdogRemove(key) {
+  try { window.localStorage.removeItem(key); } catch (_) {}
+}
+
+export class AbyssalSurvivalController {
+  /**
+   * @param {object} [options]
+   * @param {number} [options.maxRenderPixels] Max offscreen FBO pixel area (2.2 MP desktop / 1.45 MP mobile)
+   * @param {number} [options.lowRamMaxRenderPixels=1100000] Max pixel area when lowRamMode is enabled
+   * @param {number} [options.maxDprCap] Hard upper DPR cap (1.75 desktop / 1.5 mobile)
+   * @param {number} [options.minDpr=0.75] Minimum dynamic DPR floor on large desktop viewports
+   * @param {number} [options.mobileMinDpr=1.0] Minimum dynamic DPR floor on compact mobile viewports
+   * @param {number} [options.stepDownMs=18.5] EWMA frame-time (ms) above which DPR steps down (~54 FPS)
+   * @param {number} [options.stepUpMs=12.5] EWMA frame-time (ms) below which DPR recovers upward (~80 FPS)
+   * @param {number} [options.adjustIntervalFrames=90] Frames between dynamic DPR hysteresis evaluations
+   * @param {number} [options.stepDownCooldownMs=2000] Minimum cooldown (ms) between DPR step adjustments
+   * @param {number} [options.stepUpCooldownMs=6000] Minimum cooldown (ms) after a step-down before recovering DPR upward
+   * @param {boolean} [options.lowRamMode=false] Start in conservative local-LLM VRAM/fill-rate mode
+   * @param {boolean} [options.mobile] Explicit mobile runtime override (defaults to isMobileRuntime())
+   * @param {string} [options.storagePrefix='aliceAbyssalV3'] Namespace prefix for localStorage watchdog keys
+   */
+  constructor(options = {}) {
+    const opts = options && typeof options === 'object' ? options : {};
+    const prefix = opts.storagePrefix || 'aliceAbyssalV3';
+    this._bootKey = `${prefix}BootLock`;
+    this._tierKey = `${prefix}QualityTier`;
+    this._dprKey = `${prefix}DprScale`;
+
+    const mobileOpt = typeof opts.mobile === 'boolean'
+      ? opts.mobile
+      : (typeof opts.isMobile === 'boolean' ? opts.isMobile : null);
+    this.isMobile = mobileOpt !== null ? mobileOpt : isMobileRuntime();
+    const defaultBudget = this.isMobile ? MOBILE_MAX_RENDER_PIXELS : MAX_RENDER_PIXELS;
+    this.maxRenderPixels = Math.max(300_000, Number(opts.maxRenderPixels) || defaultBudget);
+    this.lowRamMaxRenderPixels = Math.max(300_000, Number(opts.lowRamMaxRenderPixels) || LOW_RAM_MAX_RENDER_PIXELS);
+    this.maxDprCap = Math.max(1.0, Number(opts.maxDprCap) || (this.isMobile ? 1.5 : 1.75));
+    this.desktopMinDpr = Math.max(0.5, Number(opts.minDpr) || 0.75);
+    this.mobileMinDpr = Math.max(0.5, Number(opts.mobileMinDpr) || 1.0);
+    this.stepDownMs = Math.max(12.0, Number(opts.stepDownMs) || STEP_DOWN_FRAME_MS);
+    this.stepUpMs = Math.max(8.0, Number(opts.stepUpMs) || STEP_UP_FRAME_MS);
+    this.adjustIntervalFrames = Math.max(15, Math.floor(Number(opts.adjustIntervalFrames) || 90));
+    this.stepDownCooldownMs = Math.max(0, Number.isFinite(opts.stepDownCooldownMs) ? Number(opts.stepDownCooldownMs) : 2000);
+    this.stepUpCooldownMs = Math.max(0, Number.isFinite(opts.stepUpCooldownMs) ? Number(opts.stepUpCooldownMs) : 6000);
+    this.lowRamMode = Boolean(opts.lowRamMode);
+
+    // Tier 0 (Desktop default): WebGL2 MSAA + 4-level Karis Dual-Kawase HDR Bloom + ACES + IGN Dither
+    // Tier 1 (Mobile default):  WebGL2 2x MSAA + 2-level Karis Bloom (~50% lower HDR FBO RAM!) + ACES + IGN Dither
+    // Tier 2 (OOM recovery):    WebGL2 2x MSAA + Direct ACES + IGN Dither
+    const minTier = this.isMobile ? 1 : 0;
+    const savedTierRaw = _watchdogGet(this._tierKey);
+    let tier = savedTierRaw !== null ? parseInt(savedTierRaw, 10) : minTier;
+    if (!Number.isFinite(tier) || tier < minTier || tier > 2) tier = minTier;
+
+    if (_watchdogGet(this._bootKey) === '1') {
+      tier = Math.min(2, tier + 1);
+      _watchdogSet(this._tierKey, tier);
+    }
+    _watchdogSet(this._bootKey, '1');
+
+    this.qualityTier = tier;
+    this.bootFrames = 0;
+    this.bootCleared = false;
+    this.isPaused = false;
+
+    this.maxDpr = 1.0;
+    this.minDpr = 1.0;
+    this.currentDpr = 1.0;
+
+    const savedScale = parseFloat(_watchdogGet(this._dprKey) || '1');
+    this._userScaleRatio = Number.isFinite(savedScale) ? Math.min(1.0, Math.max(0.5, savedScale)) : 1.0;
+    this.recomputeForViewport(
+      opts.viewportWidth || (typeof window !== 'undefined' ? window.innerWidth : 1280),
+      opts.viewportHeight || (typeof window !== 'undefined' ? window.innerHeight : 720),
+    );
+
+    this.ewmaMs = 16.67;
+    this.framesSinceAdjust = 0;
+    this._elapsedMs = 0;
+    this._lastStepDownAtMs = -1e9;
+    this._lastStepAtMs = -1e9;
+    this.shadowBakes = 0;
+    this.hudVisible = false;
+    this.lastHudUpdate = 0;
+    this.onDprChange = null;
+  }
+
+  getActivePixelBudget() {
+    return this.lowRamMode ? this.lowRamMaxRenderPixels : this.maxRenderPixels;
+  }
+
+  /**
+   * Computes the maximum DPR allowed for a CSS viewport without exceeding the pixel budget.
+   * Ensures desktop 1080p/1440p/4K HiDPI monitors never balloon offscreen MSAA FBOs to 6–11 MP.
+   */
+  getViewportBounds(width, height) {
+    const w = Math.max(1, Number(width) || (typeof window !== 'undefined' ? window.innerWidth : 1280));
+    const h = Math.max(1, Number(height) || (typeof window !== 'undefined' ? window.innerHeight : 720));
+    const cssArea = w * h;
+    const pixelBudget = this.getActivePixelBudget();
+    const areaCapDpr = Math.sqrt(pixelBudget / cssArea);
+
+    const nativeDpr = (typeof window !== 'undefined' && window.devicePixelRatio) ? window.devicePixelRatio : 1;
+    const tierCap = this.lowRamMode
+      ? Math.min(this.maxDprCap, 1.25)
+      : (this.qualityTier === 2 ? Math.min(this.maxDprCap, 1.35) : this.maxDprCap);
+
+    // Compact mobile viewports stay >= mobileMinDpr (1.0x) unless pixel budget requires lower;
+    // large desktop viewports may step down to desktopMinDpr (0.75x) or areaCapDpr to hold 60 FPS.
+    const baseMin = cssArea <= 950_000 ? this.mobileMinDpr : this.desktopMinDpr;
+    const effectiveMinDpr = Math.max(0.5, Math.min(baseMin, areaCapDpr, nativeDpr));
+    const effectiveMaxDpr = Math.max(effectiveMinDpr, Math.min(nativeDpr, tierCap, areaCapDpr));
+
+    return {
+      minDpr: Number(effectiveMinDpr.toFixed(3)),
+      maxDpr: Number(effectiveMaxDpr.toFixed(3)),
+      areaCapDpr,
+      pixelBudget,
+    };
+  }
+
+  recomputeForViewport(width, height) {
+    const bounds = this.getViewportBounds(width, height);
+    this.minDpr = bounds.minDpr;
+    this.maxDpr = bounds.maxDpr;
+    const desired = bounds.maxDpr * this._userScaleRatio;
+    this.currentDpr = Number(Math.max(this.minDpr, Math.min(this.maxDpr, desired)).toFixed(2));
+    return this.currentDpr;
+  }
+
+  clampDprForViewport(dpr, width, height) {
+    const bounds = this.getViewportBounds(width, height);
+    this.minDpr = bounds.minDpr;
+    this.maxDpr = bounds.maxDpr;
+    const val = Number.isFinite(dpr) ? dpr : this.currentDpr;
+    return Number(Math.max(this.minDpr, Math.min(this.maxDpr, val)).toFixed(2));
+  }
+
+  setLowRamMode(enabled, { width, height } = {}) {
+    const next = Boolean(enabled);
+    if (this.lowRamMode === next) return this.currentDpr;
+    this.lowRamMode = next;
+    const prevDpr = this.currentDpr;
+    this.recomputeForViewport(width, height);
+    if (Math.abs(this.currentDpr - prevDpr) > 0.02) {
+      this.onDprChange?.(this.currentDpr);
+    }
+    return this.currentDpr;
+  }
+
+  markShadowBaked() {
+    this.shadowBakes++;
+  }
+
+  attachLifecycle(canvas, { onPause, onResume, onContextLost, onContextRestored } = {}) {
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+      document.addEventListener('visibilitychange', () => {
+        const hidden = document.hidden;
+        this.isPaused = hidden;
+        if (hidden) onPause?.();
+        else onResume?.();
+      });
+    }
+
+    if (canvas && typeof canvas.addEventListener === 'function') {
+      canvas.addEventListener('webglcontextlost', (e) => {
+        e.preventDefault();
+        this.isPaused = true;
+        onContextLost?.();
+      }, false);
+
+      canvas.addEventListener('webglcontextrestored', () => {
+        this.isPaused = false;
+        onContextRestored?.();
+      }, false);
+    }
+  }
+
+  getTelemetry() {
+    return {
+      fps: Math.round(1000 / Math.max(1, this.ewmaMs)),
+      ewmaMs: Number(this.ewmaMs.toFixed(1)),
+      dpr: this.currentDpr,
+      maxDpr: this.maxDpr,
+      minDpr: this.minDpr,
+      pixelBudget: this.getActivePixelBudget(),
+      qualityTier: this.qualityTier,
+      lowRamMode: this.lowRamMode,
+      shadowBakes: this.shadowBakes,
+    };
+  }
+
+  tick(dtSeconds, { sceneDrawCalls = 0, msaaSamples = 0, cacheSize = 0, cacheMax = 18, bypassHDR = false } = {}) {
+    if (!this.bootCleared) {
+      this.bootFrames++;
+      if (this.bootFrames >= 15) {
+        _watchdogRemove(this._bootKey);
+        this.bootCleared = true;
+      }
+    }
+
+    const ms = Math.min(100, Math.max(4, dtSeconds * 1000));
+    this._elapsedMs += ms;
+    this.ewmaMs = this.ewmaMs * 0.90 + ms * 0.10;
+    this.framesSinceAdjust++;
+
+    // Closed-loop 60 FPS Dynamic DPR with asymmetric hysteresis + cooldown (prevents ping-pong resizes!)
+    if (this.framesSinceAdjust >= this.adjustIntervalFrames) {
+      this.framesSinceAdjust = 0;
+      const bounds = this.getViewportBounds();
+      this.minDpr = bounds.minDpr;
+      this.maxDpr = bounds.maxDpr;
+      let nextDpr = Math.max(this.minDpr, Math.min(this.maxDpr, this.currentDpr));
+      const canStep = (this._elapsedMs - this._lastStepAtMs) >= this.stepDownCooldownMs;
+      const canRecoverUp = canStep && (this._elapsedMs - this._lastStepDownAtMs) >= this.stepUpCooldownMs;
+      let steppedDown = false;
+
+      if (canStep && this.ewmaMs > this.stepDownMs && nextDpr > this.minDpr + 0.04) {
+        nextDpr = Math.max(this.minDpr, nextDpr - 0.10);
+        steppedDown = true;
+      } else if (canRecoverUp && this.ewmaMs < this.stepUpMs && nextDpr < this.maxDpr - 0.04) {
+        nextDpr = Math.min(this.maxDpr, nextDpr + 0.06);
+      }
+
+      if (Math.abs(nextDpr - this.currentDpr) > 0.05) {
+        this.currentDpr = Number(nextDpr.toFixed(2));
+        this._lastStepAtMs = this._elapsedMs;
+        if (steppedDown) this._lastStepDownAtMs = this._elapsedMs;
+        this._userScaleRatio = Math.min(1.0, Math.max(0.5, this.currentDpr / Math.max(0.5, this.maxDpr)));
+        _watchdogSet(this._dprKey, this._userScaleRatio.toFixed(2));
+        this.onDprChange?.(this.currentDpr);
+      }
+    }
+
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (this.hudVisible && now - this.lastHudUpdate > 240) {
+      this.lastHudUpdate = now;
+      const fps = Math.round(1000 / Math.max(1, this.ewmaMs));
+      const tierLabels = ['T0 Karis4', 'T1 Karis2', 'T2 Lite'];
+      const modeTag = bypassHDR ? 'Direct (LowRAM)' : (tierLabels[this.qualityTier] || 'T0');
+      const setTxt = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
+      setTxt('tele-fps', `${fps}`);
+      setTxt('tele-ms', `${this.ewmaMs.toFixed(1)} ms`);
+      setTxt('tele-dpr', `${this.currentDpr.toFixed(2)}× / ${bypassHDR ? 'Direct' : `${msaaSamples}×AA`}`);
+      setTxt('tele-draws', `${sceneDrawCalls}`);
+      setTxt('tele-shadows', `Baked (${this.shadowBakes})`);
+      setTxt('tele-tier', modeTag);
+      setTxt('tele-vram', `${cacheSize}/${cacheMax}`);
+    }
+  }
+}
+
+// Frame-rate independent exponential damping (Abyssal Principle #6)
+export function expDamp(current, target, rate, dt) {
+  return current + (target - current) * (1 - Math.exp(-dt * rate));
+}

@@ -12,6 +12,7 @@ import {
   SESSION_STORAGE_KEY,
   MEMORY_STORAGE_KEY,
   storageRemove,
+  expressionCache,
   getActiveCharacterId,
   getActiveCharacterProfile,
   listCharacterProfiles,
@@ -67,9 +68,12 @@ import {
   getSceneHandles,
   interactables,
   raycaster,
+  getActivePortraitTexture,
+  resolveInteractableHit,
   syncLayoutOrientationClass,
   transitionCamera,
   rebuildAliceGeometry,
+  resizeStudyRoom,
   startAnimationLoop,
   stopAnimationLoop,
 } from '../scene/studyRoomV2.js';
@@ -78,6 +82,9 @@ import {
   toggleFairy,
   triggerMugAction,
   toggleAmbientAudio,
+  cycleRainMode,
+  toggleHdrMode,
+  toggleLowRamMode,
   handleInteractableTap,
   applyAtmosphereMode,
   setActiveSheet,
@@ -86,6 +93,7 @@ import {
   capture916Selfie,
   setPortraitLoading,
   renderAllExpressionUIs,
+  scheduleExpressionUIRender,
   updateReferenceUI,
   updateCharacterIdentityUI,
   updateOutfitUI,
@@ -101,6 +109,8 @@ import {
   openScheduleModal,
   closeScheduleModal,
   renderScheduleTab,
+  armModalGhostClickGuard,
+  isModalGhostClickBlocked,
 } from './roomAndStudioUI.js';
 import {
   updateChatStatusUI,
@@ -336,6 +346,7 @@ export function bindEvents() {
     if (!cid || cid === 'alice') return;
     const prevName = getActiveCharacterProfile()?.name || 'Companion';
     audioEngine.stopVoice();
+    expressionCache.clearGenerated?.({ characterId: cid });
     await deleteCharacterPortraitsFromDB(cid).catch(() => {});
     await clearCustomVoicePackFromDB(cid).catch(() => {});
     for (const k of Array.from(voiceBufferCache.keys())) {
@@ -379,8 +390,15 @@ export function bindEvents() {
     });
   });
 
-  // Outfit Buttons (Face Studio + Selfie Mode)
+  // Outfit Buttons (Face Studio + Selfie Mode) — cancellable non-blocking switch
+  let outfitSwitchSeq = 0;
+  let outfitPrewarmTimer = null;
   const handleOutfitSwitch = (key) => {
+    const seq = ++outfitSwitchSeq;
+    if (outfitPrewarmTimer) {
+      clearTimeout(outfitPrewarmTimer);
+      outfitPrewarmTimer = null;
+    }
     state.outfit = key;
     updateOutfitUI(key);
     audioEngine.playClick(760);
@@ -388,12 +406,30 @@ export function bindEvents() {
     if (state.refUseMode === 'ai') {
       selectExpression(state.expression, { generateIfMissing: false, silent: true });
       if (getActiveCharacterId() === 'alice') {
-        ['warm', 'happy', 'cozy', 'thinking', 'excited'].forEach((k, idx) => {
-          setTimeout(() => {
-            if (!hasPrebuiltRedPortrait(key, k)) return;
-            hydratePrebuiltRedPortrait(k, key).then(() => renderAllExpressionUIs()).catch(() => {});
-          }, 140 * (idx + 1));
-        });
+        // Lazily warm only 2-3 core poses one-by-one on idle, canceling immediately if user switches again
+        const coreQueue = ['warm', 'happy', 'thinking'].filter((k) => k !== state.expression);
+        const scheduleNext = (idx) => {
+          if (seq !== outfitSwitchSeq || state.outfit !== key || getActiveCharacterId() !== 'alice') return;
+          if (idx >= coreQueue.length) return;
+          const exprKey = coreQueue[idx];
+          if (!hasPrebuiltRedPortrait(key, exprKey)) {
+            scheduleNext(idx + 1);
+            return;
+          }
+          hydratePrebuiltRedPortrait(exprKey, key)
+            .then(() => {
+              if (seq === outfitSwitchSeq && state.outfit === key) {
+                scheduleExpressionUIRender(140);
+              }
+            })
+            .catch(() => {})
+            .finally(() => {
+              if (seq === outfitSwitchSeq && state.outfit === key && idx + 1 < coreQueue.length) {
+                outfitPrewarmTimer = setTimeout(() => scheduleNext(idx + 1), 360);
+              }
+            });
+        };
+        outfitPrewarmTimer = setTimeout(() => scheduleNext(0), 340);
       }
     }
   };
@@ -511,6 +547,9 @@ export function bindEvents() {
   document.getElementById('room-toggle-fairy').addEventListener('click', toggleFairy);
   document.getElementById('room-action-mug').addEventListener('click', triggerMugAction);
   document.getElementById('room-toggle-radio').addEventListener('click', toggleAmbientAudio);
+  document.getElementById('room-toggle-rain')?.addEventListener('click', cycleRainMode);
+  document.getElementById('room-toggle-hdr')?.addEventListener('click', toggleHdrMode);
+  document.getElementById('room-toggle-lowram')?.addEventListener('click', toggleLowRamMode);
   document.querySelectorAll('.cam-btn').forEach((b) => b.addEventListener('click', () => {
     audioEngine.playClick(680);
     transitionCamera(b.dataset.cam, false);
@@ -773,6 +812,7 @@ export function bindEvents() {
       storageRemove(SESSION_STORAGE_KEY);
       storageRemove(MEMORY_STORAGE_KEY);
       audioEngine.stopVoice();
+      expressionCache.clear?.({ clearThumbs: true, clearGenerated: true });
       await Promise.all(existingCharIds.map(async (cid) => {
         await deleteCharacterPortraitsFromDB(cid).catch(() => {});
         await clearCustomVoicePackFromDB(cid).catch(() => {});
@@ -1017,9 +1057,16 @@ export function bindEvents() {
     }
   });
 
-  // Schedule Modal & Clock-Driven Auto-Schedule Controls
+  // Schedule Modal & Clock-Driven Auto-Schedule Controls (with mobile touch ghost-click capture guard)
+  schedModal?.addEventListener('click', (e) => {
+    if (isModalGhostClickBlocked()) {
+      e.preventDefault();
+      e.stopImmediatePropagation?.();
+      e.stopPropagation();
+    }
+  }, true);
   document.getElementById('btn-close-schedule').addEventListener('click', closeScheduleModal);
-  schedModal.addEventListener('click', (e) => { if (e.target === schedModal) closeScheduleModal(); });
+  schedModal.addEventListener('click', (e) => { if (e.target === schedModal && !isModalGhostClickBlocked()) closeScheduleModal(); });
   document.querySelectorAll('.sched-tab').forEach((b) => b.addEventListener('click', () => renderScheduleTab(b.dataset.schedTab)));
   document.getElementById('btn-toggle-autoschedule')?.addEventListener('click', () => {
     state.autoSchedule = !state.autoSchedule;
@@ -1237,39 +1284,45 @@ export function bindEvents() {
       return;
     }
 
+    // Gently engage decoupled Rain audio once WebView/browser unlocks audio on user tap
+    if (audioEngine.shouldRainAudioPlay() && !audioEngine.rainPlaying) {
+      audioEngine.syncRainAudio({ allowUnlock: true });
+    }
+
     const rect = domEl.getBoundingClientRect();
     state.pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
     state.pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
     const { camera: activeCamera } = getSceneHandles();
     raycaster.setFromCamera(state.pointer, activeCamera);
     const hits = raycaster.intersectObjects(interactables, true);
+    const hitId = resolveInteractableHit(hits, getActivePortraitTexture(), 0.2);
 
     // In portrait mode, tapping the 3D backdrop dismisses the bottom sheet cleanly.
     // In side-by-side landscape mode (PC, tablet & mobile), Alice & desk objects remain directly tappable on the left!
     if (state.activeSheet) {
-      if (isSideBySideLandscape() && hits.length > 0 && hits[0].object.userData.interactableId) {
-        handleInteractableTap(hits[0].object.userData.interactableId);
+      if (isSideBySideLandscape() && hitId) {
+        if (typeof e.preventDefault === 'function') e.preventDefault();
+        if (hitId === 'time_calendar') armModalGhostClickGuard(450);
+        handleInteractableTap(hitId);
       } else {
         setActiveSheet(null);
       }
       return;
     }
 
-    if (hits.length > 0 && hits[0].object.userData.interactableId) {
-      handleInteractableTap(hits[0].object.userData.interactableId);
+    if (hitId) {
+      if (typeof e.preventDefault === 'function') e.preventDefault();
+      if (hitId === 'time_calendar') armModalGhostClickGuard(450);
+      handleInteractableTap(hitId);
     }
   });
 
-  // Responsive Resize & Orientation Change
+  // Responsive Resize & Orientation Change (preserves 2.2 MP pixel cap + Filmic composer FBO sizing)
   const handleViewportResize = () => {
     markActiveInteraction();
     syncLayoutOrientationClass();
     applyChatExpandedUI();
-    const { camera: activeCamera, renderer: activeRenderer } = getSceneHandles();
-    activeCamera.aspect = window.innerWidth / Math.max(1, window.innerHeight);
-    activeCamera.updateProjectionMatrix();
-    activeRenderer.setSize(window.innerWidth, window.innerHeight);
-    activeRenderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+    resizeStudyRoom();
     transitionCamera(state.cameraPreset, false);
   };
   window.addEventListener('resize', handleViewportResize);

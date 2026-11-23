@@ -1,217 +1,39 @@
 import { EXPRESSIONS, PLUTCHIK_EXPRESSIONS, EXPRESSION_MAP } from '../character/aliceCatalog.js';
 import { state, appHooks } from '../character/statePersistence.js';
+import { AbyssalLoFiAudioEngine } from './abyssalLoFiAudio.js';
 
 // =========================================================================
-// 6. MOBILE-SAFE PROCEDURAL WEB AUDIO ENGINE (iOS Safari / Android Chrome)
+// 6. ABYSSAL v3 LO-FI & VOICE ENGINE (Rhodes + 0.85s Dorm Reverb + Ducking + 13 Clips)
 // =========================================================================
-export class MobileCozyAudio {
-  constructor() {
-    this.ctx = null;
-    this.masterGain = null;
-    this.rainNode = null;
-    this.pendingStopNode = null;
-    this.stopTimer = null;
-    this.chordTimer = null;
-    this.chordIdx = 0;
-    this.isPlaying = false;
-    this.pausedForVisibility = false;
-    this.chords = [
-      [174.61, 220.00, 261.63, 329.63], // Fmaj7
-      [164.81, 196.00, 246.94, 293.66], // Em7
-      [146.83, 174.61, 220.00, 261.63], // Dm7
-      [130.81, 164.81, 196.00, 246.94], // Cmaj7
-    ];
-  }
-
-  // MUST be called synchronously inside a direct user click/tap handler!
-  unlockAndResume() {
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    if (!AudioCtx) return false;
-    if (!this.ctx) {
-      this.ctx = new AudioCtx();
-      this.masterGain = this.ctx.createGain();
-      this.masterGain.gain.value = 0.0001;
-      this.masterGain.connect(this.ctx.destination);
-    }
-    if (this.ctx.state === 'suspended') {
-      this.ctx.resume().catch(() => {});
-    }
-    return true;
-  }
-
-  _stopRainNodeNow(node = this.rainNode) {
-    if (!node) return;
-    try { node.stop(); } catch (_) {}
-    try { node.disconnect(); } catch (_) {}
-    if (this.rainNode === node) this.rainNode = null;
-    if (this.pendingStopNode === node) this.pendingStopNode = null;
-  }
-
-  startAmbient() {
-    if (!this.unlockAndResume() || this.isPlaying) return;
-    // Cancel any pending delayed stop and dispose any active or fading rain loop so sources never stack
-    if (this.stopTimer) {
-      clearTimeout(this.stopTimer);
-      this.stopTimer = null;
-    }
-    this._stopRainNodeNow(this.pendingStopNode);
-    this._stopRainNodeNow(this.rainNode);
-    if (this.chordTimer) {
-      clearInterval(this.chordTimer);
-      this.chordTimer = null;
-    }
-
-    this.isPlaying = true;
-    this.pausedForVisibility = false;
-    const now = this.ctx.currentTime;
-    this.masterGain.gain.cancelScheduledValues(now);
-    this.masterGain.gain.setValueAtTime(Math.max(this.masterGain.gain.value, 0.0001), now);
-    this.masterGain.gain.exponentialRampToValueAtTime(0.32, now + 0.9);
-
-    // Soft filtered brown-pink rain noise
-    const len = this.ctx.sampleRate * 3;
-    const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
-    const out = buf.getChannelData(0);
-    let last = 0;
-    for (let i = 0; i < len; i++) {
-      const w = Math.random() * 2 - 1;
-      out[i] = (last + 0.04 * w) / 1.04;
-      last = out[i];
-      out[i] *= 2.3;
-    }
-    const noise = this.ctx.createBufferSource();
-    noise.buffer = buf;
-    noise.loop = true;
-
-    const bp = this.ctx.createBiquadFilter();
-    bp.type = 'bandpass'; bp.frequency.value = 840; bp.Q.value = 0.65;
-    const rg = this.ctx.createGain(); rg.gain.value = 0.24;
-
-    noise.connect(bp); bp.connect(rg); rg.connect(this.masterGain);
-    noise.start();
-    this.rainNode = noise;
-
-    this.playNextChord();
-    this.chordTimer = setInterval(() => this.playNextChord(), 4100);
-  }
-
-  playNextChord() {
-    if (!this.ctx || !this.isPlaying || this.pausedForVisibility) return;
-    const notes = this.chords[this.chordIdx % this.chords.length];
-    this.chordIdx++;
-    const now = this.ctx.currentTime;
-
-    const lp = this.ctx.createBiquadFilter();
-    lp.type = 'lowpass'; lp.frequency.value = 560;
-    lp.connect(this.masterGain);
-
-    notes.forEach((freq, i) => {
-      const osc = this.ctx.createOscillator();
-      const g = this.ctx.createGain();
-      osc.type = i === 0 ? 'sine' : 'triangle';
-      osc.frequency.value = freq;
-      osc.detune.value = (Math.random() - 0.5) * 5;
-      const off = i * 0.065;
-      g.gain.setValueAtTime(0.0001, now + off);
-      g.gain.linearRampToValueAtTime(0.085, now + off + 0.45);
-      g.gain.exponentialRampToValueAtTime(0.0008, now + 4.1);
-      osc.connect(g); g.connect(lp);
-      osc.start(now + off); osc.stop(now + 4.2);
+export class MobileCozyAudio extends AbyssalLoFiAudioEngine {
+  constructor(options = {}) {
+    super({
+      reverbSeconds: 0.85,
+      reverbDecay: 3.6,
+      defaultDuckLevel: 0.28,
+      defaultVoiceReverbWet: 0.065, // Subtle 5–8% cozy dorm room reverb send for voice clips
+      ...options,
     });
+    this.activeVoiceSource = null;
+    this._activeVoiceLink = null;
+    this.activeVoiceHtmlAudio = null;
+    this.duckRestoreTimer = null;
+    this.lastVoiceAtMs = 0;
   }
 
-  stopAmbient() {
-    if (!this.ctx || !this.isPlaying) return;
-    this.isPlaying = false;
-    this.pausedForVisibility = false;
-    if (this.chordTimer) {
-      clearInterval(this.chordTimer);
-      this.chordTimer = null;
-    }
-    if (this.stopTimer) {
-      clearTimeout(this.stopTimer);
-      this.stopTimer = null;
-    }
-    this._stopRainNodeNow(this.pendingStopNode);
-    const now = this.ctx.currentTime;
-    this.masterGain.gain.cancelScheduledValues(now);
-    this.masterGain.gain.setValueAtTime(Math.max(this.masterGain.gain.value, 0.0001), now);
-    this.masterGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.45);
-    const nodeToStop = this.rainNode;
-    this.rainNode = null;
-    this.pendingStopNode = nodeToStop;
-    this.stopTimer = setTimeout(() => {
-      this.stopTimer = null;
-      this._stopRainNodeNow(nodeToStop);
-    }, 500);
+  get isPlaying() {
+    return this.playing;
   }
 
-  suspendForBackground() {
-    if (!this.ctx || !this.isPlaying || this.pausedForVisibility) return;
-    this.pausedForVisibility = true;
-    if (this.chordTimer) {
-      clearInterval(this.chordTimer);
-      this.chordTimer = null;
-    }
-    if (this.ctx.state === 'running' && typeof this.ctx.suspend === 'function') {
-      this.ctx.suspend().catch(() => {});
-    }
-  }
-
-  resumeFromBackground() {
-    if (!this.ctx || !this.isPlaying || !this.pausedForVisibility) return;
-    this.pausedForVisibility = false;
-    if (this.ctx.state === 'suspended' && typeof this.ctx.resume === 'function') {
-      this.ctx.resume().catch(() => {});
-    }
-    if (!this.chordTimer) {
-      this.chordTimer = setInterval(() => this.playNextChord(), 4100);
-    }
-  }
-
-  playClick(pitch = 680) {
-    if (!this.unlockAndResume()) return;
-    const now = this.ctx.currentTime;
-    const osc = this.ctx.createOscillator();
-    const g = this.ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(pitch, now);
-    osc.frequency.exponentialRampToValueAtTime(pitch * 0.52, now + 0.055);
-    g.gain.setValueAtTime(0.07, now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
-    osc.connect(g); g.connect(this.ctx.destination);
-    osc.start(now); osc.stop(now + 0.065);
-  }
-
-  playChime() {
-    if (!this.unlockAndResume()) return;
-    const now = this.ctx.currentTime;
-    [523.25, 659.25].forEach((f, i) => {
-      const osc = this.ctx.createOscillator();
-      const g = this.ctx.createGain();
-      osc.type = 'sine'; osc.frequency.value = f;
-      g.gain.setValueAtTime(0.001, now + i * 0.08);
-      g.gain.linearRampToValueAtTime(0.05, now + i * 0.08 + 0.025);
-      g.gain.exponentialRampToValueAtTime(0.0008, now + i * 0.08 + 0.4);
-      osc.connect(g); g.connect(this.ctx.destination);
-      osc.start(now + i * 0.08); osc.stop(now + i * 0.08 + 0.42);
-    });
-  }
-
-  playShutter() {
-    if (!this.unlockAndResume()) return;
-    const now = this.ctx.currentTime;
-    const buf = this.ctx.createBuffer(1, Math.floor(this.ctx.sampleRate * 0.075), this.ctx.sampleRate);
-    const d = buf.getChannelData(0);
-    for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (d.length * 0.25));
-    const src = this.ctx.createBufferSource(); src.buffer = buf;
-    const hp = this.ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 1400;
-    const g = this.ctx.createGain(); g.gain.value = 0.2;
-    src.connect(hp); hp.connect(g); g.connect(this.ctx.destination);
-    src.start(now);
+  set isPlaying(val) {
+    this.playing = Boolean(val);
   }
 
   stopVoice() {
+    if (this._activeVoiceLink) {
+      try { this._activeVoiceLink.disconnect(); } catch (_) {}
+      this._activeVoiceLink = null;
+    }
     if (this.activeVoiceSource) {
       try { this.activeVoiceSource.stop(); } catch (_) {}
       try { this.activeVoiceSource.disconnect(); } catch (_) {}
@@ -225,11 +47,7 @@ export class MobileCozyAudio {
       clearTimeout(this.duckRestoreTimer);
       this.duckRestoreTimer = null;
     }
-    if (this.ctx && this.masterGain && this.isPlaying) {
-      const now = this.ctx.currentTime;
-      this.masterGain.gain.cancelScheduledValues(now);
-      this.masterGain.gain.setTargetAtTime(0.32, now, 0.14);
-    }
+    this.unduckVoice({ releaseSec: 0.35 });
   }
 
   async playEmotionVoice(exprKey, { force = false } = {}) {
@@ -261,32 +79,30 @@ export class MobileCozyAudio {
         if (!buf || !this.ctx) return false;
         const src = this.ctx.createBufferSource();
         src.buffer = buf;
-        src.playbackRate.value = rate;
+        if (src.playbackRate) src.playbackRate.value = rate;
 
-        const vg = this.ctx.createGain();
-        vg.gain.value = vol;
-        src.connect(vg);
-        vg.connect(this.ctx.destination);
-
-        // Gently duck Lo-Fi radio while the vocal cue plays
-        if (this.isPlaying && this.masterGain) {
-          const t0 = this.ctx.currentTime;
-          this.masterGain.gain.cancelScheduledValues(t0);
-          this.masterGain.gain.setTargetAtTime(0.13, t0, 0.05);
-        }
+        const durationSec = Math.min(5.0, Math.max(0.25, (buf.duration || 1.2) / rate));
+        const reverbWet = Math.max(0.05, Math.min(0.08, this.affectiveProfile?.voiceReverbWet ?? this.defaultVoiceReverbWet));
+        const link = this.connectVoiceSource(src, {
+          dryGain: vol,
+          reverbWet,
+          autoDuck: Boolean(this.playing || this.rainPlaying),
+          duckLevel: this.defaultDuckLevel,
+          durationSec,
+          attackSec: 0.07,
+          releaseSec: 0.42,
+        });
 
         this.activeVoiceSource = src;
-        const restoreRadio = () => {
+        this._activeVoiceLink = link;
+        const cleanup = () => {
           if (this.activeVoiceSource === src) this.activeVoiceSource = null;
-          if (this.ctx && this.masterGain && this.isPlaying) {
-            const t1 = this.ctx.currentTime;
-            this.masterGain.gain.cancelScheduledValues(t1);
-            this.masterGain.gain.setTargetAtTime(0.32, t1, 0.16);
-          }
+          if (this._activeVoiceLink === link) this._activeVoiceLink = null;
+          link.disconnect();
         };
-        src.onended = restoreRadio;
+        src.onended = cleanup;
         src.start(0);
-        this.duckRestoreTimer = setTimeout(restoreRadio, Math.min(5000, Math.ceil((buf.duration / rate) * 1000) + 180));
+        this.duckRestoreTimer = setTimeout(cleanup, Math.min(5200, Math.ceil(durationSec * 1000) + 180));
         return true;
       } catch (_) {
         // Fall through to HTML5 Audio fallback below
@@ -299,7 +115,13 @@ export class MobileCozyAudio {
         a.volume = vol;
         a.playbackRate = rate;
         this.activeVoiceHtmlAudio = a;
-        a.onended = () => { if (this.activeVoiceHtmlAudio === a) this.activeVoiceHtmlAudio = null; };
+        const releaseDuck = (this.playing || this.rainPlaying)
+          ? this.duckForVoice(3.0, { level: this.defaultDuckLevel })
+          : () => {};
+        a.onended = () => {
+          if (this.activeVoiceHtmlAudio === a) this.activeVoiceHtmlAudio = null;
+          releaseDuck();
+        };
         await a.play();
         return true;
       }

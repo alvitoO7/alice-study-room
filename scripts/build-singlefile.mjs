@@ -102,6 +102,12 @@ if (fs.existsSync(voicesDir)) {
 }
 
 fs.mkdirSync(distDir, { recursive: true });
-const outPath = path.join(distDir, 'alice_s_study_room_mobile_2_5d_edition.html');
+const manifestPath = path.join(rootDir, 'android', 'AndroidManifest.xml');
+let appVersion = JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8')).version || '2.8.0-beta';
+if (fs.existsSync(manifestPath)) {
+  const m = fs.readFileSync(manifestPath, 'utf8').match(/android:versionName="([^"]+)"/);
+  if (m && m[1]) appVersion = m[1];
+}
+const outPath = path.join(distDir, `alice_study_room_v${appVersion}.html`);
 fs.writeFileSync(outPath, html, 'utf8');
 console.log(`Built single-file Canvas edition (${graph.order.length} ES modules bundled): ${outPath} (${html.length} bytes)`);

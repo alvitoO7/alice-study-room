@@ -53,14 +53,11 @@ import {
   invalidateVoiceBufferForKey,
 } from '../audio/voiceAndLofiAudio.js';
 import {
-  updateWallCalendarTexture,
-  updateWindowSky,
-} from '../scene/proceduralTextures.js';
-import {
   getSceneHandles,
   setRadioLightVisuals,
   applySceneAtmosphereLighting,
   updateWallClockHands,
+  updateWallCalendarTexture,
   syncLayoutOrientationClass,
   transitionCamera,
   updateAliceRelighting,
@@ -69,15 +66,101 @@ import {
   spawnEmotionParticles,
   updateLampVisuals,
   updateFairyVisuals,
+  setRainMode,
+  setBypassHDR,
+  setLowRamMode,
+  capture916SelfieDataUrl,
 } from '../scene/studyRoomV2.js';
 
 let lastTimeStationTapMs = 0;
+
+export function updateEngineControlsUI() {
+  const rainBtn = document.getElementById('room-toggle-rain');
+  const rainLbl = document.getElementById('room-rain-state');
+  const rainMode = state.rainMode || 'auto';
+  if (rainBtn) {
+    rainBtn.classList.toggle('active', rainMode !== 'off');
+    rainBtn.classList.toggle('bg-white/[0.04]', rainMode === 'off');
+    rainBtn.setAttribute('aria-pressed', String(rainMode !== 'off'));
+  }
+  if (rainLbl) rainLbl.textContent = rainMode.toUpperCase();
+
+  const hdrOn = !state.bypassHDR;
+  const hdrBtn = document.getElementById('room-toggle-hdr');
+  const hdrLbl = document.getElementById('room-hdr-state');
+  if (hdrBtn) {
+    hdrBtn.classList.toggle('active', hdrOn);
+    hdrBtn.classList.toggle('bg-white/[0.04]', !hdrOn);
+    hdrBtn.setAttribute('aria-pressed', String(hdrOn));
+  }
+  if (hdrLbl) hdrLbl.textContent = hdrOn ? 'ON' : 'DIRECT';
+
+  const lowRam = Boolean(state.lowRamMode);
+  const lrBtn = document.getElementById('room-toggle-lowram');
+  const lrLbl = document.getElementById('room-lowram-state');
+  if (lrBtn) {
+    lrBtn.classList.toggle('active', lowRam);
+    lrBtn.classList.toggle('bg-white/[0.04]', !lowRam);
+    lrBtn.setAttribute('aria-pressed', String(lowRam));
+  }
+  if (lrLbl) lrLbl.textContent = lowRam ? 'ON' : 'OFF';
+}
+
+export function cycleRainMode() {
+  markActiveInteraction();
+  // Unlock AudioContext synchronously on user tap so Rain audio starts immediately even when Music is OFF
+  audioEngine.unlockAndResume();
+  const order = ['auto', 'on', 'off'];
+  const idx = order.indexOf(state.rainMode || 'auto');
+  const next = order[(idx + 1) % order.length];
+  setRainMode(next, { allowUnlock: true });
+  audioEngine.playClick(next === 'off' ? 480 : 720);
+  updateEngineControlsUI();
+  saveSessionState();
+  const msgs = {
+    auto: '🌧️ Rain set to Auto (follows time of day)',
+    on: '🌧️ Rain Audio & Overcast Weather ON',
+    off: '☀️ Rain Audio & Window Rain OFF',
+  };
+  showToast(msgs[next]);
+}
+
+export function toggleHdrMode() {
+  markActiveInteraction();
+  const wantBypass = !state.bypassHDR;
+  if (!wantBypass && state.lowRamMode) {
+    setLowRamMode(false);
+  }
+  const { bypassHDR, hdrSupported } = setBypassHDR(wantBypass);
+  audioEngine.playClick(bypassHDR ? 520 : 780);
+  updateEngineControlsUI();
+  saveSessionState();
+  if (!hdrSupported && !wantBypass) {
+    showToast('⚠️ GPU lacks WebGL2 HalfFloat HDR — staying in Fast Direct mode');
+  } else {
+    showToast(bypassHDR ? '⚡ Fast Direct rendering (HDR FBOs freed)' : '✨ Filmic HDR + Karis Bloom ON');
+  }
+}
+
+export function toggleLowRamMode() {
+  markActiveInteraction();
+  const next = !state.lowRamMode;
+  const res = setLowRamMode(next);
+  audioEngine.playClick(next ? 560 : 760);
+  updateEngineControlsUI();
+  saveSessionState();
+  showToast(
+    next
+      ? `⚡ Low-RAM Mode ON (Direct render · ${res.capacity}-slot portrait LRU)`
+      : `✨ Standard Mode ON (${res.capacity}-slot portrait LRU)`
+  );
+}
 
 export function toggleLamp() {
   markActiveInteraction();
   state.lampOn = !state.lampOn;
   state.userToggledLamp = true;
-  audioEngine.playClick(state.lampOn ? 740 : 480);
+  audioEngine.playLampSwitch(state.lampOn);
   updateLampVisuals();
   updateAliceRelighting();
   showToast(state.lampOn ? '💡 Desk lamp ON' : '🌑 Desk lamp OFF');
@@ -132,7 +215,7 @@ export function toggleFairy() {
 
 export function triggerMugAction() {
   markActiveInteraction();
-  audioEngine.playClick(620);
+  audioEngine.playMugClink();
   puffExtraSteam();
   applyRoomAffectiveEvent(state.affective, getActiveCharacterProfile(), 'mug_tap');
   saveAffectiveState();
@@ -157,6 +240,9 @@ export function toggleAmbientAudio() {
   roomBtn.setAttribute('aria-pressed', String(state.audioPlaying));
 
   if (state.audioPlaying) {
+    audioEngine.setAtmosphere(state.mode);
+    audioEngine.setRainMode(state.rainMode || 'auto');
+    audioEngine.setAffectiveState(state.affective);
     audioEngine.startAmbient();
     topBtn.classList.remove('eq-paused');
     topBtn.classList.add('active');
@@ -164,7 +250,7 @@ export function toggleAmbientAudio() {
     roomState.textContent = 'PLAY';
     setRadioLightVisuals(true);
     spawnEmotionParticles('note', 5, new THREE.Vector3(-1.18, 1.35, -1.98));
-    showToast('📻 Rain & Lo-Fi chords playing');
+    showToast('📻 Rhodes Lo-Fi Music playing');
   } else {
     audioEngine.stopAmbient();
     topBtn.classList.add('eq-paused');
@@ -172,7 +258,7 @@ export function toggleAmbientAudio() {
     roomBtn.classList.remove('active');
     roomState.textContent = 'OFF';
     setRadioLightVisuals(false);
-    showToast('🔇 Lo-Fi Radio paused');
+    showToast('🔇 Lo-Fi Music paused');
   }
 }
 
@@ -249,7 +335,7 @@ export function handleInteractableTap(id) {
     if (state.voiceEnabled) {
       audioEngine.playEmotionVoice(mood);
     } else {
-      audioEngine.playChime();
+      audioEngine.playClockChime();
     }
   }
 }
@@ -271,7 +357,7 @@ export function applyAtmosphereMode(mode, options = false) {
     b.classList.toggle('text-amber-100/80', !active);
   });
 
-  const { defaultLamp, defaultFairy } = applySceneAtmosphereLighting(mode);
+  const { defaultLamp, defaultFairy } = applySceneAtmosphereLighting(mode, { allowAudioUnlock: !silent });
 
   // Preserve user's explicit lamp & fairy light toggles when switching atmosphere modes
   if (resetLights || !state.userToggledLamp) state.lampOn = defaultLamp;
@@ -280,7 +366,6 @@ export function applyAtmosphereMode(mode, options = false) {
   updateLampVisuals();
   updateFairyVisuals();
   updateAliceRelighting();
-  updateWindowSky(performance.now() * 0.001);
 
   if (!silent) {
     const mood = mapExprForMode(mode === 'morning' ? 'happy' : 'warm');
@@ -324,6 +409,7 @@ export function setActiveSheet(sheetName) {
   } else {
     document.body?.classList?.remove('kb-open');
     if (next === 'face') {
+      renderPlutchikWheelSVG();
       updateVoiceControlsUI();
       renderVoiceStudioUI();
     }
@@ -375,31 +461,8 @@ export function capture916Selfie() {
   flash.style.opacity = '0.92';
   setTimeout(() => { flash.style.opacity = '0'; }, 85);
 
-  const { scene, camera, renderer } = getSceneHandles();
-  renderer.render(scene, camera);
-  const src = renderer.domElement;
-  const targetAspect = 9 / 16;
-  const srcAspect = src.width / src.height;
-
-  let cw, ch, cx, cy;
-  if (srcAspect > targetAspect) {
-    ch = src.height; cw = Math.round(ch * targetAspect); cx = Math.round((src.width - cw) / 2); cy = 0;
-  } else {
-    cw = src.width; ch = Math.round(cw / targetAspect); cx = 0; cy = Math.round((src.height - ch) / 2);
-  }
-
-  const out = document.createElement('canvas');
-  out.width = 1080; out.height = 1920;
-  const ctx = out.getContext('2d');
-  ctx.drawImage(src, cx, cy, cw, ch, 0, 0, 1080, 1920);
-
-  const vig = ctx.createRadialGradient(540, 960, 420, 540, 960, 1180);
-  vig.addColorStop(0, 'rgba(0,0,0,0)');
-  vig.addColorStop(1, 'rgba(12,6,10,0.28)');
-  ctx.fillStyle = vig;
-  ctx.fillRect(0, 0, 1080, 1920);
-
-  const pngUrl = out.toDataURL('image/png');
+  const pngUrl = capture916SelfieDataUrl();
+  if (!pngUrl) return;
   const ts = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
   document.getElementById('selfie-preview-img').src = pngUrl;
   const dl = document.getElementById('btn-download-selfie');
@@ -458,7 +521,8 @@ export function renderPlutchikWheelSVG() {
   PLUTCHIK_EXPRESSIONS.filter((e) => e.tier === 'dyad').forEach((dyad) => {
     const [dx, dy] = pt(124, dyad.angle);
     const selected = state.expression === dyad.key;
-    const cached = expressionCache.has(getCacheKey(state.outfit, dyad.key)) || hasPrebuiltRedPortrait(state.outfit, dyad.key);
+    const cKey = getCacheKey(state.outfit, dyad.key);
+    const cached = expressionCache.has(cKey) || Boolean(expressionCache.hasGenerated?.(cKey)) || hasPrebuiltRedPortrait(state.outfit, dyad.key);
     const pillW = Math.max(48, dyad.label.length * 5.2 + 10);
     out += `
       <g class="plutchik-dyad-btn" data-wheel-expr="${dyad.key}" role="button" tabindex="0" aria-pressed="${selected}" aria-label="${dyad.label} (${dyad.combo})">
@@ -484,7 +548,8 @@ export function renderPlutchikWheelSVG() {
       const expr = PLUTCHIK_EXPRESSIONS.find((e) => e.petal === petal.id && e.tier === tInfo.tier);
       if (!expr) return;
       const selected = state.expression === expr.key;
-      const cached = expressionCache.has(getCacheKey(state.outfit, expr.key)) || hasPrebuiltRedPortrait(state.outfit, expr.key);
+      const cKey = getCacheKey(state.outfit, expr.key);
+      const cached = expressionCache.has(cKey) || Boolean(expressionCache.hasGenerated?.(cKey)) || hasPrebuiltRedPortrait(state.outfit, expr.key);
       const d = tInfo.tier === 'mild'
         ? tipPath(tInfo.rIn, tInfo.rOut, tInfo.rTip, a0 + 2, petal.angle, a1 - 2)
         : sectorPath(tInfo.rIn, tInfo.rOut, a0, a1);
@@ -576,17 +641,30 @@ export function updateExpressionSelectionUI() {
   });
   document.querySelectorAll('#studio-expr-grid [data-studio-card]').forEach((card) => {
     const on = card.dataset.studioCard === activeKey;
+    const isGenCard = card.dataset.generated === 'true';
     card.classList.toggle('border-rose-400', on);
     card.classList.toggle('ring-1', on);
     card.classList.toggle('ring-rose-400/60', on);
-    card.classList.toggle('border-white/12', !on);
+    card.classList.toggle('border-emerald-300/45', !on && isGenCard);
+    card.classList.toggle('border-white/12', !on && !isGenCard);
   });
   document.querySelectorAll('#studio-expr-grid [data-studio-lbl]').forEach((lbl) => {
     const on = lbl.dataset.studioLbl === activeKey;
     lbl.classList.toggle('text-rose-200', on);
     lbl.classList.toggle('text-amber-100/70', !on);
   });
-  renderPlutchikWheelSVG();
+  if (state.activeSheet === 'face') {
+    renderPlutchikWheelSVG();
+  }
+}
+
+let _exprUiRenderTimer = null;
+export function scheduleExpressionUIRender(delayMs = 120) {
+  if (_exprUiRenderTimer) clearTimeout(_exprUiRenderTimer);
+  _exprUiRenderTimer = setTimeout(() => {
+    _exprUiRenderTimer = null;
+    renderAllExpressionUIs();
+  }, Math.max(16, Number(delayMs) || 120));
 }
 
 export function renderAllExpressionUIs() {
@@ -620,7 +698,10 @@ export function renderAllExpressionUIs() {
 
   let aiReadyCount = 0;
   allActive.forEach((expr) => {
-    if (expressionCache.has(getCacheKey(state.outfit, expr.key)) || hasPrebuiltRedPortrait(state.outfit, expr.key)) aiReadyCount++;
+    const key = getCacheKey(state.outfit, expr.key);
+    if (expressionCache.has(key) || expressionCache.hasGenerated?.(key) || hasPrebuiltRedPortrait(state.outfit, expr.key)) {
+      aiReadyCount++;
+    }
   });
 
   const wheelChip = document.createElement('button');
@@ -636,16 +717,20 @@ export function renderAllExpressionUIs() {
 
   allActive.forEach((expr) => {
     const key = getCacheKey(state.outfit, expr.key);
-    const cached = expressionCache.get(key);
+    const inCache = expressionCache.has(key);
+    const isUserGenerated = Boolean(expressionCache.hasGenerated?.(key));
+    const genRec = isUserGenerated ? expressionCache.getGenerated?.(key) : null;
+    const cachedThumb = expressionCache.getThumb?.(key) || genRec?.thumbUrl || genRec?.dataUrl || null;
     const prebuilt = hasPrebuiltRedPortrait(state.outfit, expr.key);
-    const isReady = Boolean(cached || prebuilt);
+    const isReady = Boolean(inCache || isUserGenerated || prebuilt);
     const isGen = state.generatingSlots.has(key);
     const isActive = state.expression === expr.key;
-    const thumbSrc = cached?.thumbUrl || (prebuilt ? getPrebuiltPortraitUrl(state.outfit, expr.key) : customFallbackThumb);
+    const thumbSrc = cachedThumb || (prebuilt ? getPrebuiltPortraitUrl(state.outfit, expr.key) : customFallbackThumb);
 
     const pill = document.createElement('button');
     pill.type = 'button';
     pill.dataset.exprPill = expr.key;
+    pill.dataset.generated = isUserGenerated ? 'true' : 'false';
     pill.setAttribute('aria-pressed', String(isActive));
     pill.className = `tap-btn shrink-0 pl-1 pr-2.5 py-1 rounded-full border flex items-center gap-1.5 text-xs font-medium ${
       isActive
@@ -680,26 +765,35 @@ export function renderAllExpressionUIs() {
 
   gridList.forEach((expr) => {
     const key = getCacheKey(state.outfit, expr.key);
-    const cached = expressionCache.get(key);
+    const inCache = expressionCache.has(key);
+    const isUserGenerated = Boolean(expressionCache.hasGenerated?.(key));
+    const genRec = isUserGenerated ? expressionCache.getGenerated?.(key) : null;
+    const cachedThumb = expressionCache.getThumb?.(key) || genRec?.thumbUrl || genRec?.dataUrl || null;
     const prebuilt = hasPrebuiltRedPortrait(state.outfit, expr.key);
-    const isReady = Boolean(cached || prebuilt);
+    const isReady = Boolean(inCache || isUserGenerated || prebuilt);
     const isGen = state.generatingSlots.has(key);
     const isFailed = state.failedSlots.has(key);
     const isActive = state.expression === expr.key;
-    const thumbSrc = cached?.thumbUrl || (prebuilt ? getPrebuiltPortraitUrl(state.outfit, expr.key) : customFallbackThumb);
+    const thumbSrc = cachedThumb || (prebuilt ? getPrebuiltPortraitUrl(state.outfit, expr.key) : customFallbackThumb);
 
     const slotWrap = document.createElement('div');
     slotWrap.className = 'flex flex-col items-center gap-1';
 
     const card = document.createElement('div');
     card.dataset.studioCard = expr.key;
+    card.dataset.generated = isUserGenerated ? 'true' : 'false';
     card.className = `relative w-full aspect-[3/4] rounded-xl overflow-hidden border bg-[#1a1420] ${
-      isActive ? 'border-rose-400 ring-1 ring-rose-400/60' : 'border-white/12'
+      isActive
+        ? 'border-rose-400 ring-1 ring-rose-400/60'
+        : (isUserGenerated ? 'border-emerald-300/45' : 'border-white/12')
     }`;
 
     const mainTap = document.createElement('button');
     mainTap.type = 'button';
-    mainTap.setAttribute('aria-label', `${expr.label} expression${isReady ? '' : ' (generate AI portrait)'}`);
+    mainTap.setAttribute(
+      'aria-label',
+      `${expr.label} expression${isUserGenerated ? ' (Generated ✓)' : isReady ? '' : ' (generate AI portrait)'}`,
+    );
     mainTap.className = 'tap-btn w-full h-full relative flex items-center justify-center';
     if (thumbSrc) {
       mainTap.innerHTML = `<img src="${thumbSrc}" alt="${expr.label}" class="w-full h-full object-cover ${isReady ? '' : 'opacity-70'}" />`;
@@ -707,7 +801,9 @@ export function renderAllExpressionUIs() {
       const tintBg = expr.color ? `background: radial-gradient(circle at 50% 38%, ${expr.color}40, #1a1420 78%);` : '';
       mainTap.innerHTML = `<div class="w-full h-full flex items-center justify-center text-2xl" aria-hidden="true" style="${tintBg}">${expr.emoji}</div>`;
     }
-    if (!isReady && !isGen) {
+    if (isUserGenerated && !isGen) {
+      mainTap.innerHTML += `<span data-generated-badge="true" class="absolute bottom-1 inset-x-1 font-semibold py-0.5 px-1 rounded bg-black/75 border border-emerald-400/40 text-emerald-200 text-center leading-tight truncate" style="font-size:10px;line-height:1.15;">Generated ✓</span>`;
+    } else if (!isReady && !isGen) {
       mainTap.innerHTML += `<span class="absolute bottom-1 inset-x-1 text-xs font-semibold py-0.5 rounded bg-black/70 text-amber-100 text-center leading-tight">${isFailed ? 'Retry' : 'Gen'}</span>`;
     }
     if (isGen) {
@@ -1195,9 +1291,20 @@ export function syncAutoSchedule(now = new Date(), { force = false, announce = f
   return { applied: true, item };
 }
 
+export function armModalGhostClickGuard(ms = 450) {
+  const until = performance.now() + Math.max(0, Number(ms) || 450);
+  state.modalGhostGuardUntil = Math.max(Number(state.modalGhostGuardUntil) || 0, until);
+  return state.modalGhostGuardUntil;
+}
+
+export function isModalGhostClickBlocked(nowMs = performance.now()) {
+  return nowMs < (Number(state.modalGhostGuardUntil) || 0);
+}
+
 // Schedule Modal
 export const schedModal = document.getElementById('schedule-modal');
-export function openScheduleModal(tab = getCurrentScheduleSlot().tab) {
+export function openScheduleModal(tab = getCurrentScheduleSlot().tab, { guardMs = 450 } = {}) {
+  armModalGhostClickGuard(guardMs);
   updateClockUI();
   schedModal.classList.remove('hidden');
   schedModal.classList.add('flex');
@@ -1235,7 +1342,12 @@ export function renderScheduleTab(tab) {
       </div>
       <span class="shrink-0 text-xs px-2.5 py-1 rounded-xl bg-white/10 text-amber-50">Apply</span>
     `;
-    btn.addEventListener('click', () => {
+    btn.addEventListener('click', (e) => {
+      if (isModalGhostClickBlocked()) {
+        e?.preventDefault?.();
+        e?.stopPropagation?.();
+        return;
+      }
       // Record current clock slot so auto-schedule respects this manual choice until the next time boundary
       state.lastAutoSlotId = getScheduleItemForDate().slotId;
       applyScheduleItem(item, { announce: false, resetLights: false });

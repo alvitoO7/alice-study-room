@@ -34,6 +34,7 @@ import {
   saveCharacterBasePhotoToDB,
   loadCharacterBasePhotoFromDB,
   saveCharacterPortraitToDB,
+  loadCharacterPortraitFromDB,
   loadCharacterPortraitsFromDB,
 } from './portraitStore.js';
 import {
@@ -50,6 +51,139 @@ import {
 } from '../scene/studyRoomV2.js';
 
 let directCutoutCache = null;
+const inFlightGeneratedHydrations = new Map();
+
+export function isPortraitGenerated(
+  outfitKey = state.outfit,
+  exprKey = state.expression,
+  refId = undefined,
+  charId = getActiveCharacterId(),
+) {
+  const key = getCacheKey(outfitKey, exprKey, refId, charId);
+  return Boolean(expressionCache.hasGenerated?.(key));
+}
+
+export function isPortraitReady(
+  outfitKey = state.outfit,
+  exprKey = state.expression,
+  refId = undefined,
+  charId = getActiveCharacterId(),
+) {
+  const key = getCacheKey(outfitKey, exprKey, refId, charId);
+  return Boolean(
+    expressionCache.has(key)
+    || expressionCache.hasGenerated?.(key)
+    || (charId === 'alice' && (!refId || refId === 'default' || refId === 'default_ref_12107') && hasPrebuiltRedPortrait(outfitKey, exprKey))
+  );
+}
+
+/**
+ * Re-hydrates a previously generated expression portrait from persistent source-of-truth
+ * (generatedMap -> IndexedDB -> localStorage -> in-memory sandbox store) back into the
+ * bounded GPU VRAM LRU on demand with ZERO API calls.
+ */
+export async function rehydrateGeneratedPortrait(
+  outfitKey,
+  exprKey,
+  { applyImmediately = true, refId: explicitRefId, charId: explicitCharId, seq = null } = {},
+) {
+  const charId = explicitCharId || getActiveCharacterId();
+  const refId = explicitRefId || state.referencePhoto?.id || (charId === 'alice' ? 'default' : `base_${charId}`);
+  const cacheKey = getCacheKey(outfitKey, exprKey, refId, charId);
+
+  if (expressionCache.has(cacheKey)) {
+    const cached = expressionCache.get(cacheKey);
+    if (
+      applyImmediately
+      && (seq === null || seq === state.selectionSeq)
+      && getActiveCharacterId() === charId
+      && state.outfit === outfitKey
+      && state.expression === exprKey
+      && state.refUseMode === 'ai'
+    ) {
+      applyPortraitTextureToBillboard(cached.texture, cached.aspect, true);
+    }
+    return cached;
+  }
+
+  let genRec = expressionCache.getGenerated?.(cacheKey) || null;
+  if (!genRec?.dataUrl) {
+    const dbRec = await loadCharacterPortraitFromDB(charId, outfitKey, exprKey, refId).catch(() => null);
+    if (dbRec?.dataUrl) {
+      genRec = expressionCache.setGenerated?.(cacheKey, {
+        dataUrl: dbRec.dataUrl,
+        thumbUrl: dbRec.thumbUrl || dbRec.dataUrl,
+        chromaHint: dbRec.chromaHint || OUTFIT_META[outfitKey]?.chromaKey || 'green',
+        characterId: charId,
+        outfitKey,
+        exprKey,
+        refId: dbRec.refId || refId,
+        aspect: dbRec.aspect || 1.0,
+        createdAt: dbRec.updatedAt || Date.now(),
+      }) || {
+        dataUrl: dbRec.dataUrl,
+        thumbUrl: dbRec.thumbUrl || dbRec.dataUrl,
+        chromaHint: dbRec.chromaHint || OUTFIT_META[outfitKey]?.chromaKey || 'green',
+        aspect: dbRec.aspect || 1.0,
+      };
+    }
+  }
+
+  if (!genRec?.dataUrl) return null;
+
+  let job = inFlightGeneratedHydrations.get(cacheKey);
+  if (!job) {
+    job = (async () => {
+      const img = await loadImageElement(genRec.dataUrl);
+      if (typeof img.decode === 'function') {
+        try { await img.decode(); } catch (_) {}
+      }
+      const tex = createTextureFromSavedCutoutImage(img, {
+        existingThumbUrl: genRec.thumbUrl || '',
+        generateThumb: !genRec.thumbUrl,
+      });
+      const entry = {
+        rawImage: img,
+        chromaHint: genRec.chromaHint || 'green',
+        characterId: charId,
+        outfitKey,
+        exprKey,
+        refId,
+        texture: tex.texture,
+        thumbUrl: genRec.thumbUrl || tex.thumbUrl || genRec.dataUrl,
+        webpDataUrl: genRec.dataUrl,
+        aspect: tex.aspect || genRec.aspect || 1.0,
+        isAI: true,
+        isGenerated: true,
+      };
+      expressionCache.set(cacheKey, entry);
+      return entry;
+    })();
+    inFlightGeneratedHydrations.set(cacheKey, job);
+  }
+
+  let entry;
+  try {
+    entry = await job;
+  } finally {
+    if (inFlightGeneratedHydrations.get(cacheKey) === job) {
+      inFlightGeneratedHydrations.delete(cacheKey);
+    }
+  }
+
+  if (
+    applyImmediately
+    && entry
+    && (seq === null || seq === state.selectionSeq)
+    && getActiveCharacterId() === charId
+    && state.outfit === outfitKey
+    && state.expression === exprKey
+    && state.refUseMode === 'ai'
+  ) {
+    applyPortraitTextureToBillboard(entry.texture, entry.aspect, true);
+  }
+  return entry;
+}
 
 /**
  * Pure, testable prompt builder for generateExpressionPortrait().
@@ -99,8 +233,8 @@ Strict Consistency: Straight-on eye-level front camera angle, centered waist-up 
 
 export async function generateExpressionPortrait(outfitKey, exprKey, { force = false, applyImmediately = true } = {}) {
   const refObj = (state.referencePhoto && state.refUseMode === 'ai') ? state.referencePhoto : null;
-  const refId = refObj ? refObj.id : 'default';
   const charId = getActiveCharacterId();
+  const refId = refObj ? refObj.id : (state.referencePhoto?.id || (charId === 'alice' ? 'default' : `base_${charId}`));
   const cacheKey = getCacheKey(outfitKey, exprKey, refId, charId);
 
   if (!force && expressionCache.has(cacheKey)) {
@@ -110,6 +244,21 @@ export async function generateExpressionPortrait(outfitKey, exprKey, { force = f
     }
     appHooks.renderAllExpressionUIs?.();
     return cached;
+  }
+
+  // Decoupled persistence hit: if evicted from bounded GPU LRU (or after reload), re-hydrate with ZERO API calls!
+  if (!force) {
+    try {
+      const rehydrated = await rehydrateGeneratedPortrait(outfitKey, exprKey, {
+        applyImmediately,
+        refId,
+        charId,
+      });
+      if (rehydrated) {
+        appHooks.renderAllExpressionUIs?.();
+        return rehydrated;
+      }
+    } catch (_) {}
   }
 
   state.failedSlots.delete(cacheKey);
@@ -158,24 +307,42 @@ export async function generateExpressionPortrait(outfitKey, exprKey, { force = f
       oldEntry.texture.dispose();
     }
 
+    const persistDataUrl = processed.webpDataUrl || dataUrl;
     const entry = {
       rawImage: img,
       chromaHint: outfitInfo.chromaKey,
+      characterId: charId,
+      outfitKey,
+      exprKey,
+      refId,
       texture: processed.texture,
-      thumbUrl: processed.thumbUrl,
-      webpDataUrl: processed.webpDataUrl,
+      thumbUrl: processed.thumbUrl || persistDataUrl,
+      webpDataUrl: persistDataUrl,
       aspect: processed.aspect,
       isAI: true,
+      isGenerated: true,
     };
+    expressionCache.setGenerated?.(cacheKey, {
+      dataUrl: persistDataUrl,
+      thumbUrl: entry.thumbUrl,
+      chromaHint: outfitInfo.chromaKey,
+      characterId: charId,
+      outfitKey,
+      exprKey,
+      refId,
+      aspect: processed.aspect,
+      createdAt: Date.now(),
+    });
     expressionCache.set(cacheKey, entry);
 
-    // Persist generated 640x640 WebP expression under characterId so it survives reloads
-    if (processed.webpDataUrl) {
-      saveCharacterPortraitToDB(charId, outfitKey, exprKey, {
-        dataUrl: processed.webpDataUrl,
-        chromaHint: outfitInfo.chromaKey,
-      }).catch(() => {});
-    }
+    // Persist generated 640x640 WebP expression under characterId so it survives reloads & sandboxed fallback
+    saveCharacterPortraitToDB(charId, outfitKey, exprKey, {
+      dataUrl: persistDataUrl,
+      thumbUrl: entry.thumbUrl,
+      chromaHint: outfitInfo.chromaKey,
+      refId,
+      aspect: processed.aspect,
+    }).catch(() => {});
 
     if (applyImmediately && state.activeCharacterId === charId && state.outfit === outfitKey && state.expression === exprKey && state.refUseMode === 'ai') {
       applyPortraitTextureToBillboard(entry.texture, entry.aspect, true);
@@ -194,8 +361,8 @@ export async function generateExpressionPortrait(outfitKey, exprKey, { force = f
 
 /**
  * Sequential Expression Pack Generator (Mobile-safe: 1 request at a time
- * prevents mobile network throttling & GPU spikes, skips already-cached slots
- * to conserve quota, and reports accurate succeeded/failed counts).
+ * prevents mobile network throttling & GPU spikes, skips already-cached or
+ * generated/evicted slots to conserve quota, and reports accurate counts).
  * Supports packType: 'starter' (Quick 5 Signature Poses) | 'full32' (Full 32 Plutchik Pack).
  */
 export async function generateFiveExpressionPack({ packType = 'starter', forceRegenerate = false } = {}) {
@@ -216,7 +383,7 @@ export async function generateFiveExpressionPack({ packType = 'starter', forceRe
     ? targetList
     : targetList.filter((expr) => {
         const cKey = getCacheKey(outfitKey, expr.key);
-        return !expressionCache.has(cKey) && !hasPrebuiltRedPortrait(outfitKey, expr.key);
+        return !expressionCache.has(cKey) && !hasPrebuiltRedPortrait(outfitKey, expr.key) && !expressionCache.hasGenerated?.(cKey);
       });
 
   if (missingList.length === 0) {
@@ -269,7 +436,9 @@ export async function generateFiveExpressionPack({ packType = 'starter', forceRe
 
       // Apply only if this matches the currently selected expression, or if the active slot wasn't AI-ready yet
       const activeKey = getCacheKey(outfitKey, state.expression);
-      const activeAlreadyReady = expressionCache.has(activeKey) || hasPrebuiltRedPortrait(outfitKey, state.expression);
+      const activeAlreadyReady = expressionCache.has(activeKey)
+        || expressionCache.hasGenerated?.(activeKey)
+        || hasPrebuiltRedPortrait(outfitKey, state.expression);
       if (state.outfit === outfitKey && state.refUseMode === 'ai' && (state.expression === expr.key || !activeAlreadyReady)) {
         state.expression = expr.key;
         appHooks.updateMoodBadgeUI?.(expr.key);
@@ -366,7 +535,11 @@ export async function selectExpression(exprKey, { generateIfMissing = false, sil
     return;
   }
 
-  const key = getCacheKey(state.outfit, exprKey);
+  const targetOutfit = state.outfit;
+  const targetCharId = getActiveCharacterId();
+  const targetRefId = state.referencePhoto?.id || (targetCharId === 'alice' ? 'default' : `base_${targetCharId}`);
+  const key = getCacheKey(targetOutfit, exprKey, targetRefId, targetCharId);
+
   if (expressionCache.has(key)) {
     const entry = expressionCache.get(key);
     applyPortraitTextureToBillboard(entry.texture, entry.aspect, true);
@@ -374,6 +547,24 @@ export async function selectExpression(exprKey, { generateIfMissing = false, sil
     if (!silent) audioEngine.playClick(740);
     return;
   }
+
+  // Generated Source-of-Truth hit (even after VRAM LRU eviction or reload): re-hydrate with ZERO placeholder fallback & ZERO API calls!
+  try {
+    const rehydrated = await rehydrateGeneratedPortrait(targetOutfit, exprKey, {
+      applyImmediately: true,
+      refId: targetRefId,
+      charId: targetCharId,
+      seq,
+    });
+    if (seq !== state.selectionSeq) return;
+    if (rehydrated) {
+      if (state.outfit === targetOutfit && state.expression === exprKey && getActiveCharacterId() === targetCharId && state.refUseMode === 'ai') {
+        triggerAliceBounce();
+        if (!silent) audioEngine.playClick(740);
+      }
+      return;
+    }
+  } catch (_) {}
 
   // Custom character path: NEVER fall back to Alice's prebuilt WebPs or illustrated Alice starter!
   if (isCustomCharacterActive()) {
@@ -402,9 +593,8 @@ export async function selectExpression(exprKey, { generateIfMissing = false, sil
   }
 
   // Default "alice" path
-  if (hasPrebuiltRedPortrait(state.outfit, exprKey)) {
+  if (hasPrebuiltRedPortrait(targetOutfit, exprKey)) {
     try {
-      const targetOutfit = state.outfit;
       const entry = await hydratePrebuiltRedPortrait(exprKey, targetOutfit);
       if (seq !== state.selectionSeq) return;
       if (entry && state.outfit === targetOutfit && state.expression === exprKey && state.refUseMode === 'ai') {
@@ -414,14 +604,14 @@ export async function selectExpression(exprKey, { generateIfMissing = false, sil
       }
     } catch (_) {}
   } else {
-    const starter = createStarterPortrait(state.outfit, exprKey);
+    const starter = createStarterPortrait(targetOutfit, exprKey);
     applyPortraitTextureToBillboard(starter.texture, starter.aspect, true);
     triggerAliceBounce();
     if (!silent) audioEngine.playClick(680);
 
     if (generateIfMissing && !state.generatingSlots.has(key)) {
       try {
-        await generateExpressionPortrait(state.outfit, exprKey, { force: false, applyImmediately: true });
+        await generateExpressionPortrait(targetOutfit, exprKey, { force: false, applyImmediately: true });
       } catch (_) {
         appHooks.showToast?.(`⚠️ Couldn't generate ${EXPRESSION_MAP[exprKey].label} — tap Retry in Face & Pack`);
       }
@@ -429,18 +619,29 @@ export async function selectExpression(exprKey, { generateIfMissing = false, sil
   }
 }
 
-export function reprocessVisibleCutoutSettings() {
+export async function reprocessVisibleCutoutSettings() {
   if (state.refUseMode === 'direct' && state.referencePhoto) {
     applyDirectUploadedCutout();
     return;
   }
   const key = getCacheKey(state.outfit, state.expression);
   const cached = expressionCache.get(key);
-  if (cached?.rawImage) {
-    const updated = processPortraitCutout(cached.rawImage, state.cutoutAlgo, state.tolerance, state.feather, cached.chromaHint);
+  let srcImg = cached?.rawImage || null;
+  if (!srcImg && cached?.prebuiltUrl) {
+    try { srcImg = await loadImageElement(cached.prebuiltUrl); } catch (_) { srcImg = null; }
+  }
+  if (cached && srcImg) {
+    const updated = processPortraitCutout(
+      srcImg,
+      state.cutoutAlgo,
+      state.tolerance,
+      state.feather,
+      cached.chromaHint,
+      { encodeWebp: false, generateThumb: !cached.prebuiltUrl },
+    );
     const oldTex = cached.texture;
     cached.texture = updated.texture;
-    cached.thumbUrl = updated.thumbUrl;
+    if (updated.thumbUrl) cached.thumbUrl = updated.thumbUrl;
     cached.aspect = updated.aspect;
     applyPortraitTextureToBillboard(cached.texture, cached.aspect, false);
     if (oldTex && oldTex !== getSceneHandles().alicePrevMat?.map) oldTex.dispose();
@@ -450,7 +651,7 @@ export function reprocessVisibleCutoutSettings() {
   }
 }
 
-function createTextureFromSavedCutoutImage(img) {
+function createTextureFromSavedCutoutImage(img, { existingThumbUrl = '', generateThumb = true } = {}) {
   const w = img.width || 640;
   const h = img.height || 640;
   const c = document.createElement('canvas');
@@ -458,11 +659,20 @@ function createTextureFromSavedCutoutImage(img) {
   c.height = h;
   const ctx = c.getContext('2d');
   ctx.drawImage(img, 0, 0, w, h);
-  return finalizeCutoutOutputs(c, w, h);
+  const out = finalizeCutoutOutputs(c, w, h, null, {
+    encodeWebp: false,
+    generateThumb: generateThumb && !existingThumbUrl,
+  });
+  return {
+    ...out,
+    thumbUrl: existingThumbUrl || out.thumbUrl,
+  };
 }
 
 /**
- * Hydrates reference photo, saved generated portraits, and voice pack for the active characterId.
+ * Hydrates reference photo, saved generated portrait registry, and voice pack for active characterId.
+ * Registers all saved generated portraits into lightweight generatedMap (ZERO upfront GPU VRAM blowup)
+ * and hydrates ONLY the active expression texture immediately; evicted/unloaded slots re-hydrate on demand.
  */
 export async function hydrateActiveCharacterAssets() {
   const charId = getActiveCharacterId();
@@ -474,55 +684,59 @@ export async function hydrateActiveCharacterAssets() {
       state.refUseMode = 'ai';
     } catch (_) {}
     directCutoutCache = null;
-    return;
-  }
-
-  // Custom character: load persisted 640x640 WebP base photo + saved generated expressions
-  const savedBase = await loadCharacterBasePhotoFromDB(charId);
-  if (savedBase?.dataUrl) {
-    try {
-      const imgElement = await loadImageElement(savedBase.dataUrl);
-      state.referencePhoto = {
-        id: `base_${charId}`,
-        name: savedBase.name || `${getActiveCharacterProfile().name}.webp`,
-        base64: savedBase.dataUrl.split(',')[1] || '',
-        mimeType: savedBase.mimeType || 'image/webp',
-        dataUrl: savedBase.dataUrl,
-        imgElement,
-        isDefault: false,
-      };
-      state.refUseMode = 'ai';
-    } catch (_) {
+  } else {
+    // Custom character: load persisted 640x640 WebP base photo
+    const savedBase = await loadCharacterBasePhotoFromDB(charId);
+    if (savedBase?.dataUrl) {
+      try {
+        const imgElement = await loadImageElement(savedBase.dataUrl);
+        state.referencePhoto = {
+          id: `base_${charId}`,
+          name: savedBase.name || `${getActiveCharacterProfile().name}.webp`,
+          base64: savedBase.dataUrl.split(',')[1] || '',
+          mimeType: savedBase.mimeType || 'image/webp',
+          dataUrl: savedBase.dataUrl,
+          imgElement,
+          isDefault: false,
+        };
+        state.refUseMode = 'ai';
+      } catch (_) {
+        state.referencePhoto = null;
+      }
+    } else {
       state.referencePhoto = null;
     }
-  } else {
-    state.referencePhoto = null;
   }
 
-  // Rehydrate saved generated expressions into expressionCache for this characterId
-  const savedExprs = await loadCharacterPortraitsFromDB(charId);
-  const refId = state.referencePhoto?.id || 'default';
+  // Register ALL saved generated expressions into decoupled generatedMap (lightweight source of truth)
+  const savedExprs = await loadCharacterPortraitsFromDB(charId).catch(() => []);
+  const fallbackRefId = state.referencePhoto?.id || (charId === 'alice' ? 'default' : `base_${charId}`);
   for (const rec of savedExprs) {
-    const cKey = getCacheKey(rec.outfit, rec.exprKey, refId, charId);
-    if (expressionCache.has(cKey)) continue;
-    try {
-      const img = await loadImageElement(rec.dataUrl);
-      const tex = createTextureFromSavedCutoutImage(img);
-      expressionCache.set(cKey, {
-        rawImage: img,
-        chromaHint: rec.chromaHint || 'green',
-        texture: tex.texture,
-        thumbUrl: tex.thumbUrl,
-        webpDataUrl: rec.dataUrl,
-        aspect: tex.aspect,
-        isAI: true,
-      });
-    } catch (_) {}
+    if (!rec?.dataUrl || !rec.outfit || !rec.exprKey) continue;
+    const recRefId = rec.refId || fallbackRefId;
+    const cKey = getCacheKey(rec.outfit, rec.exprKey, recRefId, charId);
+    expressionCache.setGenerated?.(cKey, {
+      dataUrl: rec.dataUrl,
+      thumbUrl: rec.thumbUrl || rec.dataUrl,
+      chromaHint: rec.chromaHint || 'green',
+      characterId: charId,
+      outfitKey: rec.outfit,
+      exprKey: rec.exprKey,
+      refId: recRefId,
+      aspect: rec.aspect || 1.0,
+      createdAt: rec.updatedAt || Date.now(),
+    });
   }
 
-  // Immediately render normalized shoulder-locked 1:1 uploaded photo if active expression isn't generated yet
-  const activeKey = getCacheKey(state.outfit, state.expression, refId, charId);
-  if (!expressionCache.has(activeKey) && state.referencePhoto?.imgElement) {
+  // Hydrate ONLY the currently active expression into GPU VRAM immediately (all others re-hydrate lazily!)
+  const activeKey = getCacheKey(state.outfit, state.expression, fallbackRefId, charId);
+  if (expressionCache.hasGenerated?.(activeKey)) {
+    await rehydrateGeneratedPortrait(state.outfit, state.expression, {
+      applyImmediately: false,
+      refId: fallbackRefId,
+      charId,
+    }).catch(() => {});
+  } else if (charId !== 'alice' && state.referencePhoto?.imgElement) {
     applyDirectUploadedCutout();
   }
 }
