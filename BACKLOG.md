@@ -57,18 +57,18 @@
 
 - [ ] **[P0 - Guardrail Prep (Step 1)] Modularize `public/index.html` & Oversized UI Modules**
   - Split `public/index.html` (`1,461` → `~600` lines) and `src/ui/roomAndStudioUI.js` (`1,366` → 2 focused modules), and review/split `src/ui/eventBindings.js` (`1,330` lines) **first** so every UI file has safe headroom under the `< 1,500`-line guardrail before adding new controls.
-- [ ] **[P2 - UX] Reorganize UI Controls & Settings Modals into 4 Logical Categories**
-  - Group scattered sheets & modals cleanly into: **Character**, **AI / APIs**, **Audio / Graphics**, and **Memory / Backup**.
-- [ ] **[P2 - Graphics UX] Intent-Based Graphics Quality Presets + Engine Telemetry HUD**
-  - Unify `HDR` (`bypassHDR`) and `Low-RAM` toggles into a single **Graphics Quality** selector (`Auto / Lite / Balanced / Ultra`) driven by one config table and real PC & Android FPS/RAM metrics.
-  - Add an optional **Engine Telemetry HUD** (`Key H` / Settings → Diagnostics toggle, OFF by default) showing FPS, frame ms, active DPR, quality tier, HDR/MSAA state, VRAM LRU slot usage, and generated cache count.
-- [ ] **[P2 - Audio UX] Unified Volume Mixer & Default Music ON (50%)**
-  - Add per-bus volume controls (**Lo-Fi Music**, **Rain / Atmosphere**, **Companion Voice**, **Prop Foley**) with **Music defaulting to ON at 50% volume**, plus **Lo-Fi mood/channel selection** (and optional custom ambient audio track loading if scope fits).
-- [ ] **[P2 - Mobile UX] Draggable Chat Top Capsule Handle**
-  - Replace the `⤢` Expand Chat button with a smooth draggable top capsule handle for resizing the chat sheet on mobile & desktop.
-  - *Guardrail:* Must pass explicit Android WebView + `visualViewport` keyboard testing in `4a`'s Exit Criteria.
-- [ ] **[P2 - Desktop UX] Desktop Keyboard Controls**
-  - WASD / Arrow keys orbit & zoom, `1`/`2`/`3` camera presets, `R` reset camera, `M` audio toggle, `H` telemetry HUD — strictly disabled while typing in any text input/textarea.
+- [ ] **[P2 - UX] De-Duplicated Settings IA (3-Tab `⚙️ Settings` + `Character` Bottom Tab)**
+  - Rename `#bottom-nav` `"🔒 Face & Pack"` → **`"👩🏻 Character"`** (housing Companions, Outfits, 37-Pose Studio & Voice Pack, removing duplicate Voice Volume slider).
+  - Make top-right **`⚙️ Settings`** a clean **3-tab modal** (**`Audio & Graphics`**, **`AI & API`**, **`Memory & Data`** — zero hollow redirect tabs), strip redundant settings redirect buttons from `#sheet-room` and `#sheet-chat` (`🤖`), while keeping the quick `🧠` Memory pill in the Chat header.
+- [ ] **[P2 - Graphics UX] `Auto` Toggle + 3-Segment Quality Bar (`Auto / Lite / Balanced / Ultra`) & Upgraded Telemetry HUD**
+  - Model Graphics Quality (`Auto / Lite / Balanced / Ultra`) as a master **`Auto-Optimize (60 FPS)`** toggle above a 3-segment **`[ Lite | Balanced | Ultra ]`** bar (dimmed when `Auto` is ON while highlighting the active resolved tier).
+  - Add optional **Engine Telemetry HUD** (`Key H` / Settings toggle, OFF by default) showing FPS, avg + worst-spike `ms`, render resolution + DPR/MSAA, draw calls, live GPU `Tex/Geo` count, portrait LRU, and generated cache count.
+- [ ] **[P2 - Audio UX] Unified 4-Bus Volume Mixer (`Lo-Fi 85%` / `Voice 50%` Defaults) & Lo-Fi Channels**
+  - Add per-bus volume controls (**Lo-Fi Music** default ON at **`85%`**, **Rain / Atmosphere** `70%`, **Companion Voice** **`50%`**, **Prop Foley** `75%`) + **Lo-Fi mood/channel selection**.
+- [ ] **[P2 - Mobile & Landscape UX] Dynamic Draggable Chat Capsule Handle**
+  - Replace `⤢` with a clean text-free capsule handle (`#chat-drag-handle`): continuous free-height drag in portrait & free-width drag in landscape (throttled via `rAF`, RGBA italic text color with zero `opacity < 1` `backdrop-filter` flicker), plus tap-to-cycle presets (`Compact / Half / Full` in portrait; **`Narrow / Standard / Wide`** in landscape).
+- [ ] **[P2 - Desktop UX] Smooth `rAF`/`dt` Desktop Keyboard Controls**
+  - Continuous `dt`-damped `WASD` / Arrow orbit & `+/-` zoom via held-key `Set` inside `animate(dt)` (never choppy OS `keydown` repeat), cached `canvasRect` mouse orbit, plus `1`/`2`/`3` presets, `R` reset, `M` audio, `H` telemetry — strictly disabled while typing or inside open modals.
 
 ---
 
