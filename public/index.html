@@ -4,8 +4,9 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>Alice's Study Room — Mobile 2.5D Edition</title>
-  <!-- Locally compiled Tailwind CSS (zero runtime CDN dependency) -->
+  <!-- Locally compiled Tailwind CSS + extracted semantic stylesheet -->
   <link rel="stylesheet" href="./vendor/tailwind.css" />
+  <link rel="stylesheet" href="./styles/app.css" />
   <!-- Import Map for locally bundled Three.js r160 ES Modules -->
   <script type="importmap">
     {
@@ -15,504 +16,6 @@
       }
     }
   </script>
-
-  <style>
-    :root {
-      --safe-top: env(safe-area-inset-top, 0px);
-      --safe-bottom: env(safe-area-inset-bottom, 0px);
-      --safe-left: env(safe-area-inset-left, 0px);
-      --safe-right: env(safe-area-inset-right, 0px);
-      --glass-bg: rgba(20, 16, 24, 0.78);
-      --glass-border: rgba(255, 228, 208, 0.15);
-    }
-
-    * {
-      box-sizing: border-box;
-      -webkit-tap-highlight-color: transparent;
-    }
-
-    html, body {
-      margin: 0;
-      padding: 0;
-      width: 100vw;
-      height: 100dvh;
-      overflow: hidden;
-      overscroll-behavior: none;
-      position: fixed;
-      inset: 0;
-      font-family: 'Inter', system-ui, -apple-system, sans-serif;
-      background-color: #100c14;
-      color: #fbf6f2;
-      user-select: none;
-      -webkit-user-select: none;
-    }
-
-    #canvas-container {
-      position: fixed;
-      inset: 0;
-      width: 100vw;
-      height: 100dvh;
-      z-index: 1;
-      touch-action: none;
-    }
-
-    #canvas-container canvas {
-      display: block;
-      width: 100%;
-      height: 100%;
-      outline: none;
-      touch-action: none;
-    }
-
-    /* Warm Dark Glassmorphism */
-    .glass-surface {
-      background: var(--glass-bg);
-      backdrop-filter: blur(14px);
-      -webkit-backdrop-filter: blur(14px);
-      border: 1px solid var(--glass-border);
-      box-shadow: 0 12px 36px rgba(0, 0, 0, 0.48);
-    }
-
-    .glass-pill {
-      background: rgba(24, 18, 29, 0.76);
-      backdrop-filter: blur(14px);
-      -webkit-backdrop-filter: blur(14px);
-      border: 1px solid rgba(255, 232, 214, 0.16);
-      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.36);
-    }
-
-    .tap-btn {
-      transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.16s ease, border-color 0.16s ease;
-      cursor: pointer;
-      touch-action: manipulation;
-    }
-    .tap-btn:active:not(:disabled) {
-      transform: scale(0.95);
-    }
-    .tap-btn:disabled {
-      opacity: 0.48;
-      cursor: not-allowed;
-    }
-    .tap-btn.active {
-      background: rgba(232, 78, 104, 0.30);
-      border-color: rgba(255, 148, 166, 0.62);
-      color: #fff6f7;
-      box-shadow: 0 0 18px rgba(232, 78, 104, 0.25);
-    }
-
-    /* Safe-Area Helpers */
-    .safe-top-bar {
-      padding-top: max(10px, var(--safe-top));
-      padding-left: max(12px, var(--safe-left));
-      padding-right: max(12px, var(--safe-right));
-    }
-    .safe-bottom-nav {
-      padding-bottom: max(10px, var(--safe-bottom));
-      padding-left: max(10px, var(--safe-left));
-      padding-right: max(10px, var(--safe-right));
-    }
-
-    /* Hide scrollbar cleanly for thumb strips */
-    .no-scrollbar::-webkit-scrollbar { display: none; }
-    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
-
-    .custom-scroll {
-      -webkit-overflow-scrolling: touch;
-      overscroll-behavior: contain;
-    }
-    .custom-scroll::-webkit-scrollbar { width: 4px; height: 4px; }
-    .custom-scroll::-webkit-scrollbar-thumb {
-      background: rgba(255, 232, 214, 0.22);
-      border-radius: 999px;
-    }
-
-    /* Bottom Sheet Transitions */
-    .bottom-sheet {
-      position: fixed;
-      left: 0;
-      right: 0;
-      bottom: calc(64px + var(--safe-bottom));
-      z-index: 28;
-      margin: 0 auto;
-      width: 100%;
-      max-width: 520px;
-      border-radius: 26px 26px 18px 18px;
-      transform: translateY(115%);
-      opacity: 0;
-      visibility: hidden;
-      pointer-events: none;
-      will-change: transform, opacity;
-      transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), height 0.24s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease, visibility 0s linear 0.28s;
-    }
-    .bottom-sheet:not(.open) * {
-      pointer-events: none !important;
-    }
-    .bottom-sheet.open {
-      transform: translateY(0%);
-      opacity: 1;
-      visibility: visible;
-      pointer-events: auto;
-      transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), height 0.24s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease, visibility 0s linear 0s;
-    }
-    @media (min-width: 768px) {
-      .bottom-sheet {
-        bottom: calc(78px + var(--safe-bottom));
-        border-radius: 26px;
-        width: calc(100% - 24px);
-      }
-    }
-    body.kb-open:not(.landscape-side) #bottom-nav {
-      opacity: 0;
-      pointer-events: none;
-      transform: translateY(115%);
-    }
-
-    /* Landscape Side-by-Side Mode for PC, Tablet & Mobile (Alice on Left, Active Menu Panel on Right) */
-    body.landscape-side #bottom-nav {
-      transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease, width 0.24s ease;
-    }
-    body.landscape-side.sheet-open #bottom-nav {
-      left: max(12px, var(--safe-left));
-      right: auto;
-      width: calc(100vw - min(44vw, 460px) - 24px - var(--safe-left) - var(--safe-right));
-      justify-content: center;
-      padding-left: 0;
-      padding-right: 0;
-    }
-    body.landscape-side.sheet-open.chat-expanded-open #bottom-nav {
-      width: calc(100vw - min(54vw, 600px) - 24px - var(--safe-left) - var(--safe-right));
-    }
-    body.landscape-side.sheet-open #bottom-nav > div {
-      width: 100%;
-      max-width: 390px;
-    }
-    body.landscape-side .bottom-sheet {
-      top: calc(74px + var(--safe-top));
-      bottom: calc(14px + var(--safe-bottom));
-      right: max(14px, var(--safe-right));
-      left: auto;
-      margin: 0;
-      width: min(44vw, 460px);
-      max-width: none;
-      height: auto !important;
-      max-height: none !important;
-      border-radius: 24px;
-      transform: translateX(115%);
-      transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1), width 0.22s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease, visibility 0s linear 0.26s;
-    }
-    body.landscape-side .bottom-sheet.open {
-      transform: translateX(0%);
-      transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1), width 0.22s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease, visibility 0s linear 0s;
-    }
-    body.landscape-side #sheet-chat.landscape-expanded {
-      width: min(54vw, 600px);
-    }
-    body.landscape-side #sheet-chat .w-9.h-1.rounded-full.mx-auto,
-    body.landscape-side #sheet-face .w-9.h-1.rounded-full.mx-auto,
-    body.landscape-side #sheet-room .w-9.h-1.rounded-full.mx-auto {
-      display: none;
-    }
-
-    /* Extra-Compact Adjustments for Short Mobile Landscape Screens (height <= 620px) */
-    body.landscape-mobile .safe-top-bar {
-      padding-top: max(6px, var(--safe-top));
-      padding-left: max(10px, var(--safe-left));
-      padding-right: max(10px, var(--safe-right));
-    }
-    body.landscape-mobile #toast-container {
-      top: calc(50px + var(--safe-top));
-    }
-    body.landscape-mobile #bottom-nav {
-      padding-bottom: max(6px, var(--safe-bottom));
-    }
-    body.landscape-mobile #bottom-nav > div {
-      max-width: 400px;
-      padding: 4px;
-      border-radius: 16px;
-    }
-    body.landscape-mobile #bottom-nav .nav-btn {
-      flex-direction: row;
-      padding: 6px 6px;
-      gap: 4px;
-      white-space: nowrap;
-    }
-    body.landscape-mobile #quick-expr-strip {
-      bottom: calc(58px + var(--safe-bottom)) !important;
-    }
-    body.landscape-mobile.sheet-open #bottom-nav {
-      left: max(10px, var(--safe-left));
-      width: calc(100vw - min(50vw, 440px) - 20px - var(--safe-left) - var(--safe-right));
-    }
-    body.landscape-mobile.sheet-open.chat-expanded-open #bottom-nav {
-      width: calc(100vw - min(62vw, 540px) - 20px - var(--safe-left) - var(--safe-right));
-    }
-    body.landscape-mobile.sheet-open #bottom-nav > div {
-      max-width: 320px;
-    }
-    body.landscape-mobile .bottom-sheet {
-      top: calc(52px + var(--safe-top));
-      bottom: calc(8px + var(--safe-bottom));
-      right: max(10px, var(--safe-right));
-      width: min(50vw, 440px);
-      border-radius: 22px;
-    }
-    body.landscape-mobile #sheet-chat.landscape-expanded {
-      width: min(62vw, 540px);
-    }
-
-    /* Custom Range Sliders */
-    input[type="range"] {
-      -webkit-appearance: none;
-      appearance: none;
-      height: 6px;
-      border-radius: 999px;
-      background: rgba(255, 234, 216, 0.18);
-      outline: none;
-    }
-    input[type="range"]::-webkit-slider-thumb {
-      -webkit-appearance: none;
-      appearance: none;
-      width: 20px;
-      height: 20px;
-      border-radius: 50%;
-      background: #f47284;
-      border: 2.5px solid #fff5f6;
-      box-shadow: 0 2px 10px rgba(244, 114, 132, 0.55);
-      cursor: pointer;
-    }
-    input[type="range"]::-moz-range-thumb {
-      width: 20px;
-      height: 20px;
-      border-radius: 50%;
-      background: #f47284;
-      border: 2.5px solid #fff5f6;
-      cursor: pointer;
-    }
-
-    /* 3D Tracked Speech Bubble */
-    #speech-bubble {
-      position: fixed;
-      z-index: 24;
-      max-width: min(295px, 84vw);
-      transform: translate(-50%, -100%);
-      visibility: hidden;
-      transition: opacity 0.24s ease, visibility 0s linear 0.24s;
-      pointer-events: none;
-    }
-    #speech-bubble:not(.visible) * {
-      pointer-events: none !important;
-    }
-    #speech-bubble.visible {
-      opacity: 1;
-      visibility: visible;
-      pointer-events: auto;
-      transition: opacity 0.24s ease, visibility 0s linear 0s;
-    }
-    #quick-expr-strip.strip-hidden {
-      opacity: 0;
-      visibility: hidden;
-      transform: translateY(14px);
-      pointer-events: none;
-    }
-    #quick-expr-strip.strip-hidden * {
-      pointer-events: none !important;
-    }
-    #speech-bubble::after {
-      content: '';
-      position: absolute;
-      bottom: -6px;
-      left: 50%;
-      transform: translateX(-50%) rotate(45deg);
-      width: 12px;
-      height: 12px;
-      background: rgba(23, 18, 28, 0.92);
-      border-right: 1px solid rgba(255, 224, 200, 0.2);
-      border-bottom: 1px solid rgba(255, 224, 200, 0.2);
-    }
-
-    /* 3D Tracked Loading Ring */
-    #portrait-loader {
-      position: fixed;
-      z-index: 20;
-      transform: translate(-50%, -50%);
-      pointer-events: none;
-      transition: opacity 0.3s ease;
-    }
-    @keyframes spinSlow {
-      from { transform: rotate(0deg); }
-      to { transform: rotate(360deg); }
-    }
-    .ring-spin {
-      animation: spinSlow 1.9s linear infinite;
-    }
-
-    /* Typing Dots */
-    @keyframes bounceDot {
-      0%, 80%, 100% { transform: translateY(0); opacity: 0.45; }
-      40% { transform: translateY(-4px); opacity: 1; }
-    }
-    .typing-dot { animation: bounceDot 1.15s infinite ease-in-out; }
-    .typing-dot:nth-child(2) { animation-delay: 0.16s; }
-    .typing-dot:nth-child(3) { animation-delay: 0.32s; }
-
-    /* Audio Bars */
-    @keyframes eqBar {
-      0%, 100% { height: 4px; }
-      50% { height: 13px; }
-    }
-    .eq-bar {
-      width: 2.5px;
-      border-radius: 2px;
-      background: #f6b078;
-      animation: eqBar 0.8s ease-in-out infinite;
-    }
-    .eq-bar:nth-child(2) { animation-delay: 0.22s; }
-    .eq-bar:nth-child(3) { animation-delay: 0.44s; }
-    .eq-paused .eq-bar { animation: none; height: 4px; opacity: 0.45; }
-
-    /* 9:16 Selfie Viewfinder */
-    #selfie-overlay {
-      position: fixed;
-      inset: 0;
-      z-index: 35;
-      pointer-events: none;
-      visibility: hidden;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      opacity: 0;
-      transition: opacity 0.25s ease, visibility 0s linear 0.25s;
-    }
-    #selfie-overlay:not(.visible) * {
-      pointer-events: none !important;
-    }
-    #selfie-overlay.visible {
-      opacity: 1;
-      visibility: visible;
-      transition: opacity 0.25s ease, visibility 0s linear 0s;
-    }
-    #selfie-frame {
-      position: relative;
-      height: min(calc(92dvh - var(--safe-top) - var(--safe-bottom)), calc(94vw * 16 / 9));
-      aspect-ratio: 9 / 16;
-      border-radius: 24px;
-      box-shadow: 0 0 0 9999px rgba(8, 6, 10, 0.72), inset 0 0 0 1.5px rgba(255, 240, 230, 0.38);
-      pointer-events: none;
-    }
-    .vf-corner {
-      position: absolute;
-      width: 20px;
-      height: 20px;
-      border-color: rgba(255, 242, 234, 0.9);
-    }
-
-    #shutter-flash {
-      position: fixed;
-      inset: 0;
-      z-index: 65;
-      background: #ffffff;
-      opacity: 0;
-      pointer-events: none;
-      transition: opacity 0.3s ease-out;
-    }
-
-    /* Plutchik Interactive Wheel & Toggle Switch */
-    .toggle-track {
-      width: 40px;
-      height: 22px;
-      border-radius: 999px;
-      background: rgba(255, 255, 255, 0.16);
-      border: 1px solid rgba(255, 232, 214, 0.22);
-      position: relative;
-      transition: background-color 0.22s ease, border-color 0.22s ease;
-      flex-shrink: 0;
-    }
-    .toggle-track.on {
-      background: rgba(232, 78, 104, 0.85);
-      border-color: rgba(255, 168, 182, 0.85);
-    }
-    .toggle-thumb {
-      width: 16px;
-      height: 16px;
-      border-radius: 50%;
-      background: #fff8f6;
-      position: absolute;
-      top: 2px;
-      left: 2px;
-      transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
-      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
-    }
-    .toggle-track.on .toggle-thumb {
-      transform: translateX(18px);
-    }
-    #plutchik-svg {
-      touch-action: pan-y;
-    }
-    .plutchik-seg {
-      cursor: pointer;
-      touch-action: manipulation;
-      transition: opacity 0.14s ease, filter 0.14s ease, stroke-width 0.14s ease;
-    }
-    .plutchik-seg:hover {
-      filter: brightness(1.14);
-    }
-    .plutchik-seg.selected {
-      stroke: #ffffff !important;
-      stroke-width: 2.6 !important;
-      filter: drop-shadow(0 0 6px rgba(255, 255, 255, 0.65)) brightness(1.12);
-    }
-    .plutchik-dyad-btn {
-      cursor: pointer;
-      transition: transform 0.15s ease, fill 0.15s ease;
-    }
-
-    /* Critical fallbacks so hidden modals/inputs stay hidden even if Tailwind CDN is unreachable */
-    .hidden {
-      display: none !important;
-    }
-    #loading-screen {
-      position: fixed;
-      inset: 0;
-      z-index: 50;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      background-color: #100c14;
-      color: #fbf6f2;
-      padding: 24px;
-      text-align: center;
-    }
-
-    /* Keyboard focus visibility */
-    .tap-btn:focus-visible,
-    input:focus-visible,
-    a:focus-visible,
-    [data-wheel-expr]:focus-visible {
-      outline: 2px solid #fda4af;
-      outline-offset: 2px;
-    }
-
-    /* Respect user reduced-motion preferences */
-    @media (prefers-reduced-motion: reduce) {
-      .ring-spin,
-      .typing-dot,
-      .eq-bar,
-      .animate-pulse {
-        animation: none !important;
-      }
-      .bottom-sheet,
-      #speech-bubble,
-      #selfie-overlay,
-      #shutter-flash,
-      #portrait-loader,
-      .tap-btn,
-      .toggle-track,
-      .toggle-thumb {
-        transition-duration: 0.01ms !important;
-      }
-    }
-  </style>
 </head>
 <body>
 
@@ -615,7 +118,7 @@
   <!-- ======================================================================= -->
   <header id="top-hud" class="fixed top-0 left-0 right-0 z-[25] safe-top-bar flex items-center justify-between gap-2 pointer-events-none transition-opacity duration-250">
     <!-- Left: Compact Identity Badge + Face Lock Indicator Dot -->
-    <button id="btn-top-identity" type="button" aria-label="Open Face Lock and Expression Pack studio" class="glass-pill tap-btn pointer-events-auto rounded-full pl-2 pr-3 py-1.5 flex items-center gap-2 max-w-[56vw]">
+    <button id="btn-top-identity" type="button" aria-label="Open Face Lock and Expression Pack studio" class="glass-pill tap-btn pointer-events-auto rounded-full pl-2 pr-3 py-1.5 flex items-center gap-2 min-w-0 max-w-[56vw]">
       <div class="relative w-7 h-7 rounded-full bg-gradient-to-br from-rose-600 to-rose-900 border border-rose-200/35 flex items-center justify-center text-xs shrink-0 overflow-hidden" aria-hidden="true">
         <img id="top-ref-thumb" src="" alt="" class="hidden w-full h-full object-cover" />
         <span id="top-ref-emoji">✨</span>
@@ -629,13 +132,13 @@
       </div>
     </button>
 
-    <!-- Right: Atmosphere Cycle + Radio Audio + Selfie Cam -->
+    <!-- Right: Atmosphere Cycle + Radio Audio + Selfie Cam + Settings Hub -->
     <div class="flex items-center gap-1.5 pointer-events-auto shrink-0">
       <button id="btn-top-mode" type="button" aria-label="Cycle room atmosphere (Evening, Morning, Weekend)" class="glass-pill tap-btn w-10 h-10 rounded-full flex items-center justify-center text-sm" title="Cycle Atmosphere (Evening / Morning / Weekend)">
         <span id="top-mode-icon" aria-hidden="true">🌙</span>
       </button>
 
-      <button id="btn-top-audio" type="button" aria-label="Toggle rain and lo-fi radio" aria-pressed="false" class="glass-pill tap-btn h-10 px-3 rounded-full flex items-center gap-1.5 text-xs text-amber-50 eq-paused" title="Toggle Rain &amp; Lo-Fi Radio">
+      <button id="btn-top-audio" type="button" aria-label="Toggle rain and lo-fi radio (Shortcut: M)" aria-pressed="false" class="glass-pill tap-btn h-10 px-3 rounded-full flex items-center gap-1.5 text-xs text-amber-50 eq-paused" title="Toggle Rain &amp; Lo-Fi Radio (M)">
         <span aria-hidden="true">🎵</span>
         <div class="flex items-end gap-[2px] h-3" aria-hidden="true">
           <span class="eq-bar"></span>
@@ -647,8 +150,30 @@
       <button id="btn-top-selfie" type="button" aria-label="Open 9:16 Selfie Mode" class="glass-pill tap-btn w-10 h-10 rounded-full flex items-center justify-center text-sm border-rose-300/35 bg-rose-500/20" title="9:16 Selfie Mode">
         <span aria-hidden="true">📸</span>
       </button>
+
+      <button id="btn-top-settings" type="button" aria-label="Open Settings Hub" class="glass-pill tap-btn w-10 h-10 rounded-full flex items-center justify-center text-sm" title="Settings &amp; Studio Hub">
+        <span aria-hidden="true">⚙️</span>
+      </button>
     </div>
   </header>
+
+  <!-- Engine Telemetry HUD (OFF by default; toggle via Key H or Settings -> Audio / GFX) -->
+  <aside id="telemetry-hud" role="region" aria-label="Engine Telemetry HUD" class="glass-surface hidden">
+    <div class="flex items-center justify-between gap-2 pb-1.5 mb-1.5 border-b border-white/10">
+      <span class="text-xs font-semibold text-amber-50">📊 Engine Telemetry</span>
+      <button id="btn-close-telemetry-hud" type="button" aria-label="Hide telemetry HUD" class="tap-btn w-5 h-5 rounded-full bg-white/10 text-xs text-amber-100 flex items-center justify-center">✕</button>
+    </div>
+    <div class="tele-grid">
+      <span class="tele-label">FPS</span><span id="tele-fps" class="tele-val">60 FPS</span>
+      <span class="tele-label">Frame</span><span id="tele-ms" class="tele-val">16.7 ms</span>
+      <span class="tele-label">DPR / AA</span><span id="tele-dpr" class="tele-val">1.00×</span>
+      <span class="tele-label">Draws</span><span id="tele-draws" class="tele-val">0</span>
+      <span class="tele-label">Shadows</span><span id="tele-shadows" class="tele-val">Baked (0)</span>
+      <span class="tele-label">Quality</span><span id="tele-tier" class="tele-val">Auto</span>
+      <span class="tele-label">Cache</span><span id="tele-vram" class="tele-val">0/18 LRU</span>
+      <span class="tele-label">AI Art</span><span id="tele-gen" class="tele-val">0 cached</span>
+    </div>
+  </aside>
 
   <!-- ======================================================================= -->
   <!-- FLOATING QUICK EXPRESSION PILL STRIP (Visible when no sheet is open)    -->
@@ -663,9 +188,12 @@
   <!-- BOTTOM SHEET 1: 💬 CHAT WITH ALICE                                      -->
   <!-- ======================================================================= -->
   <section id="sheet-chat" aria-label="Chat with companion" class="bottom-sheet glass-surface flex flex-col overflow-hidden" style="height: min(46dvh, 420px); max-height: calc(100dvh - 140px - var(--safe-top) - var(--safe-bottom));">
-    <!-- Sheet Handle & Header -->
-    <div class="px-3.5 pt-2 pb-2.5 border-b border-white/10 shrink-0 bg-white/[0.02]">
-      <div class="w-9 h-1 rounded-full bg-white/25 mx-auto mb-2" aria-hidden="true"></div>
+    <!-- Draggable Top Capsule Handle & Compact Header -->
+    <div class="px-3.5 pt-1 pb-2.5 border-b border-white/10 shrink-0 bg-white/[0.02]">
+      <button id="chat-drag-handle" type="button" aria-label="Drag or tap to resize chat panel" title="Drag vertically or tap to cycle height">
+        <span id="chat-drag-pill" aria-hidden="true"></span>
+        <span id="chat-detent-label">Half</span>
+      </button>
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-2 min-w-0 flex-1">
           <div id="chat-header-avatar" class="w-7 h-7 rounded-full bg-rose-900/70 border border-rose-300/35 flex items-center justify-center text-xs overflow-hidden shrink-0" aria-hidden="true">👩🏻</div>
@@ -679,7 +207,6 @@
         </div>
         <div class="flex items-center gap-1 shrink-0">
           <button id="btn-toggle-voice-chat" type="button" aria-label="Toggle Alice voice reactions" aria-pressed="true" class="tap-btn w-8 h-8 rounded-full bg-rose-500/25 hover:bg-white/15 border border-rose-300/40 flex items-center justify-center text-xs text-amber-50" title="Alice Voice Reactions (On / Off)">🔊</button>
-          <button id="btn-expand-chat" type="button" aria-label="Expand chat view" aria-pressed="false" class="tap-btn w-8 h-8 rounded-full bg-white/[0.07] hover:bg-white/15 border border-white/10 flex items-center justify-center text-xs text-amber-100/90" title="Expand / Compact Chat">⤢</button>
           <button id="btn-open-memory-chat" type="button" aria-label="Open Alice's Memory" class="tap-btn h-8 px-2 rounded-full bg-white/[0.07] hover:bg-white/15 border border-white/10 flex items-center gap-1 text-xs font-semibold text-amber-100/90" title="Alice's Memory">
             <span aria-hidden="true">🧠</span>
             <span id="chat-memory-count" class="font-mono text-rose-200">0</span>
@@ -925,12 +452,11 @@
       </div>
       </div><!-- /#studio-panel-face -->
 
-      <!-- Voice Pack Studio Panel (Default 13-clip Pack + 37 Unique Emotion Slots + Custom Upload) -->
+      <!-- Voice Pack Studio Panel -->
       <div id="studio-panel-voice" class="hidden space-y-3.5">
         <div id="voice-alice-fallback-banner" class="hidden rounded-2xl border border-amber-300/40 bg-amber-500/15 p-2.5 text-xs text-amber-100 leading-snug">
           ⚠️ No custom voice clips uploaded for this character yet — playing Alice's default voice until you upload custom clips below.
         </div>
-        <!-- Enable / Volume Card -->
         <div class="rounded-2xl border border-white/15 bg-white/[0.04] p-3 space-y-3">
           <button id="btn-toggle-voice-studio" type="button" role="switch" aria-checked="true" class="tap-btn w-full flex items-center justify-between gap-2 text-left">
             <div class="min-w-0">
@@ -952,7 +478,6 @@
           </div>
         </div>
 
-        <!-- Custom Voice Pack Bulk Upload Card -->
         <div class="rounded-2xl border border-rose-300/25 bg-rose-500/[0.06] p-3 space-y-2.5">
           <div class="flex items-center justify-between gap-2">
             <span class="text-xs font-semibold uppercase tracking-wider text-amber-100/80">Voice Pack</span>
@@ -971,7 +496,6 @@
           </div>
         </div>
 
-        <!-- 37 Unique Emotion Voice Slots Manager -->
         <div class="space-y-2">
           <div class="flex items-center justify-between gap-2">
             <span class="text-xs font-semibold uppercase tracking-wider text-amber-100/75">Emotion Voice Slots</span>
@@ -992,7 +516,7 @@
   </section>
 
   <!-- ======================================================================= -->
-  <!-- BOTTOM SHEET 3: 🏠 ROOM CONTROLS & SCHEDULE                             -->
+  <!-- BOTTOM SHEET 3: 🏠 ROOM CONTROLS & QUICK HUB LINKS                      -->
   <!-- ======================================================================= -->
   <section id="sheet-room" aria-label="Room Controls" class="bottom-sheet glass-surface flex flex-col overflow-hidden" style="max-height: min(48dvh, 430px);">
     <div class="px-4 pt-2 pb-2.5 border-b border-white/10 shrink-0 bg-white/[0.02]">
@@ -1043,20 +567,17 @@
             <span>📻 Lo-Fi Radio</span><span id="room-radio-state" class="text-xs opacity-85">OFF</span>
           </button>
         </div>
-        <div class="grid grid-cols-3 gap-1.5 mt-2">
-          <button id="room-toggle-rain" type="button" aria-pressed="true" class="tap-btn active py-2 px-2 rounded-xl border border-white/12 flex flex-col items-center gap-0.5 text-xs font-medium">
+        <div class="grid grid-cols-2 gap-2 mt-2">
+          <button id="room-toggle-rain" type="button" aria-pressed="true" class="tap-btn active py-2 px-3 rounded-xl border border-white/12 flex items-center justify-between text-xs font-medium">
             <span>🌧️ Rain</span><span id="room-rain-state" class="text-xs opacity-85">AUTO</span>
           </button>
-          <button id="room-toggle-hdr" type="button" aria-pressed="true" class="tap-btn active py-2 px-2 rounded-xl border border-white/12 flex flex-col items-center gap-0.5 text-xs font-medium">
-            <span>✨ HDR</span><span id="room-hdr-state" class="text-xs opacity-85">ON</span>
-          </button>
-          <button id="room-toggle-lowram" type="button" aria-pressed="false" class="tap-btn py-2 px-2 rounded-xl border border-white/12 bg-white/[0.04] flex flex-col items-center gap-0.5 text-xs font-medium">
-            <span>⚡ Low-RAM</span><span id="room-lowram-state" class="text-xs opacity-85">OFF</span>
+          <button id="btn-room-open-av" type="button" class="tap-btn py-2 px-3 rounded-xl border border-amber-200/20 bg-white/[0.06] flex items-center justify-between text-xs font-medium">
+            <span>🎛️ Audio &amp; GFX</span><span id="room-av-summary" class="text-xs font-mono text-emerald-200 truncate">Auto · 50%</span>
           </button>
         </div>
       </div>
 
-      <!-- Camera Views & 3-Part Weekly Schedule -->
+      <!-- Camera Views & Settings Hub Shortcuts -->
       <div class="grid grid-cols-3 gap-1.5" role="group" aria-label="Camera angle presets">
         <button type="button" data-cam="desk" class="cam-btn tap-btn active py-2 rounded-xl border border-white/12 text-xs font-medium">Desk View</button>
         <button type="button" data-cam="closeup" class="cam-btn tap-btn py-2 rounded-xl border border-white/12 text-xs font-medium text-amber-100/80">Close-Up</button>
@@ -1114,15 +635,12 @@
       <div class="vf-corner bottom-3.5 left-3.5 border-b-2 border-l-2 rounded-bl-md" aria-hidden="true"></div>
       <div class="vf-corner bottom-3.5 right-3.5 border-b-2 border-r-2 rounded-br-md" aria-hidden="true"></div>
 
-      <!-- Top Indicator -->
       <div class="absolute top-3.5 left-1/2 -translate-x-1/2 flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/55 backdrop-blur-md border border-white/15 text-xs font-semibold text-white">
         <span class="w-2 h-2 rounded-full bg-rose-500 animate-pulse" aria-hidden="true"></span>
         <span>9:16 SELFIE CAM</span>
       </div>
 
-      <!-- Bottom Controls inside Viewfinder -->
       <div class="absolute bottom-3.5 left-2.5 right-2.5 flex flex-col items-center gap-2 pointer-events-auto">
-        <!-- Quick Outfit Swatches -->
         <div id="selfie-outfit-bar" role="group" aria-label="Quick outfit switcher" class="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/50 backdrop-blur-md border border-white/15">
           <button type="button" data-selfie-outfit="red" aria-label="Red Turtleneck outfit" class="tap-btn w-6 h-6 rounded-full border-2 border-white" style="background: linear-gradient(135deg, #c62832, #7a1118);" title="Red Turtleneck"></button>
           <button type="button" data-selfie-outfit="cream" aria-label="Cream Cardigan outfit" class="tap-btn w-6 h-6 rounded-full border-2 border-white/35" style="background: linear-gradient(135deg, #f3ebdc 55%, #f4c2cd 55%);" title="Cream Cardigan"></button>
@@ -1130,10 +648,8 @@
           <button type="button" data-selfie-outfit="green" aria-label="Green Sweater outfit" class="tap-btn w-6 h-6 rounded-full border-2 border-white/35" style="background: linear-gradient(135deg, #2b6142 60%, #f7f7f5 60%);" title="Green Sweater"></button>
         </div>
 
-        <!-- Quick Expression Pills -->
         <div id="selfie-expr-bar" class="flex items-center gap-1 overflow-x-auto no-scrollbar max-w-full px-1"></div>
 
-        <!-- Exit + Big Shutter -->
         <div class="w-full flex items-center justify-between px-3 pt-1">
           <button id="btn-exit-selfie" type="button" aria-label="Exit selfie mode" class="glass-pill tap-btn px-4 py-2.5 rounded-full text-xs font-semibold text-white">
             ✕ Exit
@@ -1147,313 +663,8 @@
     </div>
   </div>
 
-  <!-- ======================================================================= -->
-  <!-- SELFIE PREVIEW MODAL (Tap Download OR Long-Press to Save to Photos!)    -->
-  <!-- ======================================================================= -->
-  <div id="selfie-preview-modal" role="dialog" aria-modal="true" aria-labelledby="selfie-preview-title" class="fixed inset-0 z-[60] hidden items-center justify-center p-4 bg-black/80 backdrop-blur-md">
-    <div class="glass-surface rounded-3xl p-4 w-full max-w-xs flex flex-col items-center gap-3 border border-amber-200/20">
-      <div class="w-full flex items-center justify-between">
-        <span id="selfie-preview-title" class="text-xs font-semibold text-amber-50">📸 9:16 Selfie Captured</span>
-        <button id="btn-close-selfie-preview" type="button" aria-label="Close selfie preview" class="tap-btn w-7 h-7 rounded-full bg-white/10 text-xs text-white flex items-center justify-center">✕</button>
-      </div>
-      <div class="w-full max-h-[60dvh] rounded-2xl overflow-hidden border border-white/20 bg-black flex items-center justify-center">
-        <img id="selfie-preview-img" src="" alt="Alice 9:16 Selfie" class="w-full h-auto max-h-[60dvh] object-contain select-auto" style="-webkit-touch-callout: default;" />
-      </div>
-      <p class="text-xs text-amber-100/75 text-center leading-snug">
-        Tap <strong>Download PNG</strong> below, or <strong>long-press the photo</strong> to save straight to your Camera Roll.
-      </p>
-      <div class="w-full grid grid-cols-2 gap-2">
-        <button id="btn-retake-selfie" type="button" class="tap-btn py-2.5 rounded-xl bg-white/10 text-xs font-semibold text-amber-50">Retake</button>
-        <a id="btn-download-selfie" href="#" download="alice-selfie-9x16.png" class="tap-btn py-2.5 rounded-xl bg-gradient-to-r from-rose-600 to-rose-500 text-xs font-semibold text-white text-center">Download PNG</a>
-      </div>
-    </div>
-  </div>
-
-  <!-- ======================================================================= -->
-  <!-- 3-PART WEEKLY SCHEDULE MODAL                                            -->
-  <!-- ======================================================================= -->
-  <div id="schedule-modal" role="dialog" aria-modal="true" aria-labelledby="schedule-modal-title" class="fixed inset-0 z-[55] hidden items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
-    <div class="glass-surface rounded-3xl w-full max-w-md max-h-[82dvh] flex flex-col overflow-hidden border border-amber-200/20">
-      <div class="px-4 py-3.5 border-b border-white/10 flex items-center justify-between">
-        <div>
-          <h2 id="schedule-modal-title" class="text-sm font-semibold text-amber-50 flex items-center gap-1.5">📓 Alice's 3-Part Schedule</h2>
-          <p id="schedule-clock-meta" class="text-xs text-amber-100/65 mt-0.5">Live clock • Tap any day to apply its vibe</p>
-        </div>
-        <button id="btn-close-schedule" type="button" aria-label="Close weekly schedule" class="tap-btn w-8 h-8 rounded-full bg-white/10 text-xs text-white flex items-center justify-center">✕</button>
-      </div>
-
-      <!-- Clock-Driven Auto-Schedule Switch -->
-      <div class="px-4 pt-3 space-y-2">
-        <div class="flex items-center gap-1.5">
-          <button id="btn-toggle-autoschedule" type="button" role="switch" aria-checked="true" class="tap-btn flex-1 min-w-0 px-3 py-2 rounded-2xl border border-white/15 bg-white/[0.04] flex items-center justify-between gap-2 text-left">
-            <div class="min-w-0">
-              <div class="text-xs font-semibold text-amber-50">🕒 Auto-Follow Clock</div>
-              <div class="text-xs text-amber-100/60 leading-snug">Updates outfit, mood &amp; lights at 05:00 &amp; 17:00</div>
-            </div>
-            <span id="autoschedule-toggle-track" class="toggle-track on shrink-0" aria-hidden="true"><span class="toggle-thumb"></span></span>
-          </button>
-          <button id="btn-sync-schedule-now" type="button" class="tap-btn shrink-0 px-3 py-2.5 rounded-2xl bg-emerald-500/20 border border-emerald-300/35 text-xs font-semibold text-emerald-100 whitespace-nowrap" title="Apply current time slot now">Sync Now</button>
-        </div>
-      </div>
-
-      <div class="px-4 pt-2.5 flex gap-1.5" role="tablist" aria-label="Schedule period">
-        <button type="button" role="tab" aria-selected="true" data-sched-tab="evening" class="sched-tab tap-btn active flex-1 py-2 rounded-xl text-xs font-semibold border border-white/10">🌙 Evenings</button>
-        <button type="button" role="tab" aria-selected="false" data-sched-tab="morning" class="sched-tab tap-btn flex-1 py-2 rounded-xl text-xs font-semibold border border-white/10 text-amber-100/75">☀️ Weekdays</button>
-        <button type="button" role="tab" aria-selected="false" data-sched-tab="weekend" class="sched-tab tap-btn flex-1 py-2 rounded-xl text-xs font-semibold border border-white/10 text-amber-100/75">🌤️ Weekends</button>
-      </div>
-
-      <div id="schedule-content" class="p-4 overflow-y-auto custom-scroll space-y-2 text-xs"></div>
-    </div>
-  </div>
-
-  <!-- ======================================================================= -->
-  <!-- ALICE'S MEMORY & SESSION MANAGER MODAL                                  -->
-  <!-- ======================================================================= -->
-  <div id="memory-modal" role="dialog" aria-modal="true" aria-labelledby="memory-modal-title" class="fixed inset-0 z-[56] hidden items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
-    <div class="glass-surface rounded-3xl w-full max-w-md max-h-[84dvh] flex flex-col overflow-hidden border border-rose-300/25">
-      <div class="px-4 py-3.5 border-b border-white/10 flex items-center justify-between">
-        <div>
-          <h2 id="memory-modal-title" class="text-sm font-semibold text-amber-50 flex items-center gap-1.5">🧠 Alice's Memory &amp; Session</h2>
-          <p id="memory-session-meta" class="text-xs text-amber-100/65 mt-0.5">Session auto-saves locally on this device</p>
-        </div>
-        <button id="btn-close-memory" type="button" aria-label="Close Alice's memory" class="tap-btn w-8 h-8 rounded-full bg-white/10 text-xs text-white flex items-center justify-center">✕</button>
-      </div>
-
-      <div class="p-4 overflow-y-auto custom-scroll space-y-3.5 text-xs flex-1">
-        <!-- Auto-Remember Toggle -->
-        <button id="btn-toggle-memory" type="button" role="switch" aria-checked="true" class="tap-btn w-full p-3 rounded-2xl border border-white/15 bg-white/[0.04] flex items-center justify-between gap-2.5 text-left">
-          <div class="min-w-0">
-            <div class="font-semibold text-amber-50">Auto-Remember From Chat</div>
-            <div class="text-xs text-amber-100/65 mt-0.5">Alice saves your name, goals, study topics &amp; preferences across restarts</div>
-          </div>
-          <span id="memory-toggle-track" class="toggle-track on shrink-0" aria-hidden="true"><span class="toggle-thumb"></span></span>
-        </button>
-
-        <!-- Manual Add Memory Form -->
-        <form id="memory-add-form" class="flex items-center gap-1.5">
-          <input
-            id="memory-add-input"
-            type="text"
-            maxlength="140"
-            aria-label="Add a memory for Alice"
-            placeholder="Teach Alice something (e.g. My name is Alex, studying CS)..."
-            class="flex-1 bg-white/[0.08] border border-white/15 focus:border-rose-400/70 focus:outline-none rounded-xl px-3 py-2 text-xs text-amber-50 placeholder-amber-100/45"
-          />
-          <button type="submit" class="tap-btn shrink-0 px-3 py-2 rounded-xl bg-rose-500/35 border border-rose-300/45 text-xs font-semibold text-white">Add</button>
-        </form>
-
-        <!-- Collapsible "Inspect Mood State" Drawer (8-Axis Plutchik Meter + Archetype Selector) -->
-        <div class="rounded-2xl border border-amber-300/20 bg-white/[0.04] overflow-hidden">
-          <button id="btn-toggle-mood-inspector" type="button" aria-expanded="false" aria-controls="mood-inspector-panel" class="tap-btn w-full px-3 py-2.5 flex items-center justify-between gap-2 text-left">
-            <div class="min-w-0">
-              <div class="font-semibold text-amber-50">🎛️ Inspect Mood State</div>
-              <div id="mood-inspector-summary" class="text-xs text-amber-100/60 mt-0.5 truncate">8-Axis Plutchik vector &amp; personality archetype</div>
-            </div>
-            <span id="mood-inspector-chevron" class="text-amber-100/60 shrink-0" aria-hidden="true">▾</span>
-          </button>
-          <div id="mood-inspector-panel" class="hidden px-3 pb-3 pt-2 border-t border-white/10 space-y-2.5">
-            <div id="mood-inspector-vad" class="text-xs font-mono text-amber-100/75 bg-black/25 rounded-xl px-2.5 py-1.5">User VAD: V 0.00 · A 0.00 · C 0.00 · neutral</div>
-            <div id="mood-inspector-bars" class="space-y-1.5"></div>
-            <div class="space-y-1.5 pt-1 border-t border-white/10">
-              <div class="flex items-center justify-between gap-2">
-                <span class="text-xs font-semibold uppercase tracking-wider text-amber-100/70">Personality Archetype</span>
-                <button id="btn-reset-mood-baseline" type="button" class="tap-btn px-2 py-0.5 rounded-lg bg-white/10 border border-white/15 text-xs text-amber-50">↺ Reset Mood</button>
-              </div>
-              <div class="grid grid-cols-3 gap-1" role="group" aria-label="Personality archetype">
-                <button type="button" data-archetype="cozy_study_buddy" class="archetype-btn tap-btn active py-1.5 px-1.5 rounded-xl border border-white/15 text-xs font-semibold">☕ Cozy Buddy</button>
-                <button type="button" data-archetype="calm_counselor" class="archetype-btn tap-btn py-1.5 px-1.5 rounded-xl border border-white/15 text-xs font-semibold text-amber-100/75">🌿 Calm Guide</button>
-                <button type="button" data-archetype="energetic_sidekick" class="archetype-btn tap-btn py-1.5 px-1.5 rounded-xl border border-white/15 text-xs font-semibold text-amber-100/75">⚡ Sidekick</button>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Saved Long-Term Memories List -->
-        <div class="space-y-1.5">
-          <div class="flex items-center justify-between">
-            <span id="memory-list-heading" class="text-xs font-semibold uppercase tracking-wider text-amber-100/70">What Alice Remembers</span>
-            <span id="memory-count-label" class="text-xs font-mono text-rose-200">0 / 40</span>
-          </div>
-          <div id="memory-list" class="space-y-1.5"></div>
-        </div>
-
-        <!-- Export / Import Memory & Session Backup (File + Canvas-safe Copy/Paste JSON) -->
-        <div class="p-3 rounded-2xl border border-white/15 bg-white/[0.04] space-y-2.5">
-          <div class="flex items-center justify-between gap-2">
-            <div>
-              <div class="font-semibold text-amber-50">Export &amp; Import Session</div>
-              <div class="text-xs text-amber-100/60 mt-0.5">Save or restore memories, mood state, chat &amp; characters across devices</div>
-            </div>
-          </div>
-          <div class="grid grid-cols-2 gap-1.5">
-            <button id="btn-export-memory" type="button" class="tap-btn py-2 px-2.5 rounded-xl bg-rose-500/25 border border-rose-300/35 text-xs font-semibold text-rose-100">⬇ Export JSON</button>
-            <button id="btn-import-memory-file" type="button" class="tap-btn py-2 px-2.5 rounded-xl bg-white/[0.08] border border-white/15 text-xs font-semibold text-amber-50">⬆ Import File</button>
-          </div>
-          <input id="memory-import-file-input" type="file" accept=".json,application/json" class="hidden" />
-          <button id="btn-toggle-transfer-text" type="button" class="tap-btn w-full py-1.5 px-2.5 rounded-xl bg-white/[0.05] border border-white/10 text-xs font-medium text-amber-100/80 flex items-center justify-between">
-            <span>📋 Copy / Paste Backup JSON (Canvas-safe)</span>
-            <span id="transfer-text-chevron" class="text-amber-100/60">▾</span>
-          </button>
-          <div id="memory-transfer-panel" class="hidden space-y-2">
-            <textarea
-              id="memory-transfer-textarea"
-              rows="4"
-              spellcheck="false"
-              aria-label="Memory and session backup JSON"
-              placeholder="Click 'Copy JSON' to generate a backup, or paste an exported JSON backup here to restore..."
-              class="w-full bg-black/35 border border-white/15 focus:border-rose-400/70 focus:outline-none rounded-xl p-2.5 text-xs font-mono text-amber-50/90 placeholder-amber-100/45"
-            ></textarea>
-            <div class="grid grid-cols-2 gap-1.5">
-              <button id="btn-copy-memory-json" type="button" class="tap-btn py-1.5 px-2.5 rounded-xl bg-white/[0.08] border border-white/15 text-xs font-semibold text-amber-50">📋 Copy JSON</button>
-              <button id="btn-import-memory-text" type="button" class="tap-btn py-1.5 px-2.5 rounded-xl bg-emerald-500/25 border border-emerald-300/35 text-xs font-semibold text-emerald-100">📥 Load Pasted</button>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- Session Controls Footer -->
-      <div class="px-4 py-3 border-t border-white/10 bg-black/25 grid grid-cols-2 gap-2">
-        <button id="btn-clear-chat" type="button" class="tap-btn py-2 px-3 rounded-xl bg-white/[0.08] border border-white/12 text-xs font-semibold text-amber-100/90">Clear Chat Only</button>
-        <button id="btn-reset-session" type="button" class="tap-btn py-2 px-3 rounded-xl bg-rose-500/20 border border-rose-300/35 text-xs font-semibold text-rose-200">Reset All Data</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- ======================================================================= -->
-  <!-- AI PROVIDER & MODEL SETTINGS MODAL                                      -->
-  <!-- ======================================================================= -->
-  <div id="ai-settings-modal" role="dialog" aria-modal="true" aria-labelledby="ai-settings-title" class="fixed inset-0 z-[57] hidden items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
-    <div class="glass-surface rounded-3xl w-full max-w-md max-h-[86dvh] flex flex-col overflow-hidden border border-emerald-300/25">
-      <div class="px-4 py-3.5 border-b border-white/10 flex items-center justify-between">
-        <div>
-          <h2 id="ai-settings-title" class="text-sm font-semibold text-amber-50 flex items-center gap-1.5">🤖 AI Model &amp; Provider</h2>
-          <p id="ai-settings-subtitle" class="text-xs text-amber-100/65 mt-0.5">Choose provider, model name, endpoint &amp; parameters</p>
-        </div>
-        <button id="btn-close-ai-settings" type="button" aria-label="Close AI settings" class="tap-btn w-8 h-8 rounded-full bg-white/10 text-xs text-white flex items-center justify-center">✕</button>
-      </div>
-
-      <div class="p-4 overflow-y-auto custom-scroll space-y-3.5 text-xs flex-1">
-        <!-- Gemini Canvas Runtime Banner (Shown automatically in single-file Canvas edition) -->
-        <div id="ai-canvas-runtime-banner" class="hidden rounded-2xl border border-emerald-300/25 bg-emerald-500/10 p-3 flex items-center justify-between gap-2">
-          <div>
-            <div class="font-semibold text-emerald-100">Gemini Canvas Runtime Active</div>
-            <div class="text-xs text-emerald-100/75 mt-0.5">Chat &amp; portrait generation authenticate automatically via Canvas.</div>
-          </div>
-          <span class="shrink-0 px-2 py-0.5 rounded-full bg-emerald-400/20 border border-emerald-300/35 text-xs font-mono text-emerald-100">Canvas</span>
-        </div>
-
-        <!-- 0. Saved API Profiles -->
-        <div id="ai-profiles-card" class="rounded-2xl border border-white/10 bg-white/[0.03] p-3 space-y-2">
-          <div class="flex items-center justify-between">
-            <span class="text-xs font-semibold uppercase tracking-wider text-amber-100/75">📁 Saved API Profiles</span>
-            <span id="ai-profiles-count" class="text-xs font-mono text-rose-200">0 / 20</span>
-          </div>
-          <div id="ai-profiles-list" class="space-y-1.5"></div>
-          <div class="flex items-center gap-1.5 pt-1">
-            <label for="ai-profile-name-input" class="sr-only">Profile name</label>
-            <input id="ai-profile-name-input" type="text" maxlength="40" autocomplete="off" placeholder="Profile name (e.g. OpenRouter RP, Groq Fast)..." class="flex-1 bg-white/[0.08] border border-white/15 focus:border-rose-400/70 focus:outline-none rounded-xl px-3 py-2 text-xs text-amber-50 placeholder-amber-100/45" />
-            <button id="btn-save-ai-profile" type="button" class="tap-btn shrink-0 px-3 py-2 rounded-xl bg-emerald-500/25 border border-emerald-300/40 text-xs font-semibold text-emerald-100">Save Profile</button>
-          </div>
-        </div>
-
-        <!-- 1. Provider Switcher -->
-        <div id="ai-provider-section" class="space-y-1.5">
-          <span class="text-xs font-semibold uppercase tracking-wider text-amber-100/70 block">Provider</span>
-          <div class="grid grid-cols-3 gap-1.5" role="tablist" aria-label="AI Provider">
-            <button type="button" role="tab" aria-selected="true" data-ai-provider="gemini" class="ai-provider-btn tap-btn active py-2 px-2 rounded-xl border border-white/12 text-xs font-semibold">✨ Gemini</button>
-            <button type="button" role="tab" aria-selected="false" data-ai-provider="openai" class="ai-provider-btn tap-btn py-2 px-2 rounded-xl border border-white/12 text-xs font-semibold text-amber-100/80">⚡ OpenAI / API</button>
-            <button type="button" role="tab" aria-selected="false" data-ai-provider="anthropic" class="ai-provider-btn tap-btn py-2 px-2 rounded-xl border border-white/12 text-xs font-semibold text-amber-100/80">🧠 Claude</button>
-          </div>
-        </div>
-
-        <!-- Quick Endpoint Presets (Shown for OpenAI-Compatible) -->
-        <div id="ai-openai-presets-wrap" class="hidden space-y-1.5">
-          <span class="text-xs font-semibold uppercase tracking-wider text-amber-100/70 block">Quick Presets (OpenAI-Compatible)</span>
-          <div class="flex flex-wrap gap-1.5">
-            <button type="button" data-ai-preset="openai" class="ai-preset-btn tap-btn px-2.5 py-1 rounded-full bg-white/[0.08] border border-white/12 text-xs font-medium text-amber-50">OpenAI</button>
-            <button type="button" data-ai-preset="openrouter" class="ai-preset-btn tap-btn px-2.5 py-1 rounded-full bg-white/[0.08] border border-white/12 text-xs font-medium text-amber-50">OpenRouter</button>
-            <button type="button" data-ai-preset="groq" class="ai-preset-btn tap-btn px-2.5 py-1 rounded-full bg-white/[0.08] border border-white/12 text-xs font-medium text-amber-50">Groq</button>
-            <button type="button" data-ai-preset="deepseek" class="ai-preset-btn tap-btn px-2.5 py-1 rounded-full bg-white/[0.08] border border-white/12 text-xs font-medium text-amber-50">DeepSeek</button>
-            <button type="button" data-ai-preset="ollama" class="ai-preset-btn tap-btn px-2.5 py-1 rounded-full bg-white/[0.08] border border-white/12 text-xs font-medium text-amber-50">Ollama (Local)</button>
-          </div>
-        </div>
-
-        <!-- 2. Chat Model Name + Quick Chips -->
-        <div class="space-y-1.5">
-          <label for="ai-chat-model-input" class="text-xs font-semibold uppercase tracking-wider text-amber-100/70 block">Chat Model Name</label>
-          <input id="ai-chat-model-input" type="text" autocomplete="off" spellcheck="false" placeholder="e.g. gemini-3-flash-preview" class="w-full bg-white/[0.08] border border-white/15 focus:border-rose-400/70 focus:outline-none rounded-xl px-3 py-2 text-xs font-mono text-amber-50 placeholder-amber-100/45" />
-          <div id="ai-model-chips" class="flex flex-wrap gap-1"></div>
-        </div>
-
-        <!-- 3. Gemini Image Model Name (Shown when provider === gemini) -->
-        <div id="ai-image-model-wrap" class="space-y-1.5">
-          <label for="ai-image-model-input" class="text-xs font-semibold uppercase tracking-wider text-amber-100/70 block">Image Generation Model (Optional)</label>
-          <input id="ai-image-model-input" type="text" autocomplete="off" spellcheck="false" placeholder="gemini-3.1-flash-image" class="w-full bg-white/[0.08] border border-white/15 focus:border-rose-400/70 focus:outline-none rounded-xl px-3 py-2 text-xs font-mono text-amber-50 placeholder-amber-100/45" />
-        </div>
-
-        <!-- 4. API Base URL -->
-        <div id="ai-baseurl-wrap" class="space-y-1.5">
-          <div class="flex items-center justify-between">
-            <label for="ai-baseurl-input" class="text-xs font-semibold uppercase tracking-wider text-amber-100/70">API Base URL</label>
-            <span id="ai-baseurl-hint" class="text-xs text-amber-100/50">Optional override</span>
-          </div>
-          <input id="ai-baseurl-input" type="url" autocomplete="off" spellcheck="false" placeholder="https://generativelanguage.googleapis.com/v1beta" class="w-full bg-white/[0.08] border border-white/15 focus:border-rose-400/70 focus:outline-none rounded-xl px-3 py-2 text-xs font-mono text-amber-50 placeholder-amber-100/45" />
-        </div>
-
-        <!-- 5. Provider API Key -->
-        <div id="ai-apikey-wrap" class="space-y-1.5">
-          <div class="flex items-center justify-between gap-2">
-            <label for="apikey-input" class="text-xs font-semibold uppercase tracking-wider text-amber-100/70">API Key</label>
-            <span id="apikey-modal-status" class="text-xs font-mono text-emerald-200">Configured</span>
-          </div>
-          <p id="apikey-source-note" class="text-xs text-amber-100/65 leading-snug">Active key configured. Leave blank to keep current key, or paste a new key below.</p>
-          <div class="flex items-center gap-1.5">
-            <input id="apikey-input" type="password" autocomplete="off" spellcheck="false" placeholder="Paste API key (kept saved per provider)" class="flex-1 bg-white/[0.08] border border-white/15 focus:border-rose-400/70 focus:outline-none rounded-xl px-3 py-2 text-xs text-amber-50 placeholder-amber-100/45" />
-            <button id="btn-clear-provider-key" type="button" class="tap-btn shrink-0 px-2.5 py-2 rounded-xl bg-white/[0.07] border border-white/12 text-xs font-medium text-amber-100/85">Clear</button>
-          </div>
-        </div>
-
-        <!-- 6. Generation Parameters + Compact [tag] Mode -->
-        <div class="rounded-2xl border border-white/10 bg-white/[0.03] p-3 space-y-2.5">
-          <span class="text-xs font-semibold uppercase tracking-wider text-amber-100/70 block">Model Parameters</span>
-          <div class="space-y-1">
-            <div class="flex justify-between text-xs text-amber-100/80"><label for="ai-temp-slider">Temperature (Creativity)</label><span id="ai-temp-val" class="font-mono text-rose-200">0.85</span></div>
-            <input id="ai-temp-slider" type="range" min="0" max="1.5" step="0.05" value="0.85" class="w-full" />
-          </div>
-          <div class="space-y-1">
-            <div class="flex justify-between text-xs text-amber-100/80"><label for="ai-tokens-slider">Max Output Tokens</label><span id="ai-tokens-val" class="font-mono text-rose-200">600</span></div>
-            <input id="ai-tokens-slider" type="range" min="256" max="2048" step="64" value="600" class="w-full" />
-          </div>
-          <div class="space-y-1 pt-1">
-            <span class="text-xs text-amber-100/80 block">Prompt Mode (Compact ~180t [tag] for 1B–3B local LLMs)</span>
-            <div class="grid grid-cols-3 gap-1" role="group" aria-label="Prompt profile">
-              <button type="button" data-prompt-profile="auto" class="ai-prompt-profile-btn tap-btn active py-1.5 rounded-xl border border-white/15 text-xs font-semibold">Auto</button>
-              <button type="button" data-prompt-profile="full" class="ai-prompt-profile-btn tap-btn py-1.5 rounded-xl border border-white/15 text-xs font-semibold text-amber-100/75">Full JSON</button>
-              <button type="button" data-prompt-profile="compact" class="ai-prompt-profile-btn tap-btn py-1.5 rounded-xl border border-white/15 text-xs font-semibold text-amber-100/75">Compact [tag]</button>
-            </div>
-          </div>
-          <button id="btn-toggle-deep-appraisal" type="button" role="switch" aria-checked="false" class="tap-btn w-full pt-1 flex items-center justify-between gap-2 text-left">
-            <span class="text-xs text-amber-100/80">2-Pass Deep Appraisal (extra cloud call for subtle sarcasm)</span>
-            <span id="deep-appraisal-track" class="toggle-track shrink-0" aria-hidden="true"><span class="toggle-thumb"></span></span>
-          </button>
-          <div class="space-y-1 pt-1">
-            <label for="ai-custom-prompt" class="text-xs text-amber-100/80 block">Extra Persona / Language Instructions (Optional)</label>
-            <textarea id="ai-custom-prompt" rows="2" maxlength="500" placeholder="e.g. Speak in casual Indonesian-English mix, or help me drill Biology flashcards..." class="w-full bg-white/[0.08] border border-white/15 focus:border-rose-400/70 focus:outline-none rounded-xl px-3 py-2 text-xs text-amber-50 placeholder-amber-100/45 resize-none"></textarea>
-          </div>
-        </div>
-
-        <!-- Live Connection Test Status -->
-        <div id="ai-test-result" role="status" aria-live="polite" class="hidden p-2.5 rounded-xl border text-xs leading-snug"></div>
-      </div>
-
-      <!-- Modal Footer Actions -->
-      <div class="px-4 py-3 border-t border-white/10 bg-black/25 grid grid-cols-3 gap-1.5">
-        <button id="btn-test-ai" type="button" class="tap-btn py-2 px-2 rounded-xl bg-white/[0.08] border border-white/15 text-xs font-semibold text-amber-50">Test</button>
-        <button id="btn-reset-ai" type="button" class="tap-btn py-2 px-2 rounded-xl bg-white/[0.06] border border-white/12 text-xs font-medium text-amber-100/80">Defaults</button>
-        <button id="btn-save-ai" type="button" class="tap-btn py-2 px-2 rounded-xl bg-rose-500/40 border border-rose-300/50 text-xs font-semibold text-white">Save</button>
-      </div>
-    </div>
-  </div>
+  <!-- Dynamic Modals Root (mounted cleanly by src/ui/secondaryModals.js) -->
+  <div id="modals-root"></div>
 
   <!-- ======================================================================= -->
   <!-- MAIN THREE.JS + MOBILE 2.5D + GEMINI API MODULE                         -->

@@ -11,6 +11,7 @@ const distDir = path.join(rootDir, 'dist');
 const htmlPath = path.join(publicDir, 'index.html');
 const entryModulePath = path.join(rootDir, 'src', 'main.js');
 const tailwindCssPath = path.join(publicDir, 'vendor', 'tailwind.css');
+const appCssPath = path.join(publicDir, 'styles', 'app.css');
 const refPath = path.join(publicDir, 'assets', 'reference.jpg');
 const portraitsDir = path.join(publicDir, 'assets', 'portraits');
 
@@ -32,11 +33,16 @@ html = html.replace(moduleScriptTag, () => `<script type="module">\n${bundledJs}
 // 1. Switch from self-hosted proxy to native Gemini Canvas-only runtime (const apiKey = "" injection)
 html = html.replace('<html lang="en" data-api-proxy="/api/gemini">', '<html lang="en" data-canvas-only="true">');
 
-// 2. Inline precompiled Tailwind CSS (keeps zero runtime Tailwind CDN dependency)
+// 2. Inline precompiled Tailwind CSS (keeps zero runtime Tailwind CDN dependency) & extracted app.css
 const tailwindLink = '<link rel="stylesheet" href="./vendor/tailwind.css" />';
 if (html.includes(tailwindLink) && fs.existsSync(tailwindCssPath)) {
   const css = fs.readFileSync(tailwindCssPath, 'utf8');
   html = html.replace(tailwindLink, () => `<style id="tailwind-compiled">${css}</style>`);
+}
+const appCssLink = '<link rel="stylesheet" href="./styles/app.css" />';
+if (html.includes(appCssLink) && fs.existsSync(appCssPath)) {
+  const appCss = fs.readFileSync(appCssPath, 'utf8');
+  html = html.replace(appCssLink, () => `<style id="app-styles">\n${appCss}</style>`);
 }
 
 // 3. Rewrite local vendor Three.js importmap paths to pinned jsDelivr r160 for standalone single-file HTML

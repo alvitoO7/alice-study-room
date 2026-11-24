@@ -1,6 +1,8 @@
 import { EXPRESSIONS, PLUTCHIK_EXPRESSIONS, EXPRESSION_MAP } from '../character/aliceCatalog.js';
 import { state, appHooks } from '../character/statePersistence.js';
 import { AbyssalLoFiAudioEngine } from './abyssalLoFiAudio.js';
+import { ABYSSAL_CHORD_PROGRESSIONS, LOFI_CHANNELS, normalizeLofiChannel } from './lofiChannels.js';
+export { ABYSSAL_CHORD_PROGRESSIONS, LOFI_CHANNELS, normalizeLofiChannel };
 
 // =========================================================================
 // 6. ABYSSAL v3 LO-FI & VOICE ENGINE (Rhodes + 0.85s Dorm Reverb + Ducking + 13 Clips)
@@ -69,7 +71,7 @@ export class MobileCozyAudio extends AbyssalLoFiAudioEngine {
 
     const rateJitter = 0.975 + Math.random() * 0.05;
     const rate = Math.max(0.82, Math.min(1.22, (resolved.playbackRate || 1.0) * rateJitter));
-    const vol = Math.max(0.05, Math.min(1.0, Number(state.voiceVolume ?? 0.85)));
+    const vol = Math.max(0.05, Math.min(1.0, Number(this.voiceVolume ?? state.voiceVolume ?? 0.85)));
 
     this.stopVoice();
 

@@ -9,6 +9,7 @@ import {
 } from '../character/aliceCatalog.js';
 import {
   state,
+  appHooks,
   MAX_CHAT_LOG,
   MAX_CHAT_HISTORY,
   MAX_MEMORIES,
@@ -63,7 +64,8 @@ import {
   getEmotionKinetics,
   spawnEmotionParticles,
 } from '../scene/studyRoomV2.js';
-import { showToast } from './roomAndStudioUI.js';
+import { normalizeChatDetent } from './chatSheetLayout.js';
+import { showToast } from './toastAndOverlaysUI.js';
 
 export function updateChatStatusUI() {
   const badge = document.getElementById('chat-mode-badge');
@@ -106,11 +108,15 @@ export function scrollChatToBottom() {
 
 export function applyChatExpandedUI() {
   const sheet = document.getElementById('sheet-chat');
-  const expandBtn = document.getElementById('btn-expand-chat');
+  const dragHandle = document.getElementById('chat-drag-handle');
+  const detentLbl = document.getElementById('chat-detent-label');
   const fmtBar = document.getElementById('chat-format-bar');
   const sideBySide = isSideBySideLandscape();
   const vv = window.visualViewport;
   const inputFocused = Boolean(chatInput && document.activeElement === chatInput);
+  const detent = normalizeChatDetent(state.chatDetent, Boolean(state.chatExpanded));
+  state.chatDetent = detent;
+  state.chatExpanded = detent === 'expanded';
 
   if (sheet) {
     sheet.classList.toggle('landscape-expanded', sideBySide && state.chatExpanded);
@@ -131,6 +137,7 @@ export function applyChatExpandedUI() {
         windowHeight: window.innerHeight,
         visualViewportHeight: vv?.height || window.innerHeight,
         visualViewportOffsetTop: vv?.offsetTop || 0,
+        chatDetent: detent,
         chatExpanded: state.chatExpanded,
         inputFocused: state.activeSheet === 'chat' && inputFocused,
       });
@@ -142,12 +149,13 @@ export function applyChatExpandedUI() {
     }
   }
   syncLayoutOrientationClass();
-  if (expandBtn) {
-    expandBtn.textContent = state.chatExpanded ? '⤡' : '⤢';
-    expandBtn.setAttribute('aria-pressed', String(state.chatExpanded));
-    expandBtn.setAttribute('aria-label', state.chatExpanded ? 'Compact chat view' : 'Expand chat view');
-    expandBtn.classList.toggle('bg-rose-500/30', state.chatExpanded);
-    expandBtn.classList.toggle('border-rose-300/50', state.chatExpanded);
+
+  const labelText = sideBySide
+    ? (state.chatExpanded ? 'Wide' : 'Side')
+    : (detent === 'compact' ? 'Compact' : detent === 'expanded' ? 'Full' : 'Half');
+  if (detentLbl) detentLbl.textContent = labelText;
+  if (dragHandle) {
+    dragHandle.setAttribute('aria-label', `Chat panel size: ${labelText}. Drag or tap to resize`);
   }
   if (fmtBar) {
     fmtBar.classList.toggle('hidden', !state.chatExpanded);
@@ -738,25 +746,29 @@ export function renderAiSettingsModal() {
   if (promptEl) promptEl.value = aiSettingsDraft.customSystemPrompt || '';
 }
 
-export function openAiSettingsModal() {
-  const m = document.getElementById('ai-settings-modal');
-  if (!m) return;
+export function prepareAiSettingsDraft() {
   aiSettingsDraft = cloneAiConfig(aiConfig);
   const testBox = document.getElementById('ai-test-result');
   if (testBox) {
     testBox.classList.add('hidden');
     testBox.textContent = '';
   }
+  return aiSettingsDraft;
+}
+
+export function openAiSettingsModal() {
+  prepareAiSettingsDraft();
+  if (typeof appHooks.openSettingsModal === 'function') {
+    appHooks.openSettingsModal('ai');
+    return;
+  }
   renderAiSettingsModal();
-  m.classList.remove('hidden');
-  m.classList.add('flex');
 }
 
 export function closeAiSettingsModal() {
-  const m = document.getElementById('ai-settings-modal');
-  if (!m) return;
-  m.classList.add('hidden');
-  m.classList.remove('flex');
+  if (typeof appHooks.closeSettingsModal === 'function') {
+    appHooks.closeSettingsModal();
+  }
 }
 
 export function updateMemoryBadgeUI() {
@@ -916,18 +928,17 @@ export function renderMemoryModal() {
 }
 
 export function openMemoryModal() {
-  const m = document.getElementById('memory-modal');
-  if (!m) return;
+  if (typeof appHooks.openSettingsModal === 'function') {
+    appHooks.openSettingsModal('memory');
+    return;
+  }
   renderMemoryModal();
-  m.classList.remove('hidden');
-  m.classList.add('flex');
 }
 
 export function closeMemoryModal() {
-  const m = document.getElementById('memory-modal');
-  if (!m) return;
-  m.classList.add('hidden');
-  m.classList.remove('flex');
+  if (typeof appHooks.closeSettingsModal === 'function') {
+    appHooks.closeSettingsModal();
+  }
 }
 
 export function applyRestoredControlsUI() {

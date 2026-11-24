@@ -1,0 +1,464 @@
+// ============================================================================
+// Secondary Modals & 4-Category Settings Hub Markup (Extracted from index.html)
+// - Mounts #selfie-preview-modal, #schedule-modal, and unified #settings-modal
+//   (Character | AI / APIs | Audio / Visual | Memory & Backup) into #modals-root
+// - Preserves every control ID, aria attribute, and form label idempotently.
+// ============================================================================
+
+export function buildSecondaryModalsMarkup() {
+  return `
+  <!-- SELFIE PREVIEW MODAL (Tap Download OR Long-Press to Save to Photos!) -->
+  <div id="selfie-preview-modal" role="dialog" aria-modal="true" aria-labelledby="selfie-preview-title" class="fixed inset-0 z-[60] hidden items-center justify-center p-4 bg-black/80 backdrop-blur-md">
+    <div class="glass-surface rounded-3xl p-4 w-full max-w-xs flex flex-col items-center gap-3 border border-amber-200/20">
+      <div class="w-full flex items-center justify-between">
+        <span id="selfie-preview-title" class="text-xs font-semibold text-amber-50">📸 9:16 Selfie Captured</span>
+        <button id="btn-close-selfie-preview" type="button" aria-label="Close selfie preview" class="tap-btn w-7 h-7 rounded-full bg-white/10 text-xs text-white flex items-center justify-center">✕</button>
+      </div>
+      <div class="w-full max-h-[60dvh] rounded-2xl overflow-hidden border border-white/20 bg-black flex items-center justify-center">
+        <img id="selfie-preview-img" src="" alt="Alice 9:16 Selfie" class="w-full h-auto max-h-[60dvh] object-contain select-auto" style="-webkit-touch-callout: default;" />
+      </div>
+      <p class="text-xs text-amber-100/75 text-center leading-snug">
+        Tap <strong>Download PNG</strong> below, or <strong>long-press the photo</strong> to save straight to your Camera Roll.
+      </p>
+      <div class="w-full grid grid-cols-2 gap-2">
+        <button id="btn-retake-selfie" type="button" class="tap-btn py-2.5 rounded-xl bg-white/10 text-xs font-semibold text-amber-50">Retake</button>
+        <a id="btn-download-selfie" href="#" download="alice-selfie-9x16.png" class="tap-btn py-2.5 rounded-xl bg-gradient-to-r from-rose-600 to-rose-500 text-xs font-semibold text-white text-center">Download PNG</a>
+      </div>
+    </div>
+  </div>
+
+  <!-- 3-PART WEEKLY SCHEDULE MODAL -->
+  <div id="schedule-modal" role="dialog" aria-modal="true" aria-labelledby="schedule-modal-title" class="fixed inset-0 z-[55] hidden items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
+    <div class="glass-surface rounded-3xl w-full max-w-md max-h-[82dvh] flex flex-col overflow-hidden border border-amber-200/20">
+      <div class="px-4 py-3.5 border-b border-white/10 flex items-center justify-between">
+        <div>
+          <h2 id="schedule-modal-title" class="text-sm font-semibold text-amber-50 flex items-center gap-1.5">📓 Alice's 3-Part Schedule</h2>
+          <p id="schedule-clock-meta" class="text-xs text-amber-100/65 mt-0.5">Live clock • Tap any day to apply its vibe</p>
+        </div>
+        <button id="btn-close-schedule" type="button" aria-label="Close weekly schedule" class="tap-btn w-8 h-8 rounded-full bg-white/10 text-xs text-white flex items-center justify-center">✕</button>
+      </div>
+
+      <div class="px-4 pt-3 space-y-2">
+        <div class="flex items-center gap-1.5">
+          <button id="btn-toggle-autoschedule" type="button" role="switch" aria-checked="true" class="tap-btn flex-1 min-w-0 px-3 py-2 rounded-2xl border border-white/15 bg-white/[0.04] flex items-center justify-between gap-2 text-left">
+            <div class="min-w-0">
+              <div class="text-xs font-semibold text-amber-50">🕒 Auto-Follow Clock</div>
+              <div class="text-xs text-amber-100/60 leading-snug">Updates outfit, mood &amp; lights at 05:00 &amp; 17:00</div>
+            </div>
+            <span id="autoschedule-toggle-track" class="toggle-track on shrink-0" aria-hidden="true"><span class="toggle-thumb"></span></span>
+          </button>
+          <button id="btn-sync-schedule-now" type="button" class="tap-btn shrink-0 px-3 py-2.5 rounded-2xl bg-emerald-500/20 border border-emerald-300/35 text-xs font-semibold text-emerald-100 whitespace-nowrap" title="Apply current time slot now">Sync Now</button>
+        </div>
+      </div>
+
+      <div class="px-4 pt-2.5 flex gap-1.5" role="tablist" aria-label="Schedule period">
+        <button type="button" role="tab" aria-selected="true" data-sched-tab="evening" class="sched-tab tap-btn active flex-1 py-2 rounded-xl text-xs font-semibold border border-white/10">🌙 Evenings</button>
+        <button type="button" role="tab" aria-selected="false" data-sched-tab="morning" class="sched-tab tap-btn flex-1 py-2 rounded-xl text-xs font-semibold border border-white/10 text-amber-100/75">☀️ Weekdays</button>
+        <button type="button" role="tab" aria-selected="false" data-sched-tab="weekend" class="sched-tab tap-btn flex-1 py-2 rounded-xl text-xs font-semibold border border-white/10 text-amber-100/75">🌤️ Weekends</button>
+      </div>
+
+      <div id="schedule-content" class="p-4 overflow-y-auto custom-scroll space-y-2 text-xs"></div>
+    </div>
+  </div>
+
+  <!-- UNIFIED 4-CATEGORY SETTINGS HUB (Character | AI / APIs | Audio / Visual | Memory) -->
+  <div id="settings-modal" role="dialog" aria-modal="true" aria-labelledby="settings-modal-title" class="fixed inset-0 settings-backdrop hidden items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
+    <div class="glass-surface settings-modal-shell rounded-3xl w-full max-w-md flex flex-col overflow-hidden border border-rose-300/25">
+      <div class="px-4 pt-3.5 pb-3 border-b border-white/10 space-y-2.5 shrink-0">
+        <div class="flex items-center justify-between gap-2">
+          <div class="min-w-0">
+            <h2 id="settings-modal-title" class="text-sm font-semibold text-amber-50 flex items-center gap-1.5 truncate">⚙️ Settings &amp; Studio Hub</h2>
+            <p id="settings-modal-subtitle" class="text-xs text-amber-100/65 mt-0.5 truncate">Character, AI providers, Audio/Graphics &amp; Backup</p>
+          </div>
+          <button id="btn-close-settings" type="button" aria-label="Close settings hub" class="tap-btn w-8 h-8 rounded-full bg-white/10 text-xs text-white flex items-center justify-center shrink-0">✕</button>
+        </div>
+
+        <div class="settings-tabs-grid" role="tablist" aria-label="Settings categories">
+          <button type="button" role="tab" aria-selected="false" data-settings-tab="character" class="settings-tab-btn tap-btn">
+            <span aria-hidden="true">👩🏻</span><span>Character</span>
+          </button>
+          <button type="button" role="tab" aria-selected="true" data-settings-tab="ai" class="settings-tab-btn tap-btn active">
+            <span aria-hidden="true">🤖</span><span>AI / APIs</span>
+          </button>
+          <button type="button" role="tab" aria-selected="false" data-settings-tab="av" class="settings-tab-btn tap-btn">
+            <span aria-hidden="true">🎛️</span><span>Audio / GFX</span>
+          </button>
+          <button type="button" role="tab" aria-selected="false" data-settings-tab="memory" class="settings-tab-btn tap-btn">
+            <span aria-hidden="true">🧠</span><span>Memory</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- TAB 1: CHARACTER & COMPANION OVERVIEW -->
+      <div id="settings-panel-character" role="tabpanel" class="hidden p-4 overflow-y-auto custom-scroll space-y-3.5 text-xs flex-1">
+        <div class="rounded-2xl border border-rose-300/25 bg-white/[0.04] p-3.5 space-y-2.5">
+          <div class="flex items-center gap-3">
+            <div class="w-12 h-12 rounded-2xl bg-gradient-to-br from-rose-600/80 to-rose-900 border border-rose-200/35 flex items-center justify-center text-xl overflow-hidden shrink-0">
+              <img id="settings-char-thumb" src="" alt="" class="hidden w-full h-full object-cover" />
+              <span id="settings-char-emoji">👩🏻</span>
+            </div>
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-1.5">
+                <span id="settings-char-name" class="text-sm font-semibold text-amber-50 truncate">Alice</span>
+                <span id="settings-char-outfit-pill" class="px-2 py-0.5 rounded-full bg-white/10 text-xs text-rose-200 shrink-0">Red Turtleneck</span>
+              </div>
+              <div id="settings-char-meta" class="text-xs text-amber-100/70 mt-0.5 truncate">Built-in Companion • Face Locked</div>
+            </div>
+          </div>
+          <p id="settings-char-persona-preview" class="text-xs text-amber-100/75 leading-relaxed bg-black/20 rounded-xl px-3 py-2">
+            Warm, attentive study partner with 37 expressions and custom photo &amp; voice pack support.
+          </p>
+        </div>
+
+        <div class="space-y-2">
+          <span class="text-xs font-semibold uppercase tracking-wider text-amber-100/70 block">Companion Studios &amp; Schedule</span>
+          <button id="btn-settings-open-face" type="button" class="tap-btn w-full py-2.5 px-3.5 rounded-2xl bg-rose-500/18 border border-rose-300/35 flex items-center justify-between text-xs font-semibold text-amber-50">
+            <span>🔒 Open Face Lock &amp; 37-Pose Studio</span>
+            <span class="text-rose-200">→</span>
+          </button>
+          <button id="btn-settings-open-voice" type="button" class="tap-btn w-full py-2.5 px-3.5 rounded-2xl bg-white/[0.06] border border-white/15 flex items-center justify-between text-xs font-semibold text-amber-50">
+            <span>🎙️ Open Voice Pack &amp; 37 Emotion Clips</span>
+            <span class="text-amber-200">→</span>
+          </button>
+          <button id="btn-settings-open-schedule" type="button" class="tap-btn w-full py-2.5 px-3.5 rounded-2xl bg-white/[0.06] border border-amber-200/20 flex items-center justify-between text-xs font-semibold text-amber-50">
+            <span>📓 Manage 3-Part Weekly Schedule</span>
+            <span id="settings-schedule-summary" class="text-xs font-mono text-emerald-200">Auto</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- TAB 2: AI / APIs SETTINGS -->
+      <div id="settings-panel-ai" role="tabpanel" class="flex-1 min-h-0 flex flex-col overflow-hidden">
+        <div class="p-4 overflow-y-auto custom-scroll space-y-3.5 text-xs flex-1">
+          <div id="ai-canvas-runtime-banner" class="hidden rounded-2xl border border-emerald-300/25 bg-emerald-500/10 p-3 flex items-center justify-between gap-2">
+            <div>
+              <div class="font-semibold text-emerald-100">Gemini Canvas Runtime Active</div>
+              <div class="text-xs text-emerald-100/75 mt-0.5">Chat &amp; portrait generation authenticate automatically via Canvas.</div>
+            </div>
+            <span class="shrink-0 px-2 py-0.5 rounded-full bg-emerald-400/20 border border-emerald-300/35 text-xs font-mono text-emerald-100">Canvas</span>
+          </div>
+
+          <div id="ai-profiles-card" class="rounded-2xl border border-white/10 bg-white/[0.03] p-3 space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-semibold uppercase tracking-wider text-amber-100/75">📁 Saved API Profiles</span>
+              <span id="ai-profiles-count" class="text-xs font-mono text-rose-200">0 / 20</span>
+            </div>
+            <div id="ai-profiles-list" class="space-y-1.5"></div>
+            <div class="flex items-center gap-1.5 pt-1">
+              <label for="ai-profile-name-input" class="sr-only">Profile name</label>
+              <input id="ai-profile-name-input" type="text" maxlength="40" autocomplete="off" placeholder="Profile name (e.g. OpenRouter RP, Groq Fast)..." class="flex-1 bg-white/[0.08] border border-white/15 focus:border-rose-400/70 focus:outline-none rounded-xl px-3 py-2 text-xs text-amber-50 placeholder-amber-100/45" />
+              <button id="btn-save-ai-profile" type="button" class="tap-btn shrink-0 px-3 py-2 rounded-xl bg-emerald-500/25 border border-emerald-300/40 text-xs font-semibold text-emerald-100">Save Profile</button>
+            </div>
+          </div>
+
+          <div id="ai-provider-section" class="space-y-1.5">
+            <span class="text-xs font-semibold uppercase tracking-wider text-amber-100/70 block">Provider</span>
+            <div class="grid grid-cols-3 gap-1.5" role="tablist" aria-label="AI Provider">
+              <button type="button" role="tab" aria-selected="true" data-ai-provider="gemini" class="ai-provider-btn tap-btn active py-2 px-2 rounded-xl border border-white/12 text-xs font-semibold">✨ Gemini</button>
+              <button type="button" role="tab" aria-selected="false" data-ai-provider="openai" class="ai-provider-btn tap-btn py-2 px-2 rounded-xl border border-white/12 text-xs font-semibold text-amber-100/80">⚡ OpenAI / API</button>
+              <button type="button" role="tab" aria-selected="false" data-ai-provider="anthropic" class="ai-provider-btn tap-btn py-2 px-2 rounded-xl border border-white/12 text-xs font-semibold text-amber-100/80">🧠 Claude</button>
+            </div>
+          </div>
+
+          <div id="ai-openai-presets-wrap" class="hidden space-y-1.5">
+            <span class="text-xs font-semibold uppercase tracking-wider text-amber-100/70 block">Quick Presets (OpenAI-Compatible)</span>
+            <div class="flex flex-wrap gap-1.5">
+              <button type="button" data-ai-preset="openai" class="ai-preset-btn tap-btn px-2.5 py-1 rounded-full bg-white/[0.08] border border-white/12 text-xs font-medium text-amber-50">OpenAI</button>
+              <button type="button" data-ai-preset="openrouter" class="ai-preset-btn tap-btn px-2.5 py-1 rounded-full bg-white/[0.08] border border-white/12 text-xs font-medium text-amber-50">OpenRouter</button>
+              <button type="button" data-ai-preset="groq" class="ai-preset-btn tap-btn px-2.5 py-1 rounded-full bg-white/[0.08] border border-white/12 text-xs font-medium text-amber-50">Groq</button>
+              <button type="button" data-ai-preset="deepseek" class="ai-preset-btn tap-btn px-2.5 py-1 rounded-full bg-white/[0.08] border border-white/12 text-xs font-medium text-amber-50">DeepSeek</button>
+              <button type="button" data-ai-preset="ollama" class="ai-preset-btn tap-btn px-2.5 py-1 rounded-full bg-white/[0.08] border border-white/12 text-xs font-medium text-amber-50">Ollama (Local)</button>
+            </div>
+          </div>
+
+          <div class="space-y-1.5">
+            <label for="ai-chat-model-input" class="text-xs font-semibold uppercase tracking-wider text-amber-100/70 block">Chat Model Name</label>
+            <input id="ai-chat-model-input" type="text" autocomplete="off" spellcheck="false" placeholder="e.g. gemini-3-flash-preview" class="w-full bg-white/[0.08] border border-white/15 focus:border-rose-400/70 focus:outline-none rounded-xl px-3 py-2 text-xs font-mono text-amber-50 placeholder-amber-100/45" />
+            <div id="ai-model-chips" class="flex flex-wrap gap-1"></div>
+          </div>
+
+          <div id="ai-image-model-wrap" class="space-y-1.5">
+            <label for="ai-image-model-input" class="text-xs font-semibold uppercase tracking-wider text-amber-100/70 block">Image Generation Model (Optional)</label>
+            <input id="ai-image-model-input" type="text" autocomplete="off" spellcheck="false" placeholder="gemini-3.1-flash-image" class="w-full bg-white/[0.08] border border-white/15 focus:border-rose-400/70 focus:outline-none rounded-xl px-3 py-2 text-xs font-mono text-amber-50 placeholder-amber-100/45" />
+          </div>
+
+          <div id="ai-baseurl-wrap" class="space-y-1.5">
+            <div class="flex items-center justify-between">
+              <label for="ai-baseurl-input" class="text-xs font-semibold uppercase tracking-wider text-amber-100/70">API Base URL</label>
+              <span id="ai-baseurl-hint" class="text-xs text-amber-100/50">Optional override</span>
+            </div>
+            <input id="ai-baseurl-input" type="url" autocomplete="off" spellcheck="false" placeholder="https://generativelanguage.googleapis.com/v1beta" class="w-full bg-white/[0.08] border border-white/15 focus:border-rose-400/70 focus:outline-none rounded-xl px-3 py-2 text-xs font-mono text-amber-50 placeholder-amber-100/45" />
+          </div>
+
+          <div id="ai-apikey-wrap" class="space-y-1.5">
+            <div class="flex items-center justify-between gap-2">
+              <label for="apikey-input" class="text-xs font-semibold uppercase tracking-wider text-amber-100/70">API Key</label>
+              <span id="apikey-modal-status" class="text-xs font-mono text-emerald-200">Configured</span>
+            </div>
+            <p id="apikey-source-note" class="text-xs text-amber-100/65 leading-snug">Active key configured. Leave blank to keep current key, or paste a new key below.</p>
+            <div class="flex items-center gap-1.5">
+              <input id="apikey-input" type="password" autocomplete="off" spellcheck="false" placeholder="Paste API key (kept saved per provider)" class="flex-1 bg-white/[0.08] border border-white/15 focus:border-rose-400/70 focus:outline-none rounded-xl px-3 py-2 text-xs text-amber-50 placeholder-amber-100/45" />
+              <button id="btn-clear-provider-key" type="button" class="tap-btn shrink-0 px-2.5 py-2 rounded-xl bg-white/[0.07] border border-white/12 text-xs font-medium text-amber-100/85">Clear</button>
+            </div>
+          </div>
+
+          <div class="rounded-2xl border border-white/10 bg-white/[0.03] p-3 space-y-2.5">
+            <span class="text-xs font-semibold uppercase tracking-wider text-amber-100/70 block">Model Parameters</span>
+            <div class="space-y-1">
+              <div class="flex justify-between text-xs text-amber-100/80"><label for="ai-temp-slider">Temperature (Creativity)</label><span id="ai-temp-val" class="font-mono text-rose-200">0.85</span></div>
+              <input id="ai-temp-slider" type="range" min="0" max="1.5" step="0.05" value="0.85" class="w-full" />
+            </div>
+            <div class="space-y-1">
+              <div class="flex justify-between text-xs text-amber-100/80"><label for="ai-tokens-slider">Max Output Tokens</label><span id="ai-tokens-val" class="font-mono text-rose-200">600</span></div>
+              <input id="ai-tokens-slider" type="range" min="256" max="2048" step="64" value="600" class="w-full" />
+            </div>
+            <div class="space-y-1 pt-1">
+              <span class="text-xs text-amber-100/80 block">Prompt Mode (Compact ~180t [tag] for 1B–3B local LLMs)</span>
+              <div class="grid grid-cols-3 gap-1" role="group" aria-label="Prompt profile">
+                <button type="button" data-prompt-profile="auto" class="ai-prompt-profile-btn tap-btn active py-1.5 rounded-xl border border-white/15 text-xs font-semibold">Auto</button>
+                <button type="button" data-prompt-profile="full" class="ai-prompt-profile-btn tap-btn py-1.5 rounded-xl border border-white/15 text-xs font-semibold text-amber-100/75">Full JSON</button>
+                <button type="button" data-prompt-profile="compact" class="ai-prompt-profile-btn tap-btn py-1.5 rounded-xl border border-white/15 text-xs font-semibold text-amber-100/75">Compact [tag]</button>
+              </div>
+            </div>
+            <button id="btn-toggle-deep-appraisal" type="button" role="switch" aria-checked="false" class="tap-btn w-full pt-1 flex items-center justify-between gap-2 text-left">
+              <span class="text-xs text-amber-100/80">2-Pass Deep Appraisal (extra cloud call for subtle sarcasm)</span>
+              <span id="deep-appraisal-track" class="toggle-track shrink-0" aria-hidden="true"><span class="toggle-thumb"></span></span>
+            </button>
+            <div class="space-y-1 pt-1">
+              <label for="ai-custom-prompt" class="text-xs text-amber-100/80 block">Extra Persona / Language Instructions (Optional)</label>
+              <textarea id="ai-custom-prompt" rows="2" maxlength="500" placeholder="e.g. Speak in casual Indonesian-English mix, or help me drill Biology flashcards..." class="w-full bg-white/[0.08] border border-white/15 focus:border-rose-400/70 focus:outline-none rounded-xl px-3 py-2 text-xs text-amber-50 placeholder-amber-100/45 resize-none"></textarea>
+            </div>
+          </div>
+
+          <div id="ai-test-result" role="status" aria-live="polite" class="hidden p-2.5 rounded-xl border text-xs leading-snug"></div>
+        </div>
+
+        <div class="px-4 py-3 border-t border-white/10 bg-black/25 grid grid-cols-3 gap-1.5 shrink-0">
+          <button id="btn-test-ai" type="button" class="tap-btn py-2 px-2 rounded-xl bg-white/[0.08] border border-white/15 text-xs font-semibold text-amber-50">Test</button>
+          <button id="btn-reset-ai" type="button" class="tap-btn py-2 px-2 rounded-xl bg-white/[0.06] border border-white/12 text-xs font-medium text-amber-100/80">Defaults</button>
+          <button id="btn-save-ai" type="button" class="tap-btn py-2 px-2 rounded-xl bg-rose-500/40 border border-rose-300/50 text-xs font-semibold text-white">Save</button>
+        </div>
+      </div>
+
+      <!-- TAB 3: AUDIO / GRAPHICS / TELEMETRY HUB -->
+      <div id="settings-panel-av" role="tabpanel" class="hidden p-4 overflow-y-auto custom-scroll space-y-3.5 text-xs flex-1">
+        <!-- 4-Bus Unified Audio Mixer -->
+        <div class="rounded-2xl border border-white/15 bg-white/[0.04] p-3 space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-semibold uppercase tracking-wider text-amber-100/75">🎵 4-Bus Audio Mixer</span>
+            <button id="btn-toggle-music-mixer" type="button" role="switch" aria-checked="true" class="tap-btn px-2.5 py-1 rounded-full border border-white/15 flex items-center gap-2 text-xs font-semibold text-amber-50">
+              <span>Lo-Fi Music</span>
+              <span id="music-mixer-track" class="toggle-track on shrink-0" aria-hidden="true"><span class="toggle-thumb"></span></span>
+            </button>
+          </div>
+
+          <div class="space-y-1">
+            <div class="flex justify-between text-xs text-amber-100/80">
+              <label for="slider-music-vol">Music Volume</label>
+              <span id="val-music-vol" class="font-mono text-rose-200">50%</span>
+            </div>
+            <input id="slider-music-vol" type="range" min="0" max="1" step="0.05" value="0.50" class="w-full" />
+          </div>
+
+          <div class="space-y-1.5">
+            <span class="text-xs text-amber-100/70 block">Lo-Fi Channel</span>
+            <div class="lofi-channel-row" role="group" aria-label="Lo-Fi Music Channel">
+              <button type="button" data-lofi-channel="auto" class="lofi-channel-btn tap-btn active px-2.5 py-1 rounded-full border border-white/15 text-xs font-medium">✨ Auto Vibe</button>
+              <button type="button" data-lofi-channel="rainy_jazz" class="lofi-channel-btn tap-btn px-2.5 py-1 rounded-full border border-white/15 text-xs font-medium">🎷 Rainy Jazz</button>
+              <button type="button" data-lofi-channel="sunny_campus" class="lofi-channel-btn tap-btn px-2.5 py-1 rounded-full border border-white/15 text-xs font-medium">☀️ Sunny Campus</button>
+              <button type="button" data-lofi-channel="golden_chill" class="lofi-channel-btn tap-btn px-2.5 py-1 rounded-full border border-white/15 text-xs font-medium">🌇 Golden Chill</button>
+              <button type="button" data-lofi-channel="midnight_focus" class="lofi-channel-btn tap-btn px-2.5 py-1 rounded-full border border-white/15 text-xs font-medium">🌙 Midnight Focus</button>
+            </div>
+          </div>
+
+          <div class="space-y-1 pt-2 border-t border-white/10">
+            <div class="flex items-center justify-between text-xs text-amber-100/80">
+              <label for="slider-rain-vol">Rain Ambience</label>
+              <div class="flex items-center gap-2">
+                <button id="btn-mixer-rain-mode" type="button" class="tap-btn px-2 py-0.5 rounded-full bg-white/10 border border-white/15 text-xs font-medium text-amber-100">Rain: <span id="mixer-rain-mode-label">AUTO</span></button>
+                <span id="val-rain-vol" class="font-mono text-rose-200">70%</span>
+              </div>
+            </div>
+            <input id="slider-rain-vol" type="range" min="0" max="1" step="0.05" value="0.70" class="w-full" />
+          </div>
+
+          <div class="space-y-1 pt-2 border-t border-white/10">
+            <div class="flex items-center justify-between text-xs text-amber-100/80">
+              <label for="slider-mixer-voice-vol">Companion Voice</label>
+              <div class="flex items-center gap-2">
+                <button id="btn-toggle-voice-mixer" type="button" role="switch" aria-checked="true" class="tap-btn px-2 py-0.5 rounded-full bg-white/10 border border-white/15 text-xs font-medium text-amber-100"><span id="voice-mixer-label">ON</span></button>
+                <span id="val-mixer-voice-vol" class="font-mono text-rose-200">85%</span>
+              </div>
+            </div>
+            <input id="slider-mixer-voice-vol" type="range" min="0.1" max="1" step="0.05" value="0.85" class="w-full" />
+          </div>
+
+          <div class="space-y-1 pt-2 border-t border-white/10">
+            <div class="flex justify-between text-xs text-amber-100/80">
+              <label for="slider-foley-vol">Desk Foley &amp; SFX</label>
+              <span id="val-foley-vol" class="font-mono text-rose-200">75%</span>
+            </div>
+            <input id="slider-foley-vol" type="range" min="0" max="1" step="0.05" value="0.75" class="w-full" />
+          </div>
+        </div>
+
+        <!-- Intent-Based Graphics Quality Preset -->
+        <div class="rounded-2xl border border-white/15 bg-white/[0.04] p-3 space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-semibold uppercase tracking-wider text-amber-100/75">✨ Graphics Quality</span>
+            <span id="quality-capability-note" class="text-xs font-mono text-emerald-200 truncate">Auto · Adaptive HDR</span>
+          </div>
+          <div class="quality-preset-grid" role="radiogroup" aria-label="Graphics quality preset">
+            <button type="button" role="radio" aria-checked="true" data-quality-preset="auto" class="quality-preset-card tap-btn active">
+              <div class="text-xs font-semibold text-amber-50">Auto (Recommended)</div>
+              <div class="text-xs text-amber-100/65 mt-0.5">60 FPS adaptive HDR &amp; cache</div>
+            </button>
+            <button type="button" role="radio" aria-checked="false" data-quality-preset="lite" class="quality-preset-card tap-btn">
+              <div class="text-xs font-semibold text-amber-50">Lite (Low-RAM)</div>
+              <div class="text-xs text-amber-100/65 mt-0.5">Fast Direct • 6 VRAM slots</div>
+            </button>
+            <button type="button" role="radio" aria-checked="false" data-quality-preset="balanced" class="quality-preset-card tap-btn">
+              <div class="text-xs font-semibold text-amber-50">Balanced HDR</div>
+              <div class="text-xs text-amber-100/65 mt-0.5">2× MSAA • 10 VRAM slots</div>
+            </button>
+            <button type="button" role="radio" aria-checked="false" data-quality-preset="ultra" class="quality-preset-card tap-btn">
+              <div class="text-xs font-semibold text-amber-50">Ultra HDR</div>
+              <div class="text-xs text-amber-100/65 mt-0.5">4× MSAA Bloom • 18 slots</div>
+            </button>
+          </div>
+        </div>
+
+        <!-- Telemetry HUD Switch & Desktop Keyboard Shortcuts -->
+        <div class="rounded-2xl border border-white/15 bg-white/[0.04] p-3 space-y-2.5">
+          <button id="btn-toggle-telemetry" type="button" role="switch" aria-checked="false" class="tap-btn w-full flex items-center justify-between gap-2 text-left">
+            <div class="min-w-0">
+              <div class="text-xs font-semibold text-amber-50">📊 Engine Telemetry HUD</div>
+              <div class="text-xs text-amber-100/65 mt-0.5">Live FPS, DPR, draw calls, MSAA &amp; cache (toggle with H)</div>
+            </div>
+            <span id="telemetry-toggle-track" class="toggle-track shrink-0" aria-hidden="true"><span class="toggle-thumb"></span></span>
+          </button>
+
+          <div class="pt-2 border-t border-white/10 space-y-1.5">
+            <span class="text-xs font-semibold uppercase tracking-wider text-amber-100/70 block">Desktop Keyboard Controls</span>
+            <div class="shortcut-grid text-xs text-amber-100/80">
+              <div class="bg-black/20 rounded-xl px-2.5 py-1.5"><span class="font-mono text-rose-200">WASD / Arrows</span> Orbit &amp; Zoom</div>
+              <div class="bg-black/20 rounded-xl px-2.5 py-1.5"><span class="font-mono text-rose-200">1 / 2 / 3</span> Camera Presets</div>
+              <div class="bg-black/20 rounded-xl px-2.5 py-1.5"><span class="font-mono text-rose-200">R</span> Reset Camera</div>
+              <div class="bg-black/20 rounded-xl px-2.5 py-1.5"><span class="font-mono text-rose-200">M / H / Esc</span> Audio / HUD / Close</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 4: MEMORY & SESSION BACKUP -->
+      <div id="settings-panel-memory" role="tabpanel" class="hidden flex-1 min-h-0 flex flex-col overflow-hidden">
+        <div class="p-4 overflow-y-auto custom-scroll space-y-3.5 text-xs flex-1">
+          <p id="memory-session-meta" class="text-xs text-amber-100/65">Session auto-saves locally on this device</p>
+
+          <button id="btn-toggle-memory" type="button" role="switch" aria-checked="true" class="tap-btn w-full p-3 rounded-2xl border border-white/15 bg-white/[0.04] flex items-center justify-between gap-2.5 text-left">
+            <div class="min-w-0">
+              <div class="font-semibold text-amber-50">Auto-Remember From Chat</div>
+              <div class="text-xs text-amber-100/65 mt-0.5">Alice saves your name, goals, study topics &amp; preferences across restarts</div>
+            </div>
+            <span id="memory-toggle-track" class="toggle-track on shrink-0" aria-hidden="true"><span class="toggle-thumb"></span></span>
+          </button>
+
+          <form id="memory-add-form" class="flex items-center gap-1.5">
+            <input
+              id="memory-add-input"
+              type="text"
+              maxlength="140"
+              aria-label="Add a memory for Alice"
+              placeholder="Teach Alice something (e.g. My name is Alex, studying CS)..."
+              class="flex-1 bg-white/[0.08] border border-white/15 focus:border-rose-400/70 focus:outline-none rounded-xl px-3 py-2 text-xs text-amber-50 placeholder-amber-100/45"
+            />
+            <button type="submit" class="tap-btn shrink-0 px-3 py-2 rounded-xl bg-rose-500/35 border border-rose-300/45 text-xs font-semibold text-white">Add</button>
+          </form>
+
+          <div class="rounded-2xl border border-amber-300/20 bg-white/[0.04] overflow-hidden">
+            <button id="btn-toggle-mood-inspector" type="button" aria-expanded="false" aria-controls="mood-inspector-panel" class="tap-btn w-full px-3 py-2.5 flex items-center justify-between gap-2 text-left">
+              <div class="min-w-0">
+                <div class="font-semibold text-amber-50">🎛️ Inspect Mood State</div>
+                <div id="mood-inspector-summary" class="text-xs text-amber-100/60 mt-0.5 truncate">8-Axis Plutchik vector &amp; personality archetype</div>
+              </div>
+              <span id="mood-inspector-chevron" class="text-amber-100/60 shrink-0" aria-hidden="true">▾</span>
+            </button>
+            <div id="mood-inspector-panel" class="hidden px-3 pb-3 pt-2 border-t border-white/10 space-y-2.5">
+              <div id="mood-inspector-vad" class="text-xs font-mono text-amber-100/75 bg-black/25 rounded-xl px-2.5 py-1.5">User VAD: V 0.00 · A 0.00 · C 0.00 · neutral</div>
+              <div id="mood-inspector-bars" class="space-y-1.5"></div>
+              <div class="space-y-1.5 pt-1 border-t border-white/10">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-xs font-semibold uppercase tracking-wider text-amber-100/70">Personality Archetype</span>
+                  <button id="btn-reset-mood-baseline" type="button" class="tap-btn px-2 py-0.5 rounded-lg bg-white/10 border border-white/15 text-xs text-amber-50">↺ Reset Mood</button>
+                </div>
+                <div class="grid grid-cols-3 gap-1" role="group" aria-label="Personality archetype">
+                  <button type="button" data-archetype="cozy_study_buddy" class="archetype-btn tap-btn active py-1.5 px-1.5 rounded-xl border border-white/15 text-xs font-semibold">☕ Cozy Buddy</button>
+                  <button type="button" data-archetype="calm_counselor" class="archetype-btn tap-btn py-1.5 px-1.5 rounded-xl border border-white/15 text-xs font-semibold text-amber-100/75">🌿 Calm Guide</button>
+                  <button type="button" data-archetype="energetic_sidekick" class="archetype-btn tap-btn py-1.5 px-1.5 rounded-xl border border-white/15 text-xs font-semibold text-amber-100/75">⚡ Sidekick</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between">
+              <span id="memory-list-heading" class="text-xs font-semibold uppercase tracking-wider text-amber-100/70">What Alice Remembers</span>
+              <span id="memory-count-label" class="text-xs font-mono text-rose-200">0 / 40</span>
+            </div>
+            <div id="memory-list" class="space-y-1.5"></div>
+          </div>
+
+          <div class="p-3 rounded-2xl border border-white/15 bg-white/[0.04] space-y-2.5">
+            <div>
+              <div class="font-semibold text-amber-50">Export &amp; Import Session</div>
+              <div class="text-xs text-amber-100/60 mt-0.5">Save or restore memories, mood state, chat &amp; characters across devices</div>
+            </div>
+            <div class="grid grid-cols-2 gap-1.5">
+              <button id="btn-export-memory" type="button" class="tap-btn py-2 px-2.5 rounded-xl bg-rose-500/25 border border-rose-300/35 text-xs font-semibold text-rose-100">⬇ Export JSON</button>
+              <button id="btn-import-memory-file" type="button" class="tap-btn py-2 px-2.5 rounded-xl bg-white/[0.08] border border-white/15 text-xs font-semibold text-amber-50">⬆ Import File</button>
+            </div>
+            <input id="memory-import-file-input" type="file" accept=".json,application/json" class="hidden" />
+            <button id="btn-toggle-transfer-text" type="button" class="tap-btn w-full py-1.5 px-2.5 rounded-xl bg-white/[0.05] border border-white/10 text-xs font-medium text-amber-100/80 flex items-center justify-between">
+              <span>📋 Copy / Paste Backup JSON (Canvas-safe)</span>
+              <span id="transfer-text-chevron" class="text-amber-100/60">▾</span>
+            </button>
+            <div id="memory-transfer-panel" class="hidden space-y-2">
+              <textarea
+                id="memory-transfer-textarea"
+                rows="4"
+                spellcheck="false"
+                aria-label="Memory and session backup JSON"
+                placeholder="Click 'Copy JSON' to generate a backup, or paste an exported JSON backup here to restore..."
+                class="w-full bg-black/35 border border-white/15 focus:border-rose-400/70 focus:outline-none rounded-xl p-2.5 text-xs font-mono text-amber-50/90 placeholder-amber-100/45"
+              ></textarea>
+              <div class="grid grid-cols-2 gap-1.5">
+                <button id="btn-copy-memory-json" type="button" class="tap-btn py-1.5 px-2.5 rounded-xl bg-white/[0.08] border border-white/15 text-xs font-semibold text-amber-50">📋 Copy JSON</button>
+                <button id="btn-import-memory-text" type="button" class="tap-btn py-1.5 px-2.5 rounded-xl bg-emerald-500/25 border border-emerald-300/35 text-xs font-semibold text-emerald-100">📥 Load Pasted</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="px-4 py-3 border-t border-white/10 bg-black/25 grid grid-cols-2 gap-2 shrink-0">
+          <button id="btn-clear-chat" type="button" class="tap-btn py-2 px-3 rounded-xl bg-white/[0.08] border border-white/12 text-xs font-semibold text-amber-100/90">Clear Chat Only</button>
+          <button id="btn-reset-session" type="button" class="tap-btn py-2 px-3 rounded-xl bg-rose-500/20 border border-rose-300/35 text-xs font-semibold text-rose-200">Reset All Data</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  `;
+}
+
+export function mountSecondaryModals() {
+  if (typeof document === 'undefined') return false;
+  const root = document.getElementById('modals-root');
+  if (!root) return false;
+  if (root.dataset.mounted === '1' && document.getElementById('settings-modal')) {
+    return true;
+  }
+  root.innerHTML = buildSecondaryModalsMarkup();
+  root.dataset.mounted = '1';
+  return true;
+}
+
+mountSecondaryModals();

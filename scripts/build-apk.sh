@@ -38,6 +38,9 @@ mkdir -p "$BUILD_DIR/assets/www" "$BUILD_DIR/gen" "$BUILD_DIR/classes" "$BUILD_D
 # 2. Stage local web app assets & ES modules (zero CDN dependencies)
 cp -R "$ROOT_DIR/public/assets" "$BUILD_DIR/assets/www/assets"
 cp -R "$ROOT_DIR/public/vendor" "$BUILD_DIR/assets/www/vendor"
+if [[ -d "$ROOT_DIR/public/styles" ]]; then
+  cp -R "$ROOT_DIR/public/styles" "$BUILD_DIR/assets/www/styles"
+fi
 mkdir -p "$BUILD_DIR/assets/www/src"
 (cd "$ROOT_DIR/src" && find . -type f \( -name '*.js' -o -name '*.mjs' \) -print0 | while IFS= read -r -d '' f; do
   mkdir -p "$BUILD_DIR/assets/www/src/$(dirname "$f")"

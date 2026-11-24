@@ -11,29 +11,11 @@
 //  - Dedicated Voice Bus (ducking + subtle 5–8% dorm room reverb) + Tactile Prop Foley SFX
 // ============================================================================
 
-export const ABYSSAL_CHORD_PROGRESSIONS = {
-  evening: [
-    // Fmaj9 -> Em9 -> Dm9 -> Cmaj9 (warm rainy lo-fi jazz)
-    { bass: 87.31, notes: [174.61, 220.0, 261.63, 329.63, 392.0], mel: [523.25, 659.25, 587.33, 440.0] },
-    { bass: 82.41, notes: [164.81, 196.0, 246.94, 293.66, 369.99], mel: [493.88, 587.33, 659.25, 392.0] },
-    { bass: 73.42, notes: [146.83, 174.61, 220.0, 261.63, 329.63], mel: [440.0, 523.25, 587.33, 659.25] },
-    { bass: 65.41, notes: [130.81, 164.81, 196.0, 246.94, 293.66], mel: [523.25, 493.88, 392.0, 329.63] },
-  ],
-  morning: [
-    // Gmaj9 -> Dmaj7 -> Em9 -> Cmaj9 (bright sunlit felt piano)
-    { bass: 98.0, notes: [196.0, 246.94, 293.66, 369.99, 440.0], mel: [587.33, 739.99, 659.25, 493.88] },
-    { bass: 73.42, notes: [146.83, 220.0, 277.18, 329.63, 369.99], mel: [554.37, 587.33, 659.25, 440.0] },
-    { bass: 82.41, notes: [164.81, 196.0, 246.94, 293.66, 369.99], mel: [493.88, 587.33, 739.99, 659.25] },
-    { bass: 65.41, notes: [130.81, 196.0, 246.94, 293.66, 329.63], mel: [523.25, 587.33, 659.25, 493.88] },
-  ],
-  weekend: [
-    // Dmaj9 -> Bm9 -> Gmaj9 -> A13sus4 (dreamy golden sunset chillhop)
-    { bass: 73.42, notes: [146.83, 185.0, 220.0, 277.18, 329.63], mel: [554.37, 659.25, 587.33, 440.0] },
-    { bass: 61.74, notes: [123.47, 185.0, 220.0, 277.18, 293.66], mel: [493.88, 554.37, 587.33, 440.0] },
-    { bass: 98.0, notes: [196.0, 246.94, 293.66, 369.99, 440.0], mel: [587.33, 659.25, 739.99, 493.88] },
-    { bass: 110.0, notes: [164.81, 220.0, 293.66, 329.63, 369.99], mel: [554.37, 493.88, 440.0, 369.99] },
-  ],
-};
+import {
+  ABYSSAL_CHORD_PROGRESSIONS,
+  LOFI_CHANNELS,
+  normalizeLofiChannel,
+} from './lofiChannels.js';
 
 function _smoothParam(param, target, now, timeConst = 0.15) {
   if (!param) return;
@@ -64,9 +46,19 @@ export class AbyssalLoFiAudioEngine {
     this.defaultVoiceReverbWet = Math.max(0.0, Math.min(1.0, Number(opts.defaultVoiceReverbWet ?? 0.065)));
     this.rainHighpassHz = Math.max(320, Math.min(520, Number(opts.rainHighpassHz) || 410));
 
+    this.musicVolume = Math.max(0.0, Math.min(1.0, Number.isFinite(opts.musicVolume) ? Number(opts.musicVolume) : 0.50));
+    this.rainVolume = Math.max(0.0, Math.min(1.0, Number.isFinite(opts.rainVolume) ? Number(opts.rainVolume) : 0.70));
+    this.voiceVolume = Math.max(0.05, Math.min(1.0, Number.isFinite(opts.voiceVolume) ? Number(opts.voiceVolume) : 0.85));
+    this.foleyVolume = Math.max(0.0, Math.min(1.0, Number.isFinite(opts.foleyVolume) ? Number(opts.foleyVolume) : 0.75));
+    this.lofiChannel = normalizeLofiChannel(opts.lofiChannel || 'auto');
+
     this.ctx = null;
     this.musicMaster = null;        // Independent Lo-Fi music fade-in/out gain (0.0001 <-> 0.82)
     this.rainMaster = null;         // Independent Rain/nature fade-in/out gain (0.0001 <-> 0.88)
+    this.musicBusGain = null;       // Unified mixer Music bus volume trim (0.0..1.0)
+    this.rainBusGain = null;        // Unified mixer Rain bus volume trim (0.0..1.0)
+    this.foleyMaster = null;        // Unified mixer Foley SFX bus trim (0.0..1.0)
+    this.foleyReverbSend = null;    // Scaled reverb send for foley SFX
     this.master = null;             // Backward-compatible alias for musicMaster
     this.duckGain = null;           // Public ducking GainNode for layering playEmotionVoice()
     this.compressor = null;         // Shared master DynamicsCompressorNode -> ctx.destination
@@ -241,7 +233,7 @@ export class AbyssalLoFiAudioEngine {
     this.reverbLp.connect(this.reverbReturn);
     this.reverbReturn.connect(this.compressor);
 
-    // Independent Music & Rain buses feeding shared duckGain (voice ducking) -> compressor + cozy room reverb
+    // Independent Music & Rain buses + per-bus mixer trim feeding shared duckGain -> compressor + cozy room reverb
     this.musicMaster = ctx.createGain();
     this.musicMaster.gain.value = 0.0001;
     this.master = this.musicMaster;
@@ -249,14 +241,22 @@ export class AbyssalLoFiAudioEngine {
     this.rainMaster = ctx.createGain();
     this.rainMaster.gain.value = 0.0001;
 
+    this.musicBusGain = ctx.createGain();
+    this.musicBusGain.gain.value = this.musicVolume;
+
+    this.rainBusGain = ctx.createGain();
+    this.rainBusGain.gain.value = this.rainVolume;
+
     this.duckGain = ctx.createGain();
     this.duckGain.gain.value = 1.0;
 
     this.ambientReverbSend = ctx.createGain();
     this.ambientReverbSend.gain.value = 0.24;
 
-    this.musicMaster.connect(this.duckGain);
-    this.rainMaster.connect(this.duckGain);
+    this.musicMaster.connect(this.musicBusGain);
+    this.rainMaster.connect(this.rainBusGain);
+    this.musicBusGain.connect(this.duckGain);
+    this.rainBusGain.connect(this.duckGain);
     this.duckGain.connect(this.compressor);
     this.duckGain.connect(this.ambientReverbSend);
     this.ambientReverbSend.connect(this.convolver);
@@ -270,12 +270,83 @@ export class AbyssalLoFiAudioEngine {
     this.voiceInput.connect(this.voiceReverbSend);
     this.voiceReverbSend.connect(this.convolver);
 
+    // Dedicated tactile UI & Prop Foley SFX bus
+    this.foleyMaster = ctx.createGain();
+    this.foleyMaster.gain.value = this.foleyVolume;
+    this.foleyReverbSend = ctx.createGain();
+    this.foleyReverbSend.gain.value = 0.26;
+    this.foleyMaster.connect(this.compressor);
+    this.foleyMaster.connect(this.foleyReverbSend);
+    this.foleyReverbSend.connect(this.convolver);
+
     this.rainPanner = typeof ctx.createStereoPanner === 'function' ? ctx.createStereoPanner() : ctx.createGain();
     this.musicPanner = typeof ctx.createStereoPanner === 'function' ? ctx.createStereoPanner() : ctx.createGain();
     if (this.rainPanner.pan) this.rainPanner.pan.value = -0.35;
     if (this.musicPanner.pan) this.musicPanner.pan.value = 0.14;
     this.rainPanner.connect(this.rainMaster);
     this.musicPanner.connect(this.musicMaster);
+  }
+
+  setMusicVolume(v) {
+    this.musicVolume = Math.max(0.0, Math.min(1.0, Number.isFinite(Number(v)) ? Number(v) : 0.50));
+    if (this.ctx && this.musicBusGain) {
+      _smoothParam(this.musicBusGain.gain, this.musicVolume, this.ctx.currentTime, 0.04);
+    }
+    return this.musicVolume;
+  }
+
+  setRainVolume(v) {
+    this.rainVolume = Math.max(0.0, Math.min(1.0, Number.isFinite(Number(v)) ? Number(v) : 0.70));
+    if (this.ctx && this.rainBusGain) {
+      _smoothParam(this.rainBusGain.gain, this.rainVolume, this.ctx.currentTime, 0.04);
+    }
+    return this.rainVolume;
+  }
+
+  setVoiceVolume(v) {
+    this.voiceVolume = Math.max(0.05, Math.min(1.0, Number.isFinite(Number(v)) ? Number(v) : 0.85));
+    return this.voiceVolume;
+  }
+
+  setFoleyVolume(v) {
+    this.foleyVolume = Math.max(0.0, Math.min(1.0, Number.isFinite(Number(v)) ? Number(v) : 0.75));
+    if (this.ctx && this.foleyMaster) {
+      _smoothParam(this.foleyMaster.gain, this.foleyVolume, this.ctx.currentTime, 0.04);
+    }
+    return this.foleyVolume;
+  }
+
+  setVolumes(vols = {}) {
+    if (!vols || typeof vols !== 'object') return this.getVolumes();
+    if (vols.musicVolume !== undefined) this.setMusicVolume(vols.musicVolume);
+    if (vols.rainVolume !== undefined) this.setRainVolume(vols.rainVolume);
+    if (vols.voiceVolume !== undefined) this.setVoiceVolume(vols.voiceVolume);
+    if (vols.foleyVolume !== undefined) this.setFoleyVolume(vols.foleyVolume);
+    return this.getVolumes();
+  }
+
+  getVolumes() {
+    return {
+      musicVolume: this.musicVolume,
+      rainVolume: this.rainVolume,
+      voiceVolume: this.voiceVolume,
+      foleyVolume: this.foleyVolume,
+    };
+  }
+
+  _getActiveChannelSpec() {
+    return LOFI_CHANNELS[this.lofiChannel] || LOFI_CHANNELS.auto;
+  }
+
+  setLofiChannel(channelId = 'auto') {
+    const next = normalizeLofiChannel(channelId);
+    if (this.lofiChannel === next) return next;
+    this.lofiChannel = next;
+    this._syncAtmosphereAudioParams();
+    if (this.playing && !this.pausedForVisibility) {
+      this._restartChordTimer();
+    }
+    return this.lofiChannel;
   }
 
   getVoiceBus() {
@@ -286,6 +357,7 @@ export class AbyssalLoFiAudioEngine {
       voiceInput: this.voiceInput,
       voiceReverbSend: this.voiceReverbSend,
       reverbSend: this.reverbSend,
+      foleyMaster: this.foleyMaster,
       convolver: this.convolver,
       compressor: this.compressor,
     };
@@ -455,13 +527,14 @@ export class AbyssalLoFiAudioEngine {
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
     const rain = this._resolveRainTarget();
+    const chan = this._getActiveChannelSpec();
     if (this.rainPlaying && this.rainFilter && this.rainGain) {
       _smoothParam(this.rainFilter.frequency, rain.freq, now, 0.45);
       _smoothParam(this.rainGain.gain, rain.gain, now, 0.45);
     }
     if (this.playing && this.vinylGain) {
       const baseVinyl = this.mode === 'evening' ? 0.042 : 0.018;
-      _smoothParam(this.vinylGain.gain, baseVinyl * this.affectiveProfile.vinylScale, now, 0.5);
+      _smoothParam(this.vinylGain.gain, baseVinyl * this.affectiveProfile.vinylScale * (chan.vinylMult || 1), now, 0.5);
     }
   }
 
@@ -484,7 +557,9 @@ export class AbyssalLoFiAudioEngine {
 
   _playBar() {
     if (!this.playing || this.pausedForVisibility || !this.ctx || this.ctx.state !== 'running') return;
-    const prog = ABYSSAL_CHORD_PROGRESSIONS[this.mode] || ABYSSAL_CHORD_PROGRESSIONS.evening;
+    const chan = this._getActiveChannelSpec();
+    const progKey = chan.progressionKey || this.mode;
+    const prog = ABYSSAL_CHORD_PROGRESSIONS[progKey] || ABYSSAL_CHORD_PROGRESSIONS.evening;
     const chord = prog[this.chordIdx % prog.length];
     this.chordIdx++;
     const t0 = this.ctx.currentTime + 0.06;
@@ -499,12 +574,13 @@ export class AbyssalLoFiAudioEngine {
       this._playRhodesVoice(freq, t0 + strum, 3.9, vel);
     });
 
-    // Sparse dreamy upper melody sparkle
-    if (Math.random() < this.affectiveProfile.melodyChance) {
+    // Sparse dreamy upper melody sparkle weighted by affective profile and active Lo-Fi channel
+    const melProb = Math.min(0.95, this.affectiveProfile.melodyChance * (chan.melodyMult ?? 1.0));
+    if (Math.random() < melProb) {
       const m1 = chord.mel[Math.floor(Math.random() * chord.mel.length)];
       this._playRhodesVoice(m1, t0 + 1.35 + Math.random() * 0.35, 2.1, 0.026, true);
     }
-    if (Math.random() < this.affectiveProfile.melodyChance * 0.7) {
+    if (Math.random() < melProb * 0.7) {
       const m2 = chord.mel[Math.floor(Math.random() * chord.mel.length)];
       this._playRhodesVoice(m2, t0 + 2.65 + Math.random() * 0.35, 1.8, 0.022, true);
     }
@@ -515,7 +591,9 @@ export class AbyssalLoFiAudioEngine {
       clearInterval(this.chordTimer);
       this.chordTimer = null;
     }
-    this.chordTimer = setInterval(() => this._playBar(), this.affectiveProfile.tempoMs || 4300);
+    const chan = this._getActiveChannelSpec();
+    const tempo = Math.round((this.affectiveProfile.tempoMs || 4300) * (chan.tempoScale || 1.0));
+    this.chordTimer = setInterval(() => this._playBar(), tempo);
   }
 
   /**
@@ -762,11 +840,12 @@ export class AbyssalLoFiAudioEngine {
     tineGain.gain.linearRampToValueAtTime?.(peakGain * (isMelody ? 0.38 : 0.24), startTime + 0.008);
     tineGain.gain.exponentialRampToValueAtTime?.(0.0001, startTime + 0.28);
 
+    const chan = this._getActiveChannelSpec();
     const lp = ctx.createBiquadFilter();
     lp.type = 'lowpass';
-    const startCutoff = (this.mode === 'morning' ? 2800 : 1850) * this.affectiveProfile.lpScale;
+    const startCutoff = (this.mode === 'morning' ? 2800 : 1850) * this.affectiveProfile.lpScale * (chan.lpMult || 1);
     lp.frequency.setValueAtTime?.(startCutoff, startTime);
-    lp.frequency.exponentialRampToValueAtTime?.(Math.max(480, 720 * this.affectiveProfile.lpScale), startTime + duration);
+    lp.frequency.exponentialRampToValueAtTime?.(Math.max(480, 720 * this.affectiveProfile.lpScale * (chan.lpMult || 1)), startTime + duration);
 
     oscBody.connect(bodyGain);
     oscWarm.connect(warmGain);
@@ -919,6 +998,7 @@ export class AbyssalLoFiAudioEngine {
 
   playClick(freq = 640) {
     if (!this.unlockAndResume()) return;
+    if (this.foleyVolume <= 0.001) return;
     const now = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
     const g = this.ctx.createGain();
@@ -929,15 +1009,17 @@ export class AbyssalLoFiAudioEngine {
     g.gain.linearRampToValueAtTime?.(0.045, now + 0.008);
     g.gain.exponentialRampToValueAtTime?.(0.0008, now + 0.08);
     osc.connect(g);
-    g.connect(this.compressor || this.ctx.destination);
+    g.connect(this.foleyMaster || this.compressor || this.ctx.destination);
     osc.start(now);
     osc.stop(now + 0.09);
   }
 
   playLampSwitch(turningOn = true) {
     if (!this.unlockAndResume()) return;
+    if (this.foleyVolume <= 0.001) return;
     const ctx = this.ctx;
     const now = ctx.currentTime;
+    const dest = this.foleyMaster || this.compressor || ctx.destination;
     const buf = ctx.createBuffer(1, Math.max(32, Math.floor((ctx.sampleRate || 44100) * 0.025)), ctx.sampleRate || 44100);
     const d = buf.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (d.length * 0.22));
@@ -951,7 +1033,7 @@ export class AbyssalLoFiAudioEngine {
     ng.gain.value = 0.20;
     src.connect(bp);
     bp.connect(ng);
-    ng.connect(this.compressor || ctx.destination);
+    ng.connect(dest);
     src.start(now);
 
     const osc = ctx.createOscillator();
@@ -962,15 +1044,17 @@ export class AbyssalLoFiAudioEngine {
     g.gain.setValueAtTime?.(0.055, now);
     g.gain.exponentialRampToValueAtTime?.(0.0008, now + 0.055);
     osc.connect(g);
-    g.connect(this.compressor || ctx.destination);
+    g.connect(dest);
     osc.start(now);
     osc.stop(now + 0.06);
   }
 
   playMugClink() {
     if (!this.unlockAndResume()) return;
+    if (this.foleyVolume <= 0.001) return;
     const ctx = this.ctx;
     const now = ctx.currentTime;
+    const dest = this.foleyMaster || this.compressor || ctx.destination;
     [1380, 2120].forEach((f, idx) => {
       const osc = ctx.createOscillator();
       const g = ctx.createGain();
@@ -980,8 +1064,7 @@ export class AbyssalLoFiAudioEngine {
       g.gain.linearRampToValueAtTime?.(idx === 0 ? 0.042 : 0.024, now + 0.01);
       g.gain.exponentialRampToValueAtTime?.(0.0008, now + 0.22);
       osc.connect(g);
-      g.connect(this.compressor || ctx.destination);
-      if (this.reverbSend) g.connect(this.reverbSend);
+      g.connect(dest);
       osc.start(now + idx * 0.006);
       osc.stop(now + 0.24);
     });
@@ -1002,12 +1085,12 @@ export class AbyssalLoFiAudioEngine {
     g.gain.value = 0.048;
     src.connect(bp);
     bp.connect(g);
-    g.connect(this.compressor || ctx.destination);
+    g.connect(dest);
     src.start(now + 0.04);
   }
 
   playRadioTune() {
-    if (!this.ctx) return;
+    if (!this.ctx || this.foleyVolume <= 0.001) return;
     const ctx = this.ctx;
     const now = ctx.currentTime;
     const len = Math.max(64, Math.floor((ctx.sampleRate || 44100) * 0.26));
@@ -1029,14 +1112,16 @@ export class AbyssalLoFiAudioEngine {
     g.gain.value = 0.09;
     src.connect(bp);
     bp.connect(g);
-    g.connect(this.compressor || ctx.destination);
+    g.connect(this.foleyMaster || this.compressor || ctx.destination);
     src.start(now);
   }
 
   playClockChime() {
     if (!this.unlockAndResume()) return;
+    if (this.foleyVolume <= 0.001) return;
     const ctx = this.ctx;
     const now = ctx.currentTime;
+    const dest = this.foleyMaster || this.compressor || ctx.destination;
     [587.33, 440.0].forEach((f, i) => {
       const osc = ctx.createOscillator();
       const g = ctx.createGain();
@@ -1046,8 +1131,7 @@ export class AbyssalLoFiAudioEngine {
       g.gain.linearRampToValueAtTime?.(0.052, now + i * 0.18 + 0.02);
       g.gain.exponentialRampToValueAtTime?.(0.0006, now + i * 0.18 + 0.65);
       osc.connect(g);
-      g.connect(this.compressor || ctx.destination);
-      if (this.reverbSend) g.connect(this.reverbSend);
+      g.connect(dest);
       osc.start(now + i * 0.18);
       osc.stop(now + i * 0.18 + 0.70);
     });
@@ -1055,7 +1139,9 @@ export class AbyssalLoFiAudioEngine {
 
   playChime() {
     if (!this.unlockAndResume()) return;
+    if (this.foleyVolume <= 0.001) return;
     const now = this.ctx.currentTime;
+    const dest = this.foleyMaster || this.compressor || this.ctx.destination;
     [523.25, 659.25, 783.99].forEach((f, i) => {
       const osc = this.ctx.createOscillator();
       const g = this.ctx.createGain();
@@ -1065,8 +1151,7 @@ export class AbyssalLoFiAudioEngine {
       g.gain.linearRampToValueAtTime?.(0.042, now + i * 0.065 + 0.018);
       g.gain.exponentialRampToValueAtTime?.(0.0006, now + i * 0.065 + 0.36);
       osc.connect(g);
-      g.connect(this.compressor || this.ctx.destination);
-      if (this.reverbSend) g.connect(this.reverbSend);
+      g.connect(dest);
       osc.start(now + i * 0.065);
       osc.stop(now + i * 0.065 + 0.38);
     });
@@ -1074,6 +1159,7 @@ export class AbyssalLoFiAudioEngine {
 
   playShutter() {
     if (!this.unlockAndResume()) return;
+    if (this.foleyVolume <= 0.001) return;
     const now = this.ctx.currentTime;
     const sr = this.ctx.sampleRate || 44100;
     const buf = this.ctx.createBuffer(1, Math.max(32, Math.floor(sr * 0.075)), sr);
@@ -1087,7 +1173,7 @@ export class AbyssalLoFiAudioEngine {
     const g = ctxSafeGain(this.ctx, 0.22);
     src.connect(hp);
     hp.connect(g);
-    g.connect(this.compressor || this.ctx.destination);
+    g.connect(this.foleyMaster || this.compressor || this.ctx.destination);
     src.start(now);
   }
 }

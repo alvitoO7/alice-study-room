@@ -21,22 +21,26 @@ const appVersionCode = manifestXmlText.match(/android:versionCode="(\d+)"/)?.[1]
 const distHtmlPath = path.join(rootDir, 'dist', `alice_study_room_v${appVersionName}.html`);
 const distApkPath = path.join(rootDir, 'dist', `AliceStudyRoom-v${appVersionName}-vc${appVersionCode}.apk`);
 
+const publicCss = fs.readFileSync(path.join(rootDir, 'public', 'styles', 'app.css'), 'utf8');
 const publicHtml = fs.readFileSync(publicHtmlPath, 'utf8');
+const publicStyleAndHtml = `${publicHtml}\n${publicCss}`;
 const distHtml = fs.readFileSync(distHtmlPath, 'utf8');
 const { code: fullBundledSource, graph: appModuleGraph } = bundleEntryModule(
   path.join(rootDir, 'src', 'main.js'),
   { rootDir, includeExternalImports: true, verifySyntax: true }
 );
-const publicAppSource = `${publicHtml}\n${fullBundledSource}`;
+const publicAppSource = `${publicHtml}\n${publicCss}\n${fullBundledSource}`;
 
 const PURE_LOGIC_MODULES = [
   path.join(rootDir, 'src', 'engine', 'portraitCacheManager.js'),
   path.join(rootDir, 'src', 'engine', 'watchdog.js'),
   path.join(rootDir, 'src', 'character', 'aliceCatalog.js'),
+  path.join(rootDir, 'src', 'ui', 'chatSheetLayout.js'),
   path.join(rootDir, 'src', 'character', 'statePersistence.js'),
   path.join(rootDir, 'src', 'character', 'portraitPipeline.js'),
   path.join(rootDir, 'src', 'character', 'portraitStore.js'),
   path.join(rootDir, 'src', 'ai', 'providerEngine.js'),
+  path.join(rootDir, 'src', 'audio', 'lofiChannels.js'),
   path.join(rootDir, 'src', 'audio', 'abyssalLoFiAudio.js'),
   path.join(rootDir, 'src', 'audio', 'voiceAndLofiAudio.js'),
   path.join(rootDir, 'src', 'affective', 'chatMoodEngine.js'),
@@ -333,6 +337,18 @@ function loadRealAppHelpers({
       ALL_VOICE_SLOTS,
       resolveVoiceSlot,
       matchVoiceFilenameToKey,
+      GRAPHICS_QUALITY_PRESETS,
+      normalizeGraphicsQuality,
+      migrateLegacyGraphicsFlags,
+      resolveGraphicsQualitySettings,
+      migrateSessionPayload,
+      LOFI_CHANNELS,
+      normalizeLofiChannel,
+      CHAT_DETENTS,
+      normalizeChatDetent,
+      resolvePortraitDetentHeights,
+      resolveClosestChatDetent,
+      resolveNextChatDetent,
       ${controllerExports}
     };
   `;
@@ -899,9 +915,10 @@ test('Session persistence and long-term memory system (save, restore, dedup, off
   assert.equal(app2Wrap.exports.removeMemoryById(firstId), true);
   assert.equal(app2Wrap.exports.state.memories.length, 1);
 
-  // Memory modal ARIA check in HTML
-  assert.ok(publicHtml.includes('id="memory-modal" role="dialog" aria-modal="true"'), 'memory modal ARIA present');
-  assert.ok(publicHtml.includes('id="btn-toggle-memory" type="button" role="switch"'), 'memory switch ARIA present');
+  // Memory modal ARIA check in extracted Settings Hub
+  assert.ok(publicAppSource.includes('id="settings-modal" role="dialog" aria-modal="true"'), 'unified settings modal ARIA present');
+  assert.ok(publicAppSource.includes('id="settings-panel-memory" role="tabpanel"'), 'memory tabpanel ARIA present');
+  assert.ok(publicAppSource.includes('id="btn-toggle-memory" type="button" role="switch"'), 'memory switch ARIA present');
 });
 
 test('Multi-provider AI settings: Gemini custom model, OpenAI-compatible (with 400 response_format fallback), Anthropic Claude, and native Android HTTP bridge', async () => {
@@ -1034,9 +1051,10 @@ test('Multi-provider AI settings: Gemini custom model, OpenAI-compatible (with 4
   assert.equal(app.parseChatReply(deepseekRaw, 'hi', false).reply, 'Halo dari DeepSeek! ✨');
 
   // 6. AI Settings modal ARIA & labels check
-  assert.ok(publicHtml.includes('id="ai-settings-modal" role="dialog" aria-modal="true"'), 'AI settings modal ARIA present');
+  assert.ok(publicAppSource.includes('id="settings-modal" role="dialog" aria-modal="true"'), 'AI settings hub ARIA present');
+  assert.ok(publicAppSource.includes('id="settings-panel-ai" role="tabpanel"'), 'AI tabpanel ARIA present');
   for (const id of ['ai-chat-model-input', 'ai-image-model-input', 'ai-baseurl-input', 'apikey-input', 'ai-temp-slider', 'ai-tokens-slider', 'ai-custom-prompt']) {
-    assert.ok(publicHtml.includes(`<label for="${id}"`), `AI settings missing label for ${id}`);
+    assert.ok(publicAppSource.includes(`<label for="${id}"`), `AI settings missing label for ${id}`);
   }
 
   // 7. Malformed hybrid prose + unquoted JSON tail recovery (from non-Gemini models)
@@ -1182,7 +1200,7 @@ test('Expanded chat rich text formatter supports bold, italic, strike, code, new
   assert.ok(xss.includes('&lt;script&gt;'));
 
   // UI elements present in public/index.html
-  assert.ok(publicHtml.includes('id="btn-expand-chat"'), 'expand chat toggle button present');
+  assert.ok(publicHtml.includes('id="chat-drag-handle"'), 'draggable chat capsule handle present');
   assert.ok(publicHtml.includes('id="chat-format-bar"'), 'rich text format bar present');
   assert.ok(publicHtml.includes('<textarea') && publicHtml.includes('id="chat-input"'), 'multi-line textarea chat input present');
 });
@@ -1249,10 +1267,10 @@ test('Physical 3D Wall Clock & Calendar, date/time speech, automated weekly sche
   assert.ok(publicAppSource.includes("registerInteractable(wallTimeStationGroup, 'time_calendar')"), 'paired 3D clock & calendar registered as unified interactable');
   assert.ok(publicAppSource.includes('createVolumetricSunShafts(') && publicAppSource.includes('smoothstep(0.0, 0.22, vUv.x)'), 'sunShafts uses feathered IGN-dithered volumetric GLSL beams with no harsh rectangular edge');
   assert.ok(!publicHtml.includes('id="btn-top-clock"'), 'top HUD stays uncrowded without overlapping clock pill');
-  assert.ok(publicHtml.includes('id="autoschedule-toggle-track" class="toggle-track on shrink-0" aria-hidden="true"><span class="toggle-thumb"></span></span>'), 'auto-schedule toggle switch includes thumb knob');
-  assert.ok(publicHtml.includes('id="memory-toggle-track" class="toggle-track on shrink-0" aria-hidden="true"><span class="toggle-thumb"></span></span>'), 'memory toggle switch includes thumb knob');
-  assert.ok(publicHtml.includes('id="btn-toggle-autoschedule"'), 'auto-schedule switch present');
-  assert.ok(publicHtml.includes('id="btn-sync-schedule-now"'), 'sync schedule now button present');
+  assert.ok(publicAppSource.includes('id="autoschedule-toggle-track" class="toggle-track on shrink-0" aria-hidden="true"><span class="toggle-thumb"></span></span>'), 'auto-schedule toggle switch includes thumb knob');
+  assert.ok(publicAppSource.includes('id="memory-toggle-track" class="toggle-track on shrink-0" aria-hidden="true"><span class="toggle-thumb"></span></span>'), 'memory toggle switch includes thumb knob');
+  assert.ok(publicAppSource.includes('id="btn-toggle-autoschedule"'), 'auto-schedule switch present');
+  assert.ok(publicAppSource.includes('id="btn-sync-schedule-now"'), 'sync schedule now button present');
 });
 
 test('Voice Pack system: 13 bundled clips, 37 emotion slots with clean fallback, custom override, and filename matching', () => {
@@ -1425,9 +1443,9 @@ test('Side-by-side landscape layout detection (PC, tablet & mobile), CSS rules, 
   assert.equal(phonePortrait.exports.isCompactLandscape(), false);
   assert.equal(phonePortrait.exports.isPortraitViewport(), true);
 
-  assert.ok(publicHtml.includes('body.landscape-side .bottom-sheet'), 'general landscape side-by-side panel CSS present');
-  assert.ok(publicHtml.includes('body.landscape-side.sheet-open #bottom-nav'), 'general landscape centered left bottom nav CSS present');
-  assert.ok(publicHtml.includes('body.landscape-mobile .bottom-sheet'), 'compact mobile landscape panel CSS present');
+  assert.ok(publicStyleAndHtml.includes('body.landscape-side .bottom-sheet'), 'general landscape side-by-side panel CSS present');
+  assert.ok(publicStyleAndHtml.includes('body.landscape-side.sheet-open #bottom-nav'), 'general landscape centered left bottom nav CSS present');
+  assert.ok(publicStyleAndHtml.includes('body.landscape-mobile .bottom-sheet'), 'compact mobile landscape panel CSS present');
   assert.ok(publicAppSource.includes('function syncLayoutOrientationClass()'), 'orientation class synchronizer present');
 
   const srv = createAppServer({ apiKey: '' });
@@ -1521,7 +1539,7 @@ test('Memory/Session JSON Export & Import backup and Native Gemini Canvas-only H
   // 4. Verify single-file Canvas HTML build sets data-canvas-only="true", declares const apiKey = "", and includes Export/Import UI
   assert.ok(distHtml.includes('<html lang="en" data-canvas-only="true">'), 'dist single-file enables Gemini Canvas-only mode');
   assert.ok(distHtml.includes('const apiKey = "";'), 'dist single-file exposes const apiKey = "" for Canvas runtime injection');
-  for (const [name, html] of [['public/index.html', publicHtml], ['dist single-file', distHtml]]) {
+  for (const [name, html] of [['public/index.html + src/', publicAppSource], ['dist single-file', distHtml]]) {
     assert.ok(html.includes('id="btn-export-memory"'), `${name}: Export JSON button present`);
     assert.ok(html.includes('id="btn-import-memory-file"'), `${name}: Import File button present`);
     assert.ok(html.includes('id="memory-transfer-textarea"'), `${name}: Canvas-safe Copy/Paste JSON textarea present`);
@@ -1531,22 +1549,24 @@ test('Memory/Session JSON Export & Import backup and Native Gemini Canvas-only H
   }
 });
 
-test('Modular ES architecture: <1,500-line cap, acyclic graph, /src/ HTTP serving, and APK/single-file bundling', async () => {
-  // 1. public/index.html loads src/main.js and stays under the 1,500-line ceiling
+test('Modular ES architecture: <1,200-line headroom, acyclic graph, /src/ HTTP serving, and APK/single-file bundling', async () => {
+  // 1. public/index.html loads src/main.js and stays under the 850-line Milestone 4a target
   assert.ok(
     publicHtml.includes('<script type="module" src="./src/main.js"></script>'),
     'public/index.html loads modular entry point ./src/main.js'
   );
   const indexLineCount = publicHtml.split('\n').length;
-  assert.ok(indexLineCount < 1500, `public/index.html should stay < 1,500 lines (got ${indexLineCount})`);
+  assert.ok(indexLineCount < 850, `public/index.html should stay < 850 lines (got ${indexLineCount})`);
+  const cssLineCount = publicCss.split('\n').length;
+  assert.ok(cssLineCount < 1200, `public/styles/app.css should stay < 1,200 lines (got ${cssLineCount})`);
 
-  // 2. Module graph is strictly acyclic and every src/**/*.js module stays < 1,500 lines
+  // 2. Module graph is strictly acyclic and every src/**/*.js module stays < 1,200 lines
   const graph = collectModuleGraph(path.join(rootDir, 'src', 'main.js'), rootDir);
-  assert.ok(graph.order.length >= 12, `Expected modular split (>= 12 modules), found ${graph.order.length}`);
+  assert.ok(graph.order.length >= 20, `Expected modular split (>= 20 modules), found ${graph.order.length}`);
   for (const absPath of graph.order) {
     const rel = path.relative(rootDir, absPath);
     const lines = fs.readFileSync(absPath, 'utf8').split('\n').length;
-    assert.ok(lines < 1500, `${rel} exceeds 1,500-line cap (${lines} lines)`);
+    assert.ok(lines < 1200, `${rel} exceeds 1,200-line headroom (${lines} lines)`);
   }
 
   // 3. Single-file HTML bundles modules inline without referencing external ./src/main.js
@@ -2190,7 +2210,7 @@ test('Tolerant third-party API emotion parsing (pawan.krd), mobile chat scroll/k
 
   // 5. Mobile chat scroll/clipping & keyboard layout checks
   assert.ok(publicHtml.includes('id="chat-messages"') && publicHtml.includes('flex-1 min-h-0 overflow-y-auto'), '#chat-messages includes min-h-0 flex scroll fix');
-  assert.ok(publicHtml.includes('body.kb-open:not(.landscape-side) #bottom-nav'), 'kb-open CSS tucks bottom nav cleanly while keyboard is active');
+  assert.ok(publicStyleAndHtml.includes('body.kb-open:not(.landscape-side) #bottom-nav'), 'kb-open CSS tucks bottom nav cleanly while keyboard is active');
   const vendorCss = fs.readFileSync(path.join(rootDir, 'public', 'vendor', 'tailwind.css'), 'utf8');
   assert.ok(vendorCss.includes('.min-h-0{') && vendorCss.includes('.pb-4{'), 'vendor/tailwind.css includes .min-h-0 and .pb-4');
 
@@ -2453,10 +2473,11 @@ test('Zero-warp 2.5D portrait shader, 10/10 Window Sky shader & dual-mode (HDR &
 
   // 3. Test capture916SelfieFromComposer directly in BOTH Filmic HDR (bypassHDR: false) AND Fast Direct/Low-RAM (bypassHDR: true)
   const roomV2Raw = fs.readFileSync(path.join(rootDir, 'src', 'scene', 'studyRoomV2.js'), 'utf8');
-  const fnStart = roomV2Raw.indexOf('export function capture916SelfieFromComposer(');
-  const fnEnd = roomV2Raw.indexOf('\nexport function capture916SelfieDataUrl(');
-  assert.ok(fnStart >= 0 && fnEnd > fnStart, 'capture916SelfieFromComposer helper must exist in studyRoomV2.js');
-  const fnSrc = roomV2Raw.slice(fnStart, fnEnd).replace(/^export /, '');
+  assert.ok(roomV2Raw.includes('capture916SelfieFromComposer'), 'studyRoomV2.js re-exports capture916SelfieFromComposer');
+  const postProcRaw = fs.readFileSync(path.join(rootDir, 'src', 'engine', 'postProcessing.js'), 'utf8');
+  const fnStart = postProcRaw.indexOf('export function capture916SelfieFromComposer(');
+  assert.ok(fnStart >= 0, 'capture916SelfieFromComposer helper must exist in postProcessing.js');
+  const fnSrc = postProcRaw.slice(fnStart).replace(/^export /, '');
 
   const drawnFrames = [];
   const captureSandbox = {
@@ -2707,22 +2728,25 @@ test('AbyssalLoFiAudioEngine uses cozy 0.7-1.0s dorm reverb, 5-8% voice wet, dec
   if (audio.rainStopTimer) clearTimeout(audio.rainStopTimer);
 });
 
-test('Patch release versioned outputs (v2.8.1 / vc21), Milestones 1-8 docs, Idea Pool & strict <1,500-line acyclic module graph', () => {
+test('Milestone 4a pre-merge outputs (v2.9.0-beta / vc22), extracted app.css, Milestones 1-8 docs & <1,200-line acyclic module graph', () => {
   // 1. Exact versioned build files exist
-  assert.equal(path.basename(distHtmlPath), 'alice_study_room_v2.8.1.html');
-  assert.equal(path.basename(distApkPath), 'AliceStudyRoom-v2.8.1-vc21.apk');
+  assert.equal(path.basename(distHtmlPath), 'alice_study_room_v2.9.0-beta.html');
+  assert.equal(path.basename(distApkPath), 'AliceStudyRoom-v2.9.0-beta-vc22.apk');
   assert.ok(fs.existsSync(distHtmlPath), 'versioned single-file HTML must exist');
   assert.ok(fs.existsSync(distApkPath), 'versioned signed APK must exist');
 
-  // 2. Compact Room UI toggles present & public/index.html stays strictly < 1,500 lines
+  // 2. Room, Top HUD, Drag Chat & Telemetry IDs present + public/index.html stays < 850 lines
   const htmlLines = publicHtml.split('\n').length;
-  assert.ok(htmlLines < 1500, `public/index.html must stay < 1,500 lines (got ${htmlLines})`);
-  for (const id of ['room-toggle-rain', 'room-toggle-hdr', 'room-toggle-lowram']) {
+  assert.ok(htmlLines < 850, `public/index.html must stay < 850 lines (got ${htmlLines})`);
+  assert.ok(publicHtml.includes('href="./styles/app.css"'), 'public/index.html links extracted public/styles/app.css');
+  assert.ok(distHtml.includes('<style id="app-styles">'), 'dist single-file HTML inlines public/styles/app.css');
+  for (const id of ['room-toggle-rain', 'btn-room-open-av', 'btn-top-settings', 'chat-drag-handle', 'telemetry-hud']) {
     assert.ok(publicHtml.includes(`id="${id}"`), `public/index.html missing #${id}`);
   }
 
-  // 3. All v3 engine, shader, architecture, and audio modules are bundled into single-file HTML and APK
+  // 3. All engine, shader, architecture, audio & modular UI modules are bundled into single-file HTML and APK (< 1,200 lines each)
   const apkAscii = fs.readFileSync(distApkPath).toString('latin1');
+  assert.ok(apkAscii.includes('assets/www/styles/app.css'), 'APK bundles assets/www/styles/app.css');
   for (const rel of [
     'src/engine/portraitCacheManager.js',
     'src/engine/postProcessing.js',
@@ -2732,14 +2756,23 @@ test('Patch release versioned outputs (v2.8.1 / vc21), Milestones 1-8 docs, Idea
     'src/shaders/alice25DShader.js',
     'src/shaders/atmosphereShaders.js',
     'src/shaders/windowSkyShader.js',
+    'src/scene/roomPresets.js',
     'src/scene/studyRoomArchitecture.js',
     'src/scene/studyRoomV2.js',
+    'src/audio/lofiChannels.js',
     'src/audio/abyssalLoFiAudio.js',
+    'src/ui/secondaryModals.js',
+    'src/ui/chatSheetLayout.js',
+    'src/ui/toastAndOverlaysUI.js',
+    'src/ui/faceAndVoiceStudioUI.js',
+    'src/ui/roomAndStudioUI.js',
+    'src/ui/settingsAndBackupBindings.js',
+    'src/ui/eventBindings.js',
   ]) {
     assert.ok(distHtml.includes(`// --- Module: ${rel} ---`), `single-file HTML missing bundled module ${rel}`);
     assert.ok(apkAscii.includes(`assets/www/${rel}`), `APK missing module assets/www/${rel}`);
     const modLines = fs.readFileSync(path.join(rootDir, rel), 'utf8').split('\n').length;
-    assert.ok(modLines < 1500, `${rel} must stay < 1,500 lines (got ${modLines})`);
+    assert.ok(modLines < 1200, `${rel} must stay < 1,200 lines (got ${modLines})`);
   }
 
   // 4. CONTEXT.md & BACKLOG.md are harmonized to Milestones 1-8 + Idea Pool with Pre-Milestone Review gates on M4-M8
@@ -2909,11 +2942,13 @@ test('Stabilization Pass v2.8.0-beta.3: desktop Canvas stability, calendar ghost
 
   // 2. Mobile Calendar ghost-click protection: Monday auto-trigger is blocked during 450ms open guard, allowed afterward
   const catalogSrc = stripModuleSyntax(fs.readFileSync(path.join(rootDir, 'src', 'character', 'aliceCatalog.js'), 'utf8'));
+  const overlaysRaw = fs.readFileSync(path.join(rootDir, 'src', 'ui', 'toastAndOverlaysUI.js'), 'utf8');
+  const guardSliceStart = overlaysRaw.indexOf('export function armModalGhostClickGuard(');
+  assert.ok(guardSliceStart >= 0, 'armModalGhostClickGuard must exist in toastAndOverlaysUI.js');
   const roomUiRaw = fs.readFileSync(path.join(rootDir, 'src', 'ui', 'roomAndStudioUI.js'), 'utf8');
-  const guardSliceStart = roomUiRaw.indexOf('export function armModalGhostClickGuard(');
-  const guardSliceEnd = roomUiRaw.indexOf('\nexport function getPendingVoiceSlotKey(');
-  assert.ok(guardSliceStart >= 0 && guardSliceEnd > guardSliceStart);
-  const guardSliceSrc = stripModuleSyntax(roomUiRaw.slice(guardSliceStart, guardSliceEnd));
+  const schedStart = roomUiRaw.indexOf('export function openScheduleModal(');
+  assert.ok(schedStart >= 0, 'openScheduleModal must exist in roomAndStudioUI.js');
+  const guardSliceSrc = stripModuleSyntax(`${overlaysRaw.slice(guardSliceStart)}\n${roomUiRaw.slice(schedStart)}`);
 
   let fakeNowMs = 1000;
   let appliedDay = null;
@@ -2934,6 +2969,7 @@ test('Stabilization Pass v2.8.0-beta.3: desktop Canvas stability, calendar ghost
   const uiSandbox = {
     performance: { now: () => fakeNowMs },
     state: { uiCooldownUntil: 0, modalGhostGuardUntil: 0, lastAutoSlotId: '' },
+    mountSecondaryModals: () => false,
     document: {
       getElementById: (id) => (id === 'schedule-modal' ? schedModalEl : id === 'schedule-content' ? schedWrapEl : null),
       querySelectorAll: () => [],
@@ -2975,10 +3011,10 @@ test('Stabilization Pass v2.8.0-beta.3: desktop Canvas stability, calendar ghost
   assert.equal(appliedDay, 'Monday Evening', 'real user click after 450ms guard applies selected schedule day');
   assert.equal(modalHidden, true, 'schedule modal closes after real user selection');
 
-  const eventsSrc = fs.readFileSync(path.join(rootDir, 'src', 'ui', 'eventBindings.js'), 'utf8');
+  const settingsBindingsSrc = fs.readFileSync(path.join(rootDir, 'src', 'ui', 'settingsAndBackupBindings.js'), 'utf8');
   assert.ok(
-    eventsSrc.includes('schedModal?.addEventListener(\'click\'') && eventsSrc.includes('e.stopImmediatePropagation?.()'),
-    'eventBindings registers capture-phase click guard on #schedule-modal',
+    settingsBindingsSrc.includes('schedModalEl?.addEventListener(\'click\'') && settingsBindingsSrc.includes('e.stopImmediatePropagation?.()'),
+    'settingsAndBackupBindings registers capture-phase click guard on #schedule-modal',
   );
 
   // 3. Rim-safe mug steam (y = 0.922 > mug rim 0.902, depthTest: true, dedicated billowing puff)
@@ -3060,7 +3096,7 @@ test('Stabilization Pass v2.8.0 (vc20): decoupled generated-status/LRU persisten
   assert.equal(ex.expressionCache.has(ex.getCacheKey('red', 'happy', `base_${cid}`, cid)), false, 'happy evicted from VRAM');
   assert.equal(ex.expressionCache.hasGenerated(ex.getCacheKey('red', 'happy', `base_${cid}`, cid)), true, 'happy still tracked in generatedMap');
 
-  const uiRaw = fs.readFileSync(path.join(rootDir, 'src', 'ui', 'roomAndStudioUI.js'), 'utf8');
+  const uiRaw = fs.readFileSync(path.join(rootDir, 'src', 'ui', 'faceAndVoiceStudioUI.js'), 'utf8');
   const uiSliceStart = uiRaw.indexOf('export function renderPlutchikWheelSVG(');
   const uiSliceEnd = uiRaw.indexOf('\nexport function renderCharacterSwitcherUI(');
   assert.ok(uiSliceStart >= 0 && uiSliceEnd > uiSliceStart);
@@ -3095,6 +3131,7 @@ test('Stabilization Pass v2.8.0 (vc20): decoupled generated-status/LRU persisten
     ALL_EXPRESSIONS: ex.ALL_EXPRESSIONS,
     EXPRESSION_MAP: ex.EXPRESSION_MAP,
     state: ex.state,
+    appHooks: { setActiveSheet: () => {} },
     expressionCache: ex.expressionCache,
     getCacheKey: ex.getCacheKey,
     hasPrebuiltRedPortrait: ex.hasPrebuiltRedPortrait,
@@ -3104,7 +3141,6 @@ test('Stabilization Pass v2.8.0 (vc20): decoupled generated-status/LRU persisten
     selectExpression: ex.selectExpression,
     generateExpressionPortrait: ex.generateExpressionPortrait,
     audioEngine: { playClick() {} },
-    setActiveSheet: () => {},
     showToast: () => {},
     document: {
       createElement: (tag) => makeNode(tag),
@@ -3213,7 +3249,7 @@ test('v2.8.1 landscape resize fix: every renderer.setSize passes false, CSS owns
   const srcFiles = collectJsFiles(srcRoot);
   assert.ok(srcFiles.length >= 10, 'src module tree scanned');
 
-  let roomSetSizeCount = 0;
+  let engineSetSizeCount = 0;
   for (const file of srcFiles) {
     const code = fs.readFileSync(file, 'utf8');
     const rel = path.relative(rootDir, file);
@@ -3222,14 +3258,14 @@ test('v2.8.1 landscape resize fix: every renderer.setSize passes false, CSS owns
       const args = match[1].split(',').map((s) => s.trim()).filter(Boolean);
       assert.equal(args.length, 3, `${rel}: renderer.setSize(${match[1]}) must pass explicit 3rd argument (false)`);
       assert.equal(args[2], 'false', `${rel}: renderer.setSize(${match[1]}) must pass false so CSS width/height 100% owns display sizing`);
-      if (rel === 'src/scene/studyRoomV2.js') roomSetSizeCount += 1;
+      if (rel === 'src/scene/studyRoomV2.js' || rel === 'src/engine/postProcessing.js') engineSetSizeCount += 1;
     }
     assert.ok(
       !/\.domElement\.style\.(?:width|height)\b/.test(code),
       `${rel}: must never assign inline domElement.style.width/height`,
     );
   }
-  assert.ok(roomSetSizeCount >= 4, `expected >= 4 setSize(..., false) calls in src/scene/studyRoomV2.js, found ${roomSetSizeCount}`);
+  assert.ok(engineSetSizeCount >= 4, `expected >= 4 setSize(..., false) calls across studyRoomV2.js + postProcessing.js, found ${engineSetSizeCount}`);
 
   // Boot sequence in studyRoomV2.js sets DPR before setSize(..., false)
   const roomV2Src = fs.readFileSync(path.join(srcRoot, 'scene', 'studyRoomV2.js'), 'utf8');
@@ -3238,10 +3274,9 @@ test('v2.8.1 landscape resize fix: every renderer.setSize passes false, CSS owns
     'initThree initializes DPR then calls renderer.setSize(window.innerWidth, window.innerHeight, false)',
   );
 
-  // Public source HTML and single-file dist HTML share clean responsive canvas + compact landscape rules
-  const publicHtml = fs.readFileSync(path.join(rootDir, 'public', 'index.html'), 'utf8');
+  // Public source (HTML+CSS) and single-file dist HTML share clean responsive canvas + compact landscape rules
   const builtHtml = fs.existsSync(distHtmlPath) ? fs.readFileSync(distHtmlPath, 'utf8') : null;
-  for (const [label, html] of [['public/index.html', publicHtml], ...(builtHtml ? [[path.basename(distHtmlPath), builtHtml]] : [])]) {
+  for (const [label, html] of [['public HTML+CSS', publicStyleAndHtml], ...(builtHtml ? [[path.basename(distHtmlPath), builtHtml]] : [])]) {
     assert.match(
       html,
       /#canvas-container canvas\s*\{[\s\S]*?width:\s*100%;[\s\S]*?height:\s*100%;/,
@@ -3389,6 +3424,259 @@ test('v2.8.1 landscape resize fix: every renderer.setSize passes false, CSS owns
   assert.equal(canvasDom.height, Math.round(600 * deskDpr));
   assert.equal(canvasDom.style.height, '');
 });
+
+// =========================================================================
+// MILESTONE 4a (v2.9.0-beta) EVALUATION TESTS (Tests 40-42)
+// =========================================================================
+
+test('Milestone 4a: Intent-based Graphics Quality Presets (Auto/Lite/Balanced/Ultra), legacy migration & Telemetry HUD default OFF', () => {
+  const { exports: ex } = loadRealAppHelpers();
+
+  // 1. Preset matrix resolves cleanly across Desktop, Mobile & non-HDR fallback
+  const deskAuto = ex.resolveGraphicsQualitySettings('auto', { isMobile: false, hdrSupported: true });
+  assert.equal(deskAuto.preset, 'auto');
+  assert.equal(deskAuto.lowRamMode, false);
+  assert.equal(deskAuto.bypassHDR, false);
+  assert.equal(deskAuto.qualityTier, 0);
+  assert.equal(deskAuto.vramSlots, 18);
+
+  const mobAuto = ex.resolveGraphicsQualitySettings('auto', { isMobile: true, hdrSupported: true });
+  assert.equal(mobAuto.qualityTier, 1);
+  assert.equal(mobAuto.pixelBudget, 1_450_000);
+  assert.equal(mobAuto.vramSlots, 10);
+
+  const litePreset = ex.resolveGraphicsQualitySettings('lite', { isMobile: false, hdrSupported: true });
+  assert.equal(litePreset.lowRamMode, true);
+  assert.equal(litePreset.bypassHDR, true);
+  assert.equal(litePreset.qualityTier, 2);
+  assert.equal(litePreset.vramSlots, 6);
+
+  const balPreset = ex.resolveGraphicsQualitySettings('balanced', { isMobile: false, hdrSupported: true });
+  assert.equal(balPreset.qualityTier, 1);
+  assert.equal(balPreset.bypassHDR, false);
+  assert.equal(balPreset.vramSlots, 14);
+
+  const ultraPreset = ex.resolveGraphicsQualitySettings('ultra', { isMobile: true, hdrSupported: true });
+  assert.equal(ultraPreset.qualityTier, 0);
+  assert.equal(ultraPreset.bypassHDR, false);
+  assert.equal(ultraPreset.pixelBudget, 2_200_000);
+  assert.equal(ultraPreset.vramSlots, 18);
+
+  const noHdrFallback = ex.resolveGraphicsQualitySettings('ultra', { isMobile: false, hdrSupported: false });
+  assert.equal(noHdrFallback.bypassHDR, true, 'forces Direct mode when GPU lacks HalfFloat HDR');
+
+  // 2. SurvivalController.applyQualityPreset configures budget/DPR/tier cleanly
+  const ctrl = new ex.AbyssalSurvivalController({ isMobile: false, viewportWidth: 1440, viewportHeight: 900 });
+  const liteRes = ctrl.applyQualityPreset('lite', { hdrSupported: true, width: 1440, height: 900 });
+  assert.equal(liteRes.preset, 'lite');
+  assert.equal(ctrl.lowRamMode, true);
+  assert.ok(liteRes.dpr <= 1.25);
+
+  // 3. Legacy boolean migration (bypassHDR / lowRamMode -> 'lite'; explicit graphicsQuality wins)
+  assert.equal(ex.migrateLegacyGraphicsFlags({ lowRamMode: true, bypassHDR: true }), 'lite');
+  assert.equal(ex.migrateLegacyGraphicsFlags({ lowRamMode: false, bypassHDR: true }), 'lite');
+  assert.equal(ex.migrateLegacyGraphicsFlags({ lowRamMode: false, bypassHDR: false }), 'auto');
+  assert.equal(ex.migrateLegacyGraphicsFlags({ graphicsQuality: 'ultra', lowRamMode: true }), 'ultra');
+
+  const migratedLegacy = ex.migrateSessionPayload({ bypassHDR: true, lowRamMode: true, chatExpanded: true });
+  assert.equal(migratedLegacy.graphicsQuality, 'lite');
+  assert.equal(migratedLegacy.chatDetent, 'expanded');
+
+  // 4. Telemetry HUD defaults strictly OFF and exists hidden in HTML/modals
+  assert.equal(ex.state.telemetryVisible, false, 'telemetryVisible defaults strictly OFF');
+  assert.equal(ctrl.hudVisible, false, 'survival controller hudVisible defaults OFF');
+  assert.match(publicHtml, /id="telemetry-hud"[^>]*class="[^"]*\bhidden\b/, '#telemetry-hud starts hidden in DOM');
+  assert.ok(publicAppSource.includes('id="btn-toggle-telemetry"'), 'Settings Hub includes Telemetry HUD switch');
+});
+
+test('Milestone 4a: Unified 4-Bus Audio Mixer (Music default ON @ 50%), Lo-Fi Channels & first-gesture autoplay safety', () => {
+  const { exports: ex } = loadRealAppHelpers();
+
+  // 1. Fresh state defaults & zero premature AudioContext creation
+  assert.equal(ex.state.musicEnabled, true, 'musicEnabled defaults ON in M4a');
+  assert.equal(ex.state.musicVolume, 0.5, 'musicVolume defaults to 50% (0.50)');
+  assert.equal(ex.state.rainVolume, 0.7, 'rainVolume defaults to 70%');
+  assert.equal(ex.state.voiceVolume, 0.85, 'voiceVolume defaults to 85%');
+  assert.equal(ex.state.foleyVolume, 0.75, 'foleyVolume defaults to 75%');
+  assert.equal(ex.state.lofiChannel, 'auto');
+  assert.equal(ex.audioEngine.ctx, null, 'AudioContext must NOT be created at boot before user gesture');
+
+  // 2. All 5 procedural Lo-Fi channels exist without custom file uploads
+  for (const ch of ['auto', 'rainy_jazz', 'sunny_campus', 'golden_chill', 'midnight_focus']) {
+    assert.ok(ex.LOFI_CHANNELS[ch], `LOFI_CHANNELS includes ${ch}`);
+    assert.equal(ex.normalizeLofiChannel(ch), ch);
+  }
+  assert.ok(!publicAppSource.includes('lofi-upload-input'), 'custom audio uploads skipped per M4a spec');
+
+  // 3. Mock Web Audio graph verifies independent 4-bus gains & foleyMaster routing
+  const makeGain = () => ({
+    gain: {
+      value: 1,
+      setTargetAtTime(v) { this.value = v; },
+      setValueAtTime(v) { this.value = v; },
+      linearRampToValueAtTime(v) { this.value = v; },
+      exponentialRampToValueAtTime(v) { this.value = v; },
+      cancelScheduledValues() {},
+    },
+    connect() {},
+    disconnect() {},
+  });
+  const mockCtx = {
+    sampleRate: 44100,
+    currentTime: 0,
+    state: 'running',
+    destination: {},
+    resume: () => Promise.resolve(),
+    createGain: makeGain,
+    createDynamicsCompressor: () => Object.assign(makeGain(), {
+      threshold: { value: -14 },
+      knee: { value: 18 },
+      ratio: { value: 4 },
+      attack: { value: 0.015 },
+      release: { value: 0.25 },
+    }),
+    createConvolver: () => makeGain(),
+    createBiquadFilter: () => ({
+      type: 'lowpass',
+      frequency: { value: 1000, setValueAtTime() {}, exponentialRampToValueAtTime() {} },
+      Q: { value: 1 },
+      connect() {},
+    }),
+    createStereoPanner: () => ({ pan: { value: 0 }, connect() {}, disconnect() {} }),
+    createBuffer: (_ch, len) => ({ length: len, getChannelData: () => new Float32Array(len) }),
+    createBufferSource: () => ({ buffer: null, loop: false, connect() {}, start() {}, stop() {}, disconnect() {} }),
+    createOscillator: () => ({
+      type: 'sine',
+      frequency: { value: 440, setValueAtTime() {}, exponentialRampToValueAtTime() {} },
+      detune: { value: 0 },
+      connect() {},
+      start() {},
+      stop() {},
+    }),
+  };
+
+  const mixer = new ex.AbyssalLoFiAudioEngine({ audioContext: mockCtx });
+  mixer.unlockAndResume();
+  assert.ok(mixer.musicBusGain && mixer.rainBusGain && mixer.voiceInput && mixer.foleyMaster, '4 independent buses wired');
+
+  mixer.setVolumes({ musicVolume: 0.35, rainVolume: 0.9, voiceVolume: 0.6, foleyVolume: 0.25 });
+  assert.equal(mixer.musicBusGain.gain.value, 0.35);
+  assert.equal(mixer.rainBusGain.gain.value, 0.9);
+  assert.equal(mixer.voiceVolume, 0.6);
+  assert.equal(mixer.foleyMaster.gain.value, 0.25);
+
+  mixer.setLofiChannel('midnight_focus');
+  assert.equal(mixer.lofiChannel, 'midnight_focus');
+  mixer.playClick(700);
+  mixer.playMugClink();
+
+  // 4. First-gesture autoplay handler starts music once on canvas tap, yet skips explicit toggle button clicks (prevents double-toggle)
+  const eventsRaw = fs.readFileSync(path.join(rootDir, 'src', 'ui', 'eventBindings.js'), 'utf8');
+  const armStart = eventsRaw.indexOf('let autoMusicArmed = false;');
+  const armEnd = eventsRaw.indexOf('\n// ====');
+  const armSliceEnd = eventsRaw.indexOf('\n// ==', armStart + 20);
+  assert.ok(armStart > 0 && armSliceEnd > armStart, 'first-gesture autoplay helpers exist in eventBindings.js');
+  const armSrc = stripModuleSyntax(eventsRaw.slice(armStart, armSliceEnd));
+
+  const docListeners = {};
+  let toggleCalls = [];
+  const armSandbox = {
+    state: { musicEnabled: true, audioPlaying: false },
+    appHooks: {},
+    toggleAmbientAudio: (opts) => toggleCalls.push(opts),
+    document: {
+      addEventListener: (ev, fn) => { docListeners[ev] = fn; },
+      removeEventListener: (ev) => { delete docListeners[ev]; },
+    },
+  };
+  vm.runInNewContext(`${armSrc}\nglobalThis.armAutoMusicOnFirstGesture = armAutoMusicOnFirstGesture;`, armSandbox);
+
+  // Explicit toggle click should ONLY disarm without calling toggleAmbientAudio twice
+  armSandbox.armAutoMusicOnFirstGesture();
+  assert.ok(typeof docListeners.pointerdown === 'function');
+  docListeners.pointerdown({ target: { closest: (sel) => (sel.includes('btn-top-audio') ? {} : null) } });
+  assert.equal(toggleCalls.length, 0, 'skips double-toggle when first click hits audio toggle button');
+
+  // Re-arm and trigger normal canvas interaction -> fades in music cleanly once
+  armSandbox.armAutoMusicOnFirstGesture();
+  docListeners.pointerdown({ target: { closest: () => null } });
+  assert.equal(toggleCalls.length, 1);
+  assert.deepEqual({ ...toggleCalls[0] }, { forcePlay: true, persist: false, silent: true });
+});
+
+test('Milestone 4a: Draggable chat 3 detents, 4-category Settings Hub, Desktop keyboard shortcuts & focus/modal guards', () => {
+  const { exports: ex } = loadRealAppHelpers();
+
+  // 1. Chat 3 portrait detents & nearest detent snapping
+  const heights = ex.resolvePortraitDetentHeights({ visualViewportHeight: 844 });
+  assert.ok(heights.compact < heights.half && heights.half < heights.expanded, 'compact < half < expanded');
+  assert.equal(ex.resolveClosestChatDetent(heights.compact + 5, { visualViewportHeight: 844 }), 'compact');
+  assert.equal(ex.resolveClosestChatDetent(heights.half, { visualViewportHeight: 844 }), 'half');
+  assert.equal(ex.resolveClosestChatDetent(heights.expanded - 5, { visualViewportHeight: 844 }), 'expanded');
+
+  // Tap-to-cycle transitions: half -> expanded -> compact -> half in portrait; half <-> expanded in side-by-side
+  assert.equal(ex.resolveNextChatDetent('half', { sideBySide: false }), 'expanded');
+  assert.equal(ex.resolveNextChatDetent('expanded', { sideBySide: false }), 'compact');
+  assert.equal(ex.resolveNextChatDetent('compact', { sideBySide: false }), 'half');
+  assert.equal(ex.resolveNextChatDetent('half', { sideBySide: true }), 'expanded');
+  assert.equal(ex.resolveNextChatDetent('expanded', { sideBySide: true }), 'half');
+
+  // Preserves kb-open behavior across compact/half/expanded
+  const kbCompact = ex.computePortraitChatSheetLayout({
+    windowHeight: 844,
+    visualViewportHeight: 440,
+    chatDetent: 'compact',
+    inputFocused: true,
+  });
+  assert.equal(kbCompact.keyboardOpen, true);
+  assert.equal(kbCompact.hideBottomNav, true);
+  assert.equal(kbCompact.detent, 'compact');
+
+  // touch-action: none belongs ONLY to #chat-drag-handle (never blocking #chat-messages scroll)
+  assert.match(publicCss, /#chat-drag-handle\s*\{[^}]*touch-action:\s*none;/);
+  assert.doesNotMatch(publicCss, /#chat-messages\s*\{[^}]*touch-action:\s*none;/);
+
+  // 2. Unified 4-category Settings Hub markup check
+  for (const tab of ['character', 'ai', 'av', 'memory']) {
+    assert.ok(publicAppSource.includes(`data-settings-tab="${tab}"`), `Settings tab "${tab}" present`);
+    assert.ok(publicAppSource.includes(`id="settings-panel-${tab}"`), `Settings panel "${tab}" present`);
+  }
+
+  // 3. Desktop Keyboard Controls + strict INPUT/TEXTAREA/SELECT/contentEditable/modal/modifier guards
+  const eventsRaw = fs.readFileSync(path.join(rootDir, 'src', 'ui', 'eventBindings.js'), 'utf8');
+  const guardStart = eventsRaw.indexOf('export function isKeyboardShortcutAllowed(');
+  const guardEnd = eventsRaw.indexOf('\nlet autoMusicArmed');
+  assert.ok(guardStart >= 0 && guardEnd > guardStart);
+  const guardSrc = stripModuleSyntax(eventsRaw.slice(guardStart, guardEnd));
+  const kbCtx = {};
+  vm.runInNewContext(`${guardSrc}\nglobalThis.isKeyboardShortcutAllowed = isKeyboardShortcutAllowed;`, kbCtx);
+
+  const cleanDoc = { activeElement: { tagName: 'BODY' }, querySelector: () => null };
+  assert.equal(kbCtx.isKeyboardShortcutAllowed({ key: 'w', code: 'KeyW', target: { tagName: 'BODY' } }, cleanDoc), true);
+  assert.equal(kbCtx.isKeyboardShortcutAllowed({ key: 'h', code: 'KeyH', ctrlKey: true, target: { tagName: 'BODY' } }, cleanDoc), false, 'ctrl+H blocked');
+  assert.equal(kbCtx.isKeyboardShortcutAllowed({ key: 'r', code: 'KeyR', metaKey: true, target: { tagName: 'BODY' } }, cleanDoc), false, 'meta+R blocked');
+  assert.equal(kbCtx.isKeyboardShortcutAllowed({ key: 'm', code: 'KeyM', altKey: true, target: { tagName: 'BODY' } }, cleanDoc), false, 'alt+M blocked');
+
+  for (const tag of ['INPUT', 'TEXTAREA', 'SELECT']) {
+    assert.equal(
+      kbCtx.isKeyboardShortcutAllowed({ key: 'h', target: { tagName: tag } }, cleanDoc),
+      false,
+      `shortcuts disabled when typing in ${tag}`,
+    );
+  }
+  assert.equal(
+    kbCtx.isKeyboardShortcutAllowed({ key: 'a', target: { tagName: 'DIV', isContentEditable: true } }, cleanDoc),
+    false,
+    'shortcuts disabled inside contentEditable elements',
+  );
+  const openModalDoc = { activeElement: { tagName: 'BODY' }, querySelector: () => ({ id: 'settings-modal' }) };
+  assert.equal(
+    kbCtx.isKeyboardShortcutAllowed({ key: '1', target: { tagName: 'BODY' } }, openModalDoc),
+    false,
+    'shortcuts disabled while a dialog modal is open',
+  );
+});
+
 
 
 

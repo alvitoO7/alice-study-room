@@ -23,11 +23,19 @@ import {
 import { createStarterPortrait } from '../character/portraitPipeline.js';
 import { audioEngine } from '../audio/voiceAndLofiAudio.js';
 import { MOBILE_VRAM_CACHE_CAPACITY } from '../engine/portraitCacheManager.js';
-import { AbyssalFilmicComposer } from '../engine/postProcessing.js';
-import { AbyssalSurvivalController, expDamp } from '../engine/watchdog.js';
+import { AbyssalFilmicComposer, capture916SelfieFromComposer } from '../engine/postProcessing.js';
+import {
+  AbyssalSurvivalController,
+  expDamp,
+  normalizeGraphicsQuality,
+  resolveGraphicsQualitySettings,
+} from '../engine/watchdog.js';
 import { createCurvedPortraitGeometry, createAlice25DMaterial } from '../shaders/alice25DShader.js';
 import { createGpuMugSteam, createGpuDustMotes, EmotionParticlePool } from '../shaders/atmosphereShaders.js';
 import { buildStudyRoomArchitecture } from './studyRoomArchitecture.js';
+import { MODE_PRESETS, KINETICS_PRESETS, KINETICS_BY_EXPR } from './roomPresets.js';
+
+export { MODE_PRESETS, KINETICS_PRESETS, KINETICS_BY_EXPR, capture916SelfieFromComposer };
 
 export const container = typeof document !== 'undefined' ? document.getElementById('canvas-container') : null;
 export const interactables = [];
@@ -49,87 +57,6 @@ let aliceRimHalo;
 // Legacy-compatible getter shims for portraitController disposal guards
 const alicePortraitMatShim = { get map() { return aliceUniforms?.uTexCurr?.value || null; } };
 const alicePrevMatShim = { get map() { return aliceUniforms?.uTexPrev?.value || null; } };
-
-export const MODE_PRESETS = {
-  evening: {
-    weights: new THREE.Vector3(1, 0, 0),
-    rain: 1.0,
-    bgHex: 0x100c14,
-    fogHex: 0x130e18,
-    fogDensity: 0.055,
-    ambHex: 0x524568,
-    ambInt: 0.56,
-    hemiSky: 0x746aa0,
-    hemiGround: 0x2e211e,
-    hemiInt: 0.54,
-    sunHex: 0x8ea8ff,
-    sunInt: 0.58,
-    winHex: 0x5066b8,
-    winInt: 0.72,
-    laptopInt: 0.44,
-    shaftHex: 0x7a98f5,
-    shaftOp: 0.032,
-    dustOp: 0.16,
-    dustHex: 0xd8e2ff,
-    exposure: 1.08,
-    bloom: 0.30,
-    vignette: 0.13,
-    defaultLamp: true,
-    defaultFairy: true,
-  },
-  morning: {
-    weights: new THREE.Vector3(0, 1, 0),
-    rain: 0.0,
-    bgHex: 0xa4cceb,
-    fogHex: 0xd8e6f0,
-    fogDensity: 0.022,
-    ambHex: 0xdce8f8,
-    ambInt: 0.90,
-    hemiSky: 0xfff8ee,
-    hemiGround: 0x8f7762,
-    hemiInt: 0.94,
-    sunHex: 0xfff0d4,
-    sunInt: 2.15,
-    winHex: 0xcbe6ff,
-    winInt: 1.40,
-    laptopInt: 0.16,
-    shaftHex: 0xfff0cf,
-    shaftOp: 0.072,
-    dustOp: 0.36,
-    dustHex: 0xfff6dd,
-    exposure: 1.02,
-    bloom: 0.18,
-    vignette: 0.07,
-    defaultLamp: false,
-    defaultFairy: false,
-  },
-  weekend: {
-    weights: new THREE.Vector3(0, 0, 1),
-    rain: 0.0,
-    bgHex: 0x3b262d,
-    fogHex: 0x4f352f,
-    fogDensity: 0.032,
-    ambHex: 0xdda27e,
-    ambInt: 0.76,
-    hemiSky: 0xffd2a4,
-    hemiGround: 0x573b2f,
-    hemiInt: 0.84,
-    sunHex: 0xffb366,
-    sunInt: 2.05,
-    winHex: 0xffb876,
-    winInt: 1.32,
-    laptopInt: 0.24,
-    shaftHex: 0xffc680,
-    shaftOp: 0.095,
-    dustOp: 0.58,
-    dustHex: 0xffdfa6,
-    exposure: 1.06,
-    bloom: 0.25,
-    vignette: 0.10,
-    defaultLamp: true,
-    defaultFairy: true,
-  },
-};
 
 const liveAtm = {
   weights: new THREE.Vector3(1, 0, 0),
@@ -179,54 +106,6 @@ export const camAnim = {
   endFov: 50,
   progress: 1,
 };
-
-export const KINETICS_PRESETS = Object.freeze({
-  rage: Object.freeze({ breathRate: 3.6, breathAmp: 0.016, swayAmp: 0.008, droopY: 0.0, shake: 0.015, haloHex: 0xff4c58, particle: 'sparkle', hop: 0.02 }),
-  anger: Object.freeze({ breathRate: 3.6, breathAmp: 0.016, swayAmp: 0.008, droopY: 0.0, shake: 0.009, haloHex: 0xff4c58, particle: 'sparkle', hop: 0.02 }),
-  annoyed: Object.freeze({ breathRate: 2.3, breathAmp: 0.011, swayAmp: 0.022, droopY: -0.006, shake: 0.003, haloHex: 0xc278ff, particle: 'sparkle', hop: 0.015 }),
-  terror: Object.freeze({ breathRate: 4.0, breathAmp: 0.015, swayAmp: 0.006, droopY: -0.012, shake: 0.017, haloHex: 0x4de0d0, particle: 'sparkle', hop: 0.045 }),
-  fear: Object.freeze({ breathRate: 4.0, breathAmp: 0.015, swayAmp: 0.006, droopY: -0.012, shake: 0.010, haloHex: 0x4de0d0, particle: 'sparkle', hop: 0.045 }),
-  apprehension: Object.freeze({ breathRate: 4.0, breathAmp: 0.015, swayAmp: 0.006, droopY: -0.012, shake: 0.004, haloHex: 0x4de0d0, particle: 'sparkle', hop: 0.045 }),
-  excited: Object.freeze({ breathRate: 2.8, breathAmp: 0.015, swayAmp: 0.020, droopY: 0.012, shake: 0, haloHex: 0xffd266, particle: 'heart', hop: 0.055 }),
-  surprised: Object.freeze({ breathRate: 2.8, breathAmp: 0.015, swayAmp: 0.020, droopY: 0.012, shake: 0, haloHex: 0xffd266, particle: 'sparkle', hop: 0.055 }),
-  grief: Object.freeze({ breathRate: 1.25, breathAmp: 0.013, swayAmp: 0.007, droopY: -0.026, shake: 0.005, haloHex: 0x6c9ef0, particle: 'sparkle', hop: 0.008 }),
-  sad: Object.freeze({ breathRate: 1.25, breathAmp: 0.013, swayAmp: 0.007, droopY: -0.026, shake: 0, haloHex: 0x6c9ef0, particle: 'sparkle', hop: 0.008 }),
-  happy: Object.freeze({ breathRate: 2.2, breathAmp: 0.012, swayAmp: 0.028, droopY: 0.006, shake: 0, haloHex: 0xff85a8, particle: 'heart', hop: 0.042 }),
-  pensive: Object.freeze({ breathRate: 1.4, breathAmp: 0.009, swayAmp: 0.024, droopY: -0.014, shake: 0, haloHex: 0xb6a4dc, particle: 'sparkle', hop: 0.012 }),
-  default: Object.freeze({ breathRate: 2.0, breathAmp: 0.010, swayAmp: 0.015, droopY: 0, shake: 0, haloHex: 0xffc688, particle: 'sparkle', hop: 0.032 }),
-});
-
-export const KINETICS_BY_EXPR = Object.freeze({
-  rage: KINETICS_PRESETS.rage,
-  anger: KINETICS_PRESETS.anger,
-  aggressiveness: KINETICS_PRESETS.anger,
-  loathing: KINETICS_PRESETS.anger,
-  annoyance: KINETICS_PRESETS.annoyed,
-  disgust: KINETICS_PRESETS.annoyed,
-  contempt: KINETICS_PRESETS.annoyed,
-  terror: KINETICS_PRESETS.terror,
-  fear: KINETICS_PRESETS.fear,
-  apprehension: KINETICS_PRESETS.apprehension,
-  ecstasy: KINETICS_PRESETS.excited,
-  excited: KINETICS_PRESETS.excited,
-  surprise: KINETICS_PRESETS.surprised,
-  amazement: KINETICS_PRESETS.surprised,
-  awe: KINETICS_PRESETS.surprised,
-  grief: KINETICS_PRESETS.grief,
-  sadness: KINETICS_PRESETS.sad,
-  disappointment: KINETICS_PRESETS.sad,
-  remorse: KINETICS_PRESETS.sad,
-  love: KINETICS_PRESETS.happy,
-  admiration: KINETICS_PRESETS.happy,
-  joy: KINETICS_PRESETS.happy,
-  happy: KINETICS_PRESETS.happy,
-  optimism: KINETICS_PRESETS.happy,
-  boredom: KINETICS_PRESETS.pensive,
-  distraction: KINETICS_PRESETS.pensive,
-  pensiveness: KINETICS_PRESETS.pensive,
-  thinking: KINETICS_PRESETS.pensive,
-  submission: KINETICS_PRESETS.pensive,
-});
 
 export function getEmotionKinetics(exprKey) {
   return KINETICS_BY_EXPR[exprKey || state.expression] || KINETICS_PRESETS.default;
@@ -581,14 +460,25 @@ export function initThree() {
 
   camera = new THREE.PerspectiveCamera(50, window.innerWidth / Math.max(1, window.innerHeight), 0.08, 30);
 
-  const initialLowRam = Boolean(state.lowRamMode);
-  const initialBypassHDR = Boolean(state.bypassHDR || initialLowRam);
+  const requestedQuality = normalizeGraphicsQuality(
+    state.graphicsQuality,
+    (state.lowRamMode || state.bypassHDR) ? 'lite' : 'auto',
+  );
+  state.graphicsQuality = requestedQuality;
 
   survival = new AbyssalSurvivalController({
-    lowRamMode: initialLowRam,
+    lowRamMode: requestedQuality === 'lite' || Boolean(state.lowRamMode),
+    graphicsQuality: requestedQuality,
     viewportWidth: window.innerWidth,
     viewportHeight: window.innerHeight,
   });
+  const bootResolved = survival.applyQualityPreset(requestedQuality, {
+    hdrSupported: true,
+    width: window.innerWidth,
+    height: window.innerHeight,
+  });
+  const initialLowRam = Boolean(bootResolved.lowRamMode);
+  const initialBypassHDR = Boolean(bootResolved.bypassHDR);
 
   // Single hardware MSAA fix: when offscreen 4x MSAA HDR FBO is active, keep outer WebGLRenderer antialias: false!
   renderer = new THREE.WebGLRenderer({
@@ -596,7 +486,7 @@ export function initThree() {
     preserveDrawingBuffer: false,
     powerPreference: 'high-performance',
   });
-  const bootDpr = survival.recomputeForViewport(window.innerWidth, window.innerHeight);
+  const bootDpr = bootResolved.dpr;
   renderer.setPixelRatio(bootDpr);
   renderer.setSize(window.innerWidth, window.innerHeight, false);
   renderer.shadowMap.enabled = true;
@@ -614,19 +504,16 @@ export function initThree() {
   }
 
   composer = new AbyssalFilmicComposer(renderer, {
-    qualityTier: survival.qualityTier,
+    qualityTier: bootResolved.qualityTier,
     bypassHDR: initialBypassHDR,
     lowRamMode: initialLowRam,
     embeddedDesktopIframe,
   });
   // Sync state if GPU automatically fell back to bypassHDR (WebGL1 / missing HalfFloat RT)
-  if (composer.isBypassingHDR()) {
-    state.bypassHDR = true;
-  }
-  if (survival.isMobile) {
-    portraitCacheManager.setDefaultCapacity(MOBILE_VRAM_CACHE_CAPACITY, []);
-  }
-  portraitCacheManager.setLowRamMode(initialLowRam, []);
+  state.lowRamMode = initialLowRam;
+  state.bypassHDR = composer.isBypassingHDR();
+  portraitCacheManager.setDefaultCapacity(bootResolved.vramSlots, []);
+  portraitCacheManager.setLowRamMode(initialLowRam, [], bootResolved.vramSlots);
 
   controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
@@ -913,6 +800,120 @@ export function setLowRamMode(enabled, { lowRamVramSlots } = {}) {
   return { lowRamMode: next, bypassHDR: state.bypassHDR, evicted, capacity: portraitCacheManager.getCapacity() };
 }
 
+export function setGraphicsQuality(preset = 'auto') {
+  const normalized = normalizeGraphicsQuality(preset, 'auto');
+  state.graphicsQuality = normalized;
+
+  if (!survival || !composer) {
+    const fallback = resolveGraphicsQualitySettings(normalized);
+    state.lowRamMode = fallback.lowRamMode;
+    state.bypassHDR = fallback.bypassHDR;
+    return {
+      graphicsQuality: fallback.preset,
+      preset: fallback.preset,
+      lowRamMode: fallback.lowRamMode,
+      bypassHDR: fallback.bypassHDR,
+      hdrSupported: true,
+      dpr: survival?.currentDpr || 1.0,
+      qualityTier: fallback.qualityTier,
+      evicted: 0,
+      capacity: portraitCacheManager.getCapacity(),
+    };
+  }
+
+  const resolved = survival.applyQualityPreset(normalized, {
+    hdrSupported: composer.hdrSupported,
+    width: window.innerWidth,
+    height: window.innerHeight,
+  });
+  composer.setQualityTier(resolved.qualityTier);
+  composer.setLowRamMode(resolved.lowRamMode);
+  state.lowRamMode = resolved.lowRamMode;
+  state.bypassHDR = composer.isBypassingHDR();
+  _syncDirectOutputShaders();
+  resizeStudyRoom(resolved.dpr, { renderImmediately: true });
+
+  const protectedTex = getProtectedPortraitTextures();
+  if (!resolved.lowRamMode) {
+    portraitCacheManager.setDefaultCapacity(resolved.vramSlots, protectedTex);
+  }
+  const evicted = portraitCacheManager.setLowRamMode(resolved.lowRamMode, protectedTex, resolved.vramSlots);
+  markActiveInteraction();
+
+  if (survival.hudVisible) {
+    survival.renderTelemetryHud({
+      sceneDrawCalls: composer.lastSceneDrawCalls,
+      msaaSamples: composer.isBypassingHDR() ? 0 : composer.msaaSamples,
+      cacheSize: portraitCacheManager.getVramCount(),
+      cacheMax: portraitCacheManager.getCapacity(),
+      generatedCount: portraitCacheManager.getGeneratedCount(),
+      bypassHDR: composer.isBypassingHDR(),
+    });
+  }
+
+  return {
+    graphicsQuality: resolved.preset,
+    preset: resolved.preset,
+    lowRamMode: state.lowRamMode,
+    bypassHDR: state.bypassHDR,
+    hdrSupported: composer.hdrSupported,
+    dpr: resolved.dpr,
+    qualityTier: resolved.qualityTier,
+    evicted,
+    capacity: portraitCacheManager.getCapacity(),
+  };
+}
+
+export function setTelemetryHudVisible(visible) {
+  const next = Boolean(visible);
+  state.telemetryVisible = next;
+  if (survival?.setHudVisible) {
+    survival.setHudVisible(next, {
+      sceneDrawCalls: composer?.lastSceneDrawCalls || 0,
+      msaaSamples: composer ? (composer.isBypassingHDR() ? 0 : composer.msaaSamples) : 0,
+      cacheSize: portraitCacheManager.getVramCount(),
+      cacheMax: portraitCacheManager.getCapacity(),
+      generatedCount: portraitCacheManager.getGeneratedCount(),
+      bypassHDR: composer ? composer.isBypassingHDR() : Boolean(state.bypassHDR),
+    });
+  } else if (typeof document !== 'undefined') {
+    document.getElementById('telemetry-hud')?.classList.toggle('hidden', !next);
+  }
+  return state.telemetryVisible;
+}
+
+export function nudgeOrbitCamera({ dAzimuth = 0, dPolar = 0, dZoom = 0 } = {}) {
+  if (!camera || !controls) return false;
+  camAnim.active = false;
+  const offset = camera.position.clone().sub(controls.target);
+  const spherical = new THREE.Spherical().setFromVector3(offset);
+  spherical.theta = THREE.MathUtils.clamp(
+    spherical.theta + (Number(dAzimuth) || 0),
+    controls.minAzimuthAngle ?? -Math.PI * 0.42,
+    controls.maxAzimuthAngle ?? Math.PI * 0.42,
+  );
+  spherical.phi = THREE.MathUtils.clamp(
+    spherical.phi + (Number(dPolar) || 0),
+    controls.minPolarAngle ?? Math.PI * 0.22,
+    controls.maxPolarAngle ?? Math.PI * 0.56,
+  );
+  spherical.radius = THREE.MathUtils.clamp(
+    spherical.radius * (1 + (Number(dZoom) || 0)),
+    controls.minDistance ?? 0.78,
+    controls.maxDistance ?? 3.55,
+  );
+  offset.setFromSpherical(spherical);
+  camera.position.copy(controls.target).add(offset);
+  controls.update();
+  markActiveInteraction();
+  return true;
+}
+
+export function resetCameraToDefault() {
+  transitionCamera('default', false);
+  return 'default';
+}
+
 export function syncAffectiveToSceneAndAudio(affective = state.affective) {
   audioEngine.setAffectiveState(affective);
 }
@@ -952,79 +953,6 @@ export function resizeStudyRoom(dpr = survival?.currentDpr, { renderImmediately 
     return true;
   }
   return false;
-}
-
-/**
- * Pure, testable 9:16 Selfie Capture working cleanly in BOTH Filmic HDR (bypassHDR: false)
- * and Fast Direct / Low-RAM (bypassHDR: true) modes without leaving blank pixels or stuck DPR.
- */
-export function capture916SelfieFromComposer({
-  renderer: r,
-  composer: comp,
-  scene: sc,
-  camera: cam,
-  syncDirectOutput = null,
-  lowRamMode = false,
-  width = (typeof window !== 'undefined' ? window.innerWidth : 1080),
-  height = (typeof window !== 'undefined' ? window.innerHeight : 1920),
-}) {
-  const w = Math.max(1, width);
-  const h = Math.max(1, height);
-  const prevDpr = typeof r.getPixelRatio === 'function' ? r.getPixelRatio() : 1.0;
-  const safeAreaCap = Math.sqrt(3_200_000 / Math.max(1, w * h));
-  const captureDpr = lowRamMode
-    ? prevDpr
-    : Math.max(prevDpr, Math.min(2.0, 1.75, safeAreaCap));
-  const didResize = Math.abs(captureDpr - prevDpr) > 0.05;
-
-  try {
-    if (didResize) {
-      r.setPixelRatio(captureDpr);
-      r.setSize(w, h, false);
-      comp.setSize(w * captureDpr, h * captureDpr);
-    }
-    syncDirectOutput?.();
-    comp.render(sc, cam);
-
-    const src = r.domElement;
-    const srcW = Math.max(1, src.width || Math.round(w * captureDpr));
-    const srcH = Math.max(1, src.height || Math.round(h * captureDpr));
-    const targetAspect = 9 / 16;
-    const srcAspect = srcW / srcH;
-
-    let cw, ch, cx, cy;
-    if (srcAspect > targetAspect) {
-      ch = srcH;
-      cw = Math.round(ch * targetAspect);
-      cx = Math.round((srcW - cw) / 2);
-      cy = 0;
-    } else {
-      cw = srcW;
-      ch = Math.round(cw / targetAspect);
-      cx = 0;
-      cy = Math.round((srcH - ch) / 2);
-    }
-
-    const out = document.createElement('canvas');
-    out.width = 1080;
-    out.height = 1920;
-    const ctx = out.getContext('2d');
-    ctx.drawImage(src, cx, cy, cw, ch, 0, 0, 1080, 1920);
-
-    const vig = ctx.createRadialGradient(540, 960, 420, 540, 960, 1180);
-    vig.addColorStop(0, 'rgba(0,0,0,0)');
-    vig.addColorStop(1, 'rgba(12,6,10,0.22)');
-    ctx.fillStyle = vig;
-    ctx.fillRect(0, 0, 1080, 1920);
-
-    return out.toDataURL('image/png');
-  } finally {
-    if (didResize) {
-      r.setPixelRatio(prevDpr);
-      r.setSize(w, h, false);
-      comp.setSize(w * prevDpr, h * prevDpr);
-    }
-  }
 }
 
 export function capture916SelfieDataUrl() {
@@ -1209,6 +1137,7 @@ export function animate(nowMs = performance.now()) {
     msaaSamples: composer.isBypassingHDR() ? 0 : composer.msaaSamples,
     cacheSize: portraitCacheManager.getVramCount(),
     cacheMax: portraitCacheManager.getCapacity(),
+    generatedCount: portraitCacheManager.getGeneratedCount(),
     bypassHDR: composer.isBypassingHDR(),
   });
 }

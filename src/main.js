@@ -1,3 +1,5 @@
+import './ui/secondaryModals.js';
+import { mountSecondaryModals } from './ui/secondaryModals.js';
 import { MODE_META } from './character/aliceCatalog.js';
 import {
   state,
@@ -17,9 +19,11 @@ import {
   selectExpression,
   hydrateActiveCharacterAssets,
 } from './character/portraitController.js';
+import { audioEngine } from './audio/voiceAndLofiAudio.js';
 import {
   syncLayoutOrientationClass,
   initThree,
+  setTelemetryHudVisible,
   transitionCamera,
   rebuildAliceGeometry,
   applyPortraitTextureToBillboard,
@@ -30,6 +34,10 @@ import {
 import {
   applyAtmosphereMode,
   updateEngineControlsUI,
+  syncAudioMixerUI,
+  setActiveSheet,
+  openSettingsModal,
+  closeSettingsModal,
   setPortraitLoading,
   updateMoodBadgeUI,
   updateExpressionSelectionUI,
@@ -54,12 +62,14 @@ import {
   autoResizeChatInput,
   appendChatMessage,
   updateApiKeyStatusUI,
+  prepareAiSettingsDraft,
+  renderAiSettingsModal,
   updateMemoryBadgeUI,
   renderMemoryModal,
   renderMoodInspectorUI,
   applyRestoredControlsUI,
 } from './ui/modalsAndChatUI.js';
-import { bindEvents } from './ui/eventBindings.js';
+import { bindEvents, armAutoMusicOnFirstGesture } from './ui/eventBindings.js';
 
 function refreshUIAfterCharacterOrBackupChange({ announceGreeting = false } = {}) {
   const prof = getActiveCharacterProfile();
@@ -82,6 +92,7 @@ function refreshUIAfterCharacterOrBackupChange({ announceGreeting = false } = {}
   updateVoiceControlsUI();
   renderVoiceStudioUI();
   updateEngineControlsUI();
+  syncAudioMixerUI();
   syncAffectiveToSceneAndAudio(state.affective);
   updateClockUI();
   updateOutfitUI(state.outfit);
@@ -113,6 +124,12 @@ Object.assign(appHooks, {
   updateChatStatusUI,
   applyChatExpandedUI,
   autoResizeChatInput,
+  setActiveSheet,
+  openSettingsModal,
+  closeSettingsModal,
+  prepareAiSettingsDraft,
+  renderAiSettingsModal,
+  renderMemoryManagerModal: renderMemoryModal,
   onCharacterSwitched(_charId, { isNew = false } = {}) {
     refreshUIAfterCharacterOrBackupChange({ announceGreeting: isNew });
   },
@@ -136,13 +153,30 @@ Object.assign(appHooks, {
 // =========================================================================
 export async function bootApp() {
   try {
+    mountSecondaryModals();
     loadAiConfig();
     loadAiProfiles();
     const hadSavedSession = restorePersistedState();
+    state.telemetryVisible = false;
     syncLayoutOrientationClass();
+
+    // Configure audio bus trims & channel cleanly WITHOUT creating AudioContext before first user gesture
+    audioEngine.setVolumes({
+      musicVolume: state.musicVolume,
+      rainVolume: state.rainVolume,
+      voiceVolume: state.voiceVolume,
+      foleyVolume: state.foleyVolume,
+    });
+    audioEngine.setLofiChannel(state.lofiChannel || 'auto');
+
     initThree();
-    window.__ALICE_BOOTED__ = true;
+    setTelemetryHudVisible(false);
     bindEvents();
+    syncAudioMixerUI();
+    if (state.musicEnabled) {
+      armAutoMusicOnFirstGesture();
+    }
+    window.__ALICE_BOOTED__ = true;
 
     // Hydrate active character's reference photo (default Alice or persisted custom 640x640 WebP),
     // saved generated portraits, and characterId-scoped voice pack
@@ -154,6 +188,7 @@ export async function bootApp() {
     updateVoiceControlsUI();
     renderVoiceStudioUI();
     updateEngineControlsUI();
+    syncAudioMixerUI();
     syncAffectiveToSceneAndAudio(state.affective);
     rebuildAliceGeometry();
     updateReferenceUI();
@@ -192,20 +227,21 @@ export async function bootApp() {
         ? `Welcome back! Picked up right where we left off (${away}).`
         : 'Welcome back! Kept our study room and chat right where you left them.';
     } else {
-      // Render welcome in chat UI without seeding chatHistory with a leading 'model' turn
       appendChatMessage('model', bubbleGreeting, state.expression);
     }
 
     startAnimationLoop();
 
     const splash = document.getElementById('loading-screen');
-    setTimeout(() => {
-      splash.style.opacity = '0';
+    if (splash) {
       setTimeout(() => {
-        splash.style.display = 'none';
-        showSpeechBubble(bubbleGreeting, state.expression, 8500);
-      }, 480);
-    }, 260);
+        splash.style.opacity = '0';
+        setTimeout(() => {
+          splash.style.display = 'none';
+          showSpeechBubble(bubbleGreeting, state.expression, 8500);
+        }, 480);
+      }, 260);
+    }
 
     // Hydrate active portrait (Alice prebuilt WebPs OR custom character saved WebP / uploaded fallback)
     const bootOutfit = state.outfit;
@@ -217,7 +253,6 @@ export async function bootApp() {
           applyPortraitTextureToBillboard(entry.texture, entry.aspect, !splashVisible);
           scheduleExpressionUIRender(90);
         }
-        // Gently pre-warm up to 2 core poses one-by-one on idle (aborts immediately if outfit/character changes)
         const prewarmQueue = ['warm', 'happy', 'thinking'].filter((k) => k !== bootExpr).slice(0, 2);
         const runNextPrewarm = (idx) => {
           if (idx >= prewarmQueue.length) return;
