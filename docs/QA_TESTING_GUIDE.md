@@ -1,107 +1,165 @@
-# QA, Testing & Problem-Retrace Guide (`docs/QA_TESTING_GUIDE.md`)
+# Human QA & Problem-Retraced Testing Guide (`docs/QA_TESTING_GUIDE.md`)
 
-> **Purpose:** Single source of truth for **how `alice-study-room` is tested**, what real-world bugs we hit across `v2.6.2` → `v2.9.0-beta.2`, **which test layer caught each bug**, and the **5-minute real-device QA protocol** to run before every Beat 4 merge.
-> See [`PLAYBOOK.md`](./PLAYBOOK.md) for the Beat 0–5 workflow, [`AUDIT_GUIDE.md`](./AUDIT_GUIDE.md) for read-only audits, and [`DEVELOPER_FIELD_GUIDE.md`](./DEVELOPER_FIELD_GUIDE.md) for the engineering principles behind each lesson.
-
----
-
-## 1. The 3-Layer Testing Pyramid (Know What Each Layer Can—and Cannot—Catch)
-
-```mermaid
-flowchart TB
-    L3["Layer 3: Real-Device Human QA\n(Android APK + Desktop Chrome / Gemini Canvas)\nCatches: speaker/headphone EQ, touch/keyboard feel,\nbackdrop-filter flicker, WebView RAM, UX redundancy, visual taste"]
-    L2["Layer 2: Headless Chrome + WebGL CDP Smoke\n(390x844 · 844x390 · 1440x900 via server.mjs)\nCatches: boot failures, missing CSS, console/AudioContext errors,\ncanvas CSS/backing mismatches, DOM overlap, focus guards"]
-    L1["Layer 1: Automated Node Test Suite (npm test)\n(tests/evaluation.test.mjs — 42 tests as of v2.9.0-beta.2)\nCatches: state/backup regressions, API fallbacks, shader/engine math,\nfile-size & acyclic-graph guardrails, APK/HTML bundle integrity"]
-    L1 --> L2 --> L3
-```
-
-| Layer | Speed | What It Proves | Blind Spots (Why It Is Never Enough Alone) |
-| :--- | :---: | :--- | :--- |
-| **1. `npm test` (`tests/evaluation.test.mjs`)** | ~1–2s | Pure logic, JSON/session migrations, third-party API parsing, LRU eviction, shader/composer invariants, `< 1,500`-line & acyclic-graph caps, APK + single-file bundle contents. | Mocked WebGL/Audio/DOM cannot detect GPU driver quirks, real CSS layout overlap, compositor flicker, or human UX feel. |
-| **2. Headless Chrome + WebGL CDP** | ~15–30s | Real browser boot, extracted CSS loading (`app.css` + `tailwind.css`), zero console/page/AudioContext warnings, real `getBoundingClientRect()` geometry across `390×844` / `844×390` / `1440×900`, pointer drag & keyboard focus guards. | Software WebGL (SwiftShader) does not match real mobile GPU memory/thermals, Android WebView soft-keyboard (`visualViewport`) bounce, OS key-repeat choppiness, or real speaker acoustics. |
-| **3. Real-Device Human QA** | ~5–10m | Real Android APK in-place upgrade, real touch/keyboard ergonomics, actual `350–450 MB` WebView RAM & 60 FPS feel, desktop iframe DPR stability, phone vs. headphone audio balance, visual/aesthetic taste, menu clarity. | Manual and unrepeatable unless every defect found here gets turned into a Layer 1 or Layer 2 regression test! |
-
-> **Golden Rule:** Every real-device bug fixed on a Stabilization Pass **must** graduate down into a Layer 1 (`npm test`) or Layer 2 (CDP) check so it can never silently regress in a future Milestone.
+> **Purpose:** Your hands-on **Human Testing Handbook** built directly from every real-device bug report across `v2.6.2` → `v2.9.0-beta.2`. Every test below (`HT-01` – `HT-16`) maps a real problem you previously hit to the exact **step-by-step action** and **Pass/Fail check** on your Android phone and PC.
+> See [`PLAYBOOK.md`](./PLAYBOOK.md) for Beat 0–5 workflow, [`AUDIT_GUIDE.md`](./AUDIT_GUIDE.md) for read-only audits, and [`DEVELOPER_FIELD_GUIDE.md`](./DEVELOPER_FIELD_GUIDE.md) for engineering lessons.
 
 ---
 
-## 2. Retraced Problem Ledger (`v2.6.2` → `v2.9.0-beta.2`)
+## 1. Quick Selector: Which Human Tests Should You Run?
 
-Every major real-world problem encountered while building `alice-study-room`, how it was caught, its root cause, and the permanent test guarding it today:
+| Release Type | Time | Run These Tests |
+| :--- | :---: | :--- |
+| **Tiny Hotfix / Targeted Fix** | ~2–3 min | `HT-01`, `HT-02`, `HT-03`, `HT-04` + the specific `HT-##` for the changed area |
+| **Milestone Release Candidate (e.g. `v2.9.0`)** | ~6–8 min | Full pass **`HT-01` → `HT-16`** across Android APK + Desktop `.html` / Canvas |
+| **Milestone 4a (`v2.9.0-beta.2`) Primary Focus** | ~4 min | `HT-01`, `HT-02`, `HT-04`, **`HT-05`**, **`HT-10`**, **`HT-11`**, **`HT-12`**, **`HT-13`** |
 
-### Milestone 1 (`v2.6.2`) — Modular Foundation
-| Problem Encountered | Caught By | Root Cause & Fix | Permanent Guard |
-| :--- | :--- | :--- | :--- |
-| `~9,400`-line monolithic `public/index.html` made merges risky & fragile | Architecture Review | Split into acyclic ES modules under `src/` + zero-dep flat bundler (`scripts/bundle-modules.mjs`) | **Test 21** (`< 1,500` / `< 1,200`-line cap + acyclic graph + bundle parity) |
-| Fresh session generated new Android debug keystore, blocking in-place APK update | Real Android Phone | Stored one persistent keystore in private Google Drive (`AliceStudyRoom-Signing/`) and documented restore steps in `CONTEXT.md` | **Test 10** (signed APK integrity) + `CONTEXT.md` keystore SHA-256 rule |
-
-### Milestone 2 (`v2.7.0` → `v2.7.1-beta`) — Affective Core, 1-Photo Custom Characters & Mobile UX
-| Problem Encountered | Caught By | Root Cause & Fix | Permanent Guard |
-| :--- | :--- | :--- | :--- |
-| `<a download>` on `blob:` URL silently failed on Android WebView; clipboard copy hit Android's truncation cap | Real Android Phone | Added native `AndroidBridge.saveBackupJson()` (`Downloads/AliceStudyRoom/`) + minified compact clipboard JSON (`buildCompactBackupJson`) | **Test 28** |
-| Long chat messages & expanded chat view clipped at bottom under Android soft keyboard | Real Android Phone | Added `flex-1 min-h-0`, `computePortraitChatSheetLayout()`, keyboard-safe `kb-open` CSS, `overflow-wrap: anywhere`, double-pass scroll | **Test 29** |
-| Third-party OpenAI proxies (`pawan.krd`) returned `422` or mangled/omitted `[emotion]` tags | Real API Testing | Added tolerant `extractAndStripEmotionTag()`, local affective lexicon fallback (`inferExpressionFromOnlineReply`), and `422`/empty retry | **Test 29** |
-| Custom 1-photo character prompts leaked Alice's hair/eye/outfit traits | Real Device + Spec Review | Stripped hardcoded Alice traits from `refObj` generation path + isolated state by `characterId` + `640×640` safe crop | **Test 27** |
-| Offline fallback replies polluted long-term memories & chat history | Real Usage | Strictly excluded `isFallback === true` turns from `memories`, `chatHistory`, and persisted `chatLog` | **Test 14** |
-
-### Milestone 3 (`v2.8.0-beta` → `v2.8.0` / `vc20`) — Abyssal 3D Room, Shaders & Audio Engine
-| Problem Encountered | Caught By | Root Cause & Fix | Permanent Guard |
-| :--- | :--- | :--- | :--- |
-| Desktop HiDPI fill-rate collapsed `< 30 FPS`; outer + FBO double MSAA wasted GPU | Real Desktop Monitor | Single-MSAA Filmic HDR composer (`antialias: false` on outer renderer), `2.2 MP` desktop pixel cap, hysteresis Dynamic DPR watchdog | **Tests 30, 32** |
-| Mobile RAM ballooned to `450–600 MB` | Real Android Phone | Tuned mobile budgets: `10`-slot LRU (`6` Low-RAM), `1.45 MP` cap (`1.1 MP` Low-RAM), Tier 1 `2× MSAA`, `512` shadows / `256` PBR, no-mipmap `THREE.LinearFilter`, immediate Canvas2D release | **Tests 31, 36** |
-| Outfit-swap freezes, rapid-pose black frames, laptop-tap stutter | Real Android Phone | Pre-uploaded textures via `renderer.initTexture(tex)` before swapping `uTexCurr`; removed shadow-map re-bakes & redundant geometry rebuilds on portrait swap; cancellable idle pre-warm | **Test 36** |
-| Desktop Gemini Canvas blinked black inside iframe | Real Desktop Canvas | Queued DPR resizes (`pendingDprResize`) strictly before `composer.render()`, added `2s`/`6s` cooldowns + `0.05` deadband, capped desktop iframes at `2× MSAA`, skipped no-op `setSize()` | **Test 37** |
-| Cave-like `4.5s` hall reverb; rain drowned out Rhodes on desktop speakers/headphones (hidden on phone speakers!) | Real Phone + Desktop Speakers | Replaced with cozy `0.85s` dorm reverb (`2.2 kHz` LP, `5–8%` voice wet); decoupled `musicMaster` & `rainMaster` buses; added `410 Hz` high-pass filter on rain | **Tests 34, 36, 37** |
-| Curtains clipped windowsill; desk lamp self-shadowed; mug steam floated below rim | Real Device Visual QA | Moved curtain rod/drapes forward to `z = +0.185`; disabled `shadeOuter.castShadow` & angled lamp inward; spawned `depthTest: true` steam above rim `y = 0.922` with tap puff | **Tests 36, 37, 38** |
-| Double-tapping 3D Wall Calendar on mobile auto-clicked "Monday" underneath finger; transparent portrait border blocked desk taps | Real Android Phone | Added `64×64` `alphaMask` raycast pass-through (`resolveInteractableHit`, excluding `aliceRimHalo`) + `450 ms` `armModalGhostClickGuard` | **Tests 36, 37** |
-| Evicting GPU LRU portrait slot wiped `"Generated ✓"` status & wasted API calls | Real Gemini Canvas | Decoupled `PortraitCacheManager.generatedMap` from bounded VRAM LRU + multi-tier persistence (`IndexedDB` + `localStorage` + sandbox fallback) | **Test 38** |
-
-### Hotfix `v2.8.1` (`vc21`) — Landscape Canvas & Mobile Nav Regression
-| Problem Encountered | Caught By | Root Cause & Fix | Permanent Guard |
-| :--- | :--- | :--- | :--- |
-| Rotating phone to landscape left 3D room pinned to left half (~46%) with black right void & `~4.7×` vertical stretch | Real Android Phone | Initial boot called `renderer.setSize(w, h)` (default `updateStyle = true`), pinning portrait inline pixels onto `<canvas>`, while `resizeStudyRoom()` passed `false`. Fixed boot to `setSize(w, h, false)` so CSS `100%` owns display size | **Test 39** + CDP rotation check |
-| Expression strip overlapped `#bottom-nav` in compact mobile landscape | Real Android Phone | `"Face & Pack"` wrapped onto 2 lines inside `max-width: 340px`, exceeding `#quick-expr-strip`'s `bottom: 52px`. Widened bar (`400px`), added `white-space: nowrap`, raised strip to `58px` | **Test 39** + CDP layout geometry check |
-| Parallel coding session branched off stale `main` (`5f6523f`), hiding a Test 35 doc-wording mismatch until Advisor diff check | Advisor Real-Diff Audit | Added mandatory `git pull --ff-only origin main` & zero-copy-paste commit handoff rules in `AGENTS.md` | `AGENTS.md` + Test 35 updated |
-
-### Milestone 4a (`v2.9.0-beta` → `v2.9.0-beta.2` / `vc23`) — Modularization, Settings IA, Mixer & Controls
-| Problem Encountered | Caught By | Root Cause & Fix | Permanent Guard |
-| :--- | :--- | :--- | :--- |
-| `*Italic*` chat text flickered while dragging chat capsule handle | Real Device QA | `<em class="italic opacity-90">` spawned an isolated GPU transparency layer over `backdrop-filter: blur(14px)` during unthrottled `pointermove` height reflows. Replaced with RGBA text color (`text-amber-50/90`), `rAF`-throttled drag writes, `contain: layout paint` | **Test 42** + CDP drag check |
-| Fixed 3-detent snap felt rigid; needed continuous drag + narrow landscape mode + no pill text label | Real Device QA | Free continuous drag persists exact height/width; tap-without-drag cycles presets (`compact/half/expanded` portrait; `narrow/standard/wide` landscape); removed visible `#chat-detent-label` | **Test 42** |
-| Adding 4-tab `⚙️ Settings` without removing old Room/Chat/Voice controls felt redundant; `Character` tab was hollow redirects | Real Device QA | Renamed `#bottom-nav` to `👩🏻 Character`; streamlined `⚙️ Settings` to 3 real tabs (`Audio & GFX`, `AI & API`, `Memory & Data`); removed redundant Room/Chat-AI/Voice-slider controls while keeping Chat `🧠` Memory pill | **Test 42** |
-| `2×2` Graphics Quality grid mixed `Auto` controller with `Lite/Balanced/Ultra` tiers | Real Device QA | Redesigned into master **`Auto-Optimize (60 FPS)`** toggle over a clean 3-segment **`[ Lite | Balanced | Ultra ]`** bar (dimmed when `Auto` is ON) | **Tests 40, 42** |
-| Desktop `WASD`/Arrow camera orbiting felt choppy | Real Desktop QA | `keydown` stepped `camera.position` directly on OS key-repeat (`~500 ms` delay + discrete `5.7°` jumps), and `pointermove` called uncached `getBoundingClientRect()`. Moved to held-key `Set` + smooth `rAF`/`dt` velocity damping (`src/scene/keyboardOrbit.js`) + cached `canvasRect` | **Test 42** |
-| Default volume balance felt inverted (`Music 50%` / `Voice 85%`) | Real Device Listening | Swapped fresh-boot defaults to `musicVolume: 0.85` (`85%`) and `voiceVolume: 0.50` (`50%`) | **Test 41** |
-| Telemetry HUD lacked stutter visibility & GPU memory leak counter | Real Device QA | Added rolling 2s **worst-frame spike (`max ms`)** and replaced static `Shadows: Baked (1)` with **Render Res + GPU `Tex/Geo` count** | **Test 40** |
+> **Why Human Testing Still Matters (3-Layer Pyramid):**
+> - **Layer 1 (`npm test`, `42` tests):** Proves logic, migrations, API fallbacks, LRU/shader math, `< 1,200`-line & acyclic-graph caps, and bundle contents.
+> - **Layer 2 (Headless Chrome WebGL CDP across `390×844` / `844×390` / `1440×900`):** Proves real boot, CSS loading, zero console/AudioContext errors, and bounding-box geometry.
+> - **Layer 3 (This Guide — Real Phone + PC):** The **only** layer that catches real Android WebView RAM/thermals, soft-keyboard bounce, `backdrop-filter` flicker, touch ghost-clicks, speaker vs. headphone acoustics, smooth feel, and UX clutter.
 
 ---
 
-## 3. Repeatable 5-Minute Pre-Merge Real-Device QA Checklist (Beat 2 & 3)
+## 2. Step-by-Step Human Testing Methods (Compiled From Your Real Bug Reports)
 
-Run this exact quick pass on **every** release candidate before giving the Beat 4 *"Merge & Tag"* sign-off:
+### Station A — Install, Boot & First-Touch Audio *(Android APK + Desktop `.html`)*
 
-### A. Android Phone APK (`dist/AliceStudyRoom-vX.Y.Z-vcN.apk`)
-- [ ] **In-Place Install:** Installs cleanly over the previous release without uninstalling (proves Drive keystore parity).
-- [ ] **Boot & Styles:** Opens cleanly with zero unstyled flash; first tap fades Lo-Fi music in cleanly (no double-toggle if tapping the audio button first).
-- [ ] **Rotation & Layout:** Rotate **Portrait → Landscape → Portrait** — canvas fills `100%` immediately with zero stretching/black void, bottom nav stays single-line, and expression strip clears `#bottom-nav`.
-- [ ] **Chat & Soft Keyboard:** Drag chat capsule smoothly (zero italic text flicker, holds dragged height/width on release), tap capsule to cycle presets (including `Narrow` landscape), open soft keyboard and confirm latest messages stay scrollable and unclipped.
-- [ ] **3D Props & Ghost-Click Guard:** Tap Alice, mug (steam puff), lamp, fairy lights, and **double-tap 3D Wall Calendar** (confirm Schedule modal opens without auto-clicking Monday).
-- [ ] **Settings, Quality & Audio:** Open `⚙️ Settings` — check all 3 tabs (`Audio & GFX`, `AI & API`, `Memory & Data`), toggle `Auto` quality ON/OFF, toggle Telemetry HUD (`FPS`, `max ms`, `Res`, `Tex/Geo`), verify Rain works with Music muted and Voice ducks Music cleanly.
-- [ ] **Data Safety:** Test JSON Backup export (`Downloads/AliceStudyRoom/`) if persistence or schema changed.
+#### `HT-01` — In-Place Android APK Upgrade
+- **Originating Bug Report:** Fresh session generated a new Android debug keystore, blocking in-place updates over `v2.6.2`. *(Automated guard: Test 10)*
+- **How to Test:** Tap the new `AliceStudyRoom-vX.Y.Z-vcN.apk` on your phone **without** uninstalling the previous version.
+- **Pass Criteria:** Android offers **Update** cleanly (zero signature conflict), and all prior chats, memories, API profiles, and custom characters remain intact.
 
-### B. Desktop Chrome / Gemini Canvas (`dist/alice_study_room_vX.Y.Z.html`)
-- [ ] **Zero-CDN Boot & Console:** Open built single-file `.html` (or Gemini Canvas), open DevTools (`F12`) → **0 console errors, 0 AudioContext warnings**.
-- [ ] **Smooth Controls:** Drag mouse to orbit, hold `WASD` / Arrow keys & `+/-` to confirm silky `rAF`/`dt` motion; press `1`/`2`/`3`/`R`/`M`/`H`; then focus `#chat-input` and type `wasdrmh123` to confirm **zero shortcuts fire while typing**.
-- [ ] **Audio Balance (Speakers / Headphones):** Play Rain + Lo-Fi Music + Voice together — confirm Rhodes stays clear (no muddy bass wash) and voice cues remain crisp.
-- [ ] **Window Resize & Stability:** Resize browser window wider/narrower — confirm zero black blinks and zero canvas distortion.
+#### `HT-02` — Styled Boot & First-Gesture Music Autoplay
+- **Originating Bug Report:** Extracting `app.css` risks unstyled APK boots; WebView `AudioContext` autoplay policy + double-toggle risk when default Music is ON. *(Automated guards: Tests 21, 41)*
+- **How to Test:**
+  1. Cold-launch the app and tap an empty spot in the 3D room as your **first gesture**.
+  2. Force-close, relaunch, and tap the top-right **`🎵` Audio button** directly as your **first gesture**.
+- **Pass Criteria:** App boots fully styled (zero unstyled flash); test (1) smoothly fades Lo-Fi music ON at default volume; test (2) turns music OFF cleanly in a single tap (never toggles ON→OFF or OFF→ON twice).
 
 ---
 
-## 4. Coding Session Automated Verification Standard (Layers 1 & 2)
+### Station B — Orientation, Rotation & Responsive Layout *(Android APK + Desktop)*
 
-Before pushing a branch for human QA, every coding session runs:
+#### `HT-03` — Portrait → Landscape → Portrait Canvas Scaling
+- **Originating Bug Report (`v2.8.1`):** Rotating phone to landscape left the 3D room pinned to the left ~46% of the screen with a black void on the right and `~4.7×` vertical stretch (`renderer.setSize` boot inline style trap). *(Automated guard: Test 39)*
+- **How to Test:** Boot in **Portrait** → rotate phone to **Landscape** → pause 1 second → rotate back to **Portrait**. On PC, drag the browser window narrow ↔ wide.
+- **Pass Criteria:** 3D room fills `100%` of the viewport edge-to-edge immediately in every orientation—zero right-side black void, zero stretched Alice/clock, zero black flash.
+
+#### `HT-04` — Compact Landscape Bottom Bar & Expression Strip Clearance
+- **Originating Bug Report (`v2.8.1`):** `"Face & Pack"` wrapped onto 2 lines in phone landscape, causing `#quick-expr-strip` to overlap the top of `#bottom-nav`. *(Automated guard: Test 39)*
+- **How to Test:** In phone **Landscape** with all sheets closed, inspect the bottom navigation bar and the expression pill strip above it.
+- **Pass Criteria:** All 4 nav buttons (`Chat`, `Character`, `Room`, `Selfie`) stay strictly **single-line**, with clear breathing room between the expression strip and `#bottom-nav`.
+
+---
+
+### Station C — Chat Capsule Drag, Rich Text & Soft Keyboard *(Android APK + Desktop)*
+
+#### `HT-05` — Dynamic Capsule Drag, Tap-to-Cycle & Italic Flicker Test
+- **Originating Bug Report (`v2.9.0-beta`):** Dragging the chat capsule made `*italic*` text flicker (`opacity-90` over `backdrop-filter`); fixed 3-detent snap felt rigid; landscape needed a narrower right-side preset; pill text label (`Compact/Half/Full`) looked noisy. *(Automated guard: Test 42)*
+- **How to Test:**
+  1. Open **Chat** and ensure a visible message has `*italic action*`, `**bold**`, and `~~strike~~`.
+  2. Grab the top capsule pill and **drag slowly up & down** (Portrait) and **left & right** (Landscape); release at an arbitrary mid-height / mid-width.
+  3. Close & reopen Chat, then **tap** the capsule (without dragging) 3 times in a row in Portrait and 3 times in Landscape.
+- **Pass Criteria:**
+  - Zero shimmer or flicker on `*italic*` text while dragging.
+  - Releasing a drag holds the **exact dragged size** (and remembers it on reopen).
+  - Tapping cycles `Compact → Half → Full` (Portrait) and **`Narrow → Standard → Wide`** (Landscape).
+  - Clean capsule bar only (no visible `"Compact / Half / Full"` text next to the pill).
+
+#### `HT-06` — Android Soft Keyboard & Long-Message Scroll
+- **Originating Bug Report (`v2.7.1-beta`):** Long chat replies and expanded chat view got clipped at the bottom when the Android soft keyboard opened. *(Automated guard: Test 29)*
+- **How to Test:** In Android **Portrait**, have 2–3 long multi-paragraph messages in Chat, tap the message box to raise the soft keyboard, type 3 lines (`Enter` = newline), and scroll the chat log up and down.
+- **Pass Criteria:** `#bottom-nav` tucks away cleanly, the input bar sits neatly above the keyboard, and scrolling reaches the very last line of the newest message with zero clipping.
+
+---
+
+### Station D — 3D Room, Hitboxes, Controls & Performance *(Android APK + Desktop/Canvas)*
+
+#### `HT-07` — Rapid Outfit Swap, Pose Cycling & Laptop Tap Stutter
+- **Originating Bug Report (`v2.8.0-beta`):** Switching outfits froze the UI, rapid pose taps flashed black frames, and tapping the laptop stuttered due to shadow-map re-bakes. *(Automated guard: Test 36)*
+- **How to Test:** Rapidly tap 5 different expressions on the quick ribbon, switch through all 4 outfits (`Red → Cream → Denim → Green`), and tap the 3D Laptop on the desk.
+- **Pass Criteria:** Crisp `~150 ms` crossfades with **zero black frames**, **zero UI hang**, and smooth prop reactions.
+
+#### `HT-08` — Transparent Portrait Hitbox Pass-Through & Calendar Double-Tap Ghost-Click
+- **Originating Bug Report (`v2.8.0-beta` / `beta.3`):** Transparent portrait rim blocked desk prop taps; double-tapping the 3D Wall Calendar on mobile opened Weekly Schedule and immediately auto-clicked **"Monday"** underneath your finger. *(Automated guards: Tests 36, 37)*
+- **How to Test:**
+  1. Tap 3D props sitting near Alice's outline (lamp, coffee mug, laptop, wall clock).
+  2. Quickly **double-tap** the 3D Wall Calendar on your phone touchscreen.
+- **Pass Criteria:** (1) Taps in transparent space around Alice pass cleanly to the 3D prop behind her. (2) Double-tapping the calendar opens the Weekly Schedule modal cleanly **without** auto-selecting Monday.
+
+#### `HT-09` — 3D Room Visual Craft (Curtains, Desk Lamp, Mug Steam, Window Rain)
+- **Originating Bug Report (`v2.8.0-beta`):** Curtains clipped through the windowsill; desk lamp pointed backward and self-shadowed its bulb; mug steam spawned below the rim; daytime rain lacked exterior streaks/overcast mood. *(Automated guards: Tests 36, 37, 38)*
+- **How to Test:** Orbit left/right around the window and desk in **Evening + Rain ON** and **Morning + Rain ON**, then tap the ceramic coffee mug.
+- **Pass Criteria:** Curtains hang cleanly in front of the windowsill; desk lamp aims inward lighting the desk cleanly; subtle idle steam rises strictly *above* the mug rim and billows cleanly on tap; exterior falling rain streaks & atmosphere look cohesive in both night and day modes.
+
+#### `HT-10` — Desktop Orbit Smoothness, Keyboard Focus Guard & Canvas Iframe Stability
+- **Originating Bug Report (`v2.8.0-beta.3` & `v2.9.0-beta`):** Desktop Gemini Canvas blinked black inside iframes; desktop `WASD`/Arrow orbiting felt choppy due to OS key-repeat steps. *(Automated guards: Tests 37, 42)*
+- **How to Test:** Open `dist/alice_study_room_vX.Y.Z.html` in PC Chrome (and/or Gemini Canvas) with DevTools (`F12`) open:
+  1. Drag mouse smoothly around the room, then **hold** `W`/`A`/`S`/`D`, Arrow keys, and `+`/`-`; tap `1`/`2`/`3`/`R`/`M`/`H`.
+  2. Click inside the **Chat input** (and inside a **Settings** text input) and type `wasdrmh123`.
+  3. Resize the browser window slowly & quickly.
+- **Pass Criteria:**
+  - Mouse and held-key orbiting glides smoothly at 60 FPS (zero 500 ms repeat stutter or stepped jumps).
+  - Typing `wasdrmh123` inside any text field or open modal triggers **zero** camera/audio/HUD shortcuts.
+  - **0 console errors, 0 AudioContext warnings, 0 black blinks** during iframe rendering or window resizing.
+
+#### `HT-11` — Graphics Quality (`Auto` Switch), Telemetry HUD & Mobile RAM
+- **Originating Bug Report (`v2.8.0` & `v2.9.0-beta`):** Mobile RAM doubled to `450–600 MB`; `2×2` Quality grid felt clunky; Telemetry HUD lacked worst-spike visibility & GPU memory count. *(Automated guards: Tests 30, 31, 36, 40)*
+- **How to Test:**
+  1. Open `⚙️ Settings → Audio & GFX`. Confirm **`Auto-Optimize (60 FPS)`** starts ON and dims `[ Lite | Balanced | Ultra ]` while highlighting the active resolved tier.
+  2. Toggle `Auto` OFF, switch `Lite → Balanced → Ultra`, then back to `Auto`.
+  3. Enable **Engine Telemetry HUD** (`Key H` on desktop), orbit + swap 5 expressions for ~10s, and inspect readings (check Android App Info / Memory if testing major rendering changes).
+- **Pass Criteria:** Instant clean switch across `Lite` (Direct) and `Balanced`/`Ultra` (HDR) with zero black screen; Telemetry HUD displays live `FPS`, avg + rolling 2s **`max ms`** spike, render **`Res`** + DPR/MSAA, draw calls, **`Tex/Geo`** count, and bounded LRU (`≤ 10` mobile / `≤ 6` Lite / `≤ 18` desktop); mobile RAM stays near `~350 MB` (`Lite`) / `~450 MB` (`HDR`).
+
+---
+
+### Station E — Audio Mix & Cross-Device Acoustics *(Phone Speakers + PC Speakers/Headphones)*
+
+#### `HT-12` — 4-Bus Mixer Independence, Defaults & Phone-vs-Desktop EQ
+- **Originating Bug Report (`v2.8.0-beta` & `v2.9.0-beta`):** `4.5s` hall reverb sounded like a cave; rain sounded fine on phone speakers but drowned out Rhodes on desktop speakers/headphones; `50%/85%` Music/Voice defaults felt inverted. *(Automated guards: Tests 34, 37, 41)*
+- **How to Test:**
+  1. Check fresh-boot slider defaults: **Lo-Fi Music `85%`**, **Companion Voice `50%`**, **Rain `70%`**, **Foley `75%`**.
+  2. Test independent buses: **(a) Music OFF + Rain ON**, **(b) Music ON + Rain OFF**, **(c) switch Lo-Fi Channels**.
+  3. Trigger a Voice line (tap Alice or send chat) while Lo-Fi Music + Rain play, listening on **both phone speakers AND desktop speakers/headphones**.
+- **Pass Criteria:** Rain and Music toggle/scale independently; Voice cleanly ducks Music with a short cozy dorm reverb (no cave echo); on desktop speakers/headphones, Rhodes piano rings clearly over the high-passed rain.
+
+---
+
+### Station F — Menu Clarity, Characters, Cache & Backups *(Android APK + Desktop Canvas)*
+
+#### `HT-13` — Menu De-Duplication & Zero-Redundancy Scan
+- **Originating Bug Report (`v2.9.0-beta`):** Adding 4-tab `⚙️ Settings` without removing old Room/Chat/Voice buttons created triple redundancy and a hollow `Character` redirect tab. *(Automated guard: Test 42)*
+- **How to Test:** Tap through all 4 bottom tabs (`Chat`, `Character`, `Room`, `Selfie`) and top-right **`⚙️ Settings`**.
+- **Pass Criteria:**
+  - `⚙️ Settings` opens directly to **3 real tabs** (`Audio & GFX`, `AI & API`, `Memory & Data`) with zero hollow redirect tabs.
+  - `Room` contains only Atmosphere, Room Props, Camera Presets, and Weekly Schedule.
+  - `Chat` header keeps `🔊`, **`🧠` Memory**, and `✕` (no duplicate `🤖`).
+  - `Character` (renamed from `Face & Pack`) has no duplicate Voice Volume slider inside its Voice tab.
+
+#### `HT-14` — Custom 1-Photo Isolation & Generated-Portrait LRU Persistence
+- **Originating Bug Report (`v2.7.0` & `v2.8.0`):** Custom photo generation leaked Alice's hair/eyes; GPU LRU eviction wiped `"Generated ✓"` status in Gemini Canvas and forced redundant regeneration. *(Automated guards: Tests 27, 38)*
+- **How to Test:** Switch to/add a custom 1-photo character (verify zero Alice traits, isolated chat/memories, voice fallback warning). If generating `> 10` expressions on mobile/Canvas, reload the app and tap an earlier generated expression.
+- **Pass Criteria:** Custom character stays strictly isolated; evicted/reloaded generated expressions remain marked **`"Generated ✓"`** with warm thumbnails and re-hydrate on demand with **zero extra API calls**.
+
+#### `HT-15` — Offline Memory Isolation & Third-Party API Fallback
+- **Originating Bug Report (`v2.4.0` & `v2.7.1-beta`):** Offline replies polluted long-term memories; third-party proxies (`pawan.krd`) returned `422` or omitted/mangled `[emotion]` tags. *(Automated guards: Tests 14, 29)*
+- **How to Test:** (1) Disconnect internet (or clear API key), send a chat message, then check `⚙️ Settings → Memory & Data`. (2) If testing a third-party OpenAI-compatible API, send a chat message and check Alice's expression & bubble text.
+- **Pass Criteria:** Offline replies show `"Offline reply"` badge and add **zero** entries to Memories or persisted Chat History; third-party replies still update Alice's mood cleanly and never leak raw control tags into visible chat text.
+
+#### `HT-16` — Native Android JSON Backup, Compact Copy & Dual-Mode 9:16 Selfie
+- **Originating Bug Report (`v2.7.1-beta` & `v2.8.0`):** `<a download>` on `blob:` silently failed on Android WebView; clipboard truncated huge backups; 9:16 selfie needed to work in both HDR and Direct/Lite modes. *(Automated guards: Tests 28, 33)*
+- **How to Test:** On Android APK:
+  1. Open `⚙️ Settings → Memory & Data` → tap **Export JSON** (verify file appears in `Downloads/AliceStudyRoom/` with zero photos/API keys), then test **Copy JSON** → **Load Pasted**.
+  2. Enter **Selfie** mode in `Auto`/`Balanced` (HDR) AND in `Lite` (Direct), snap a 9:16 photo, and tap **Save to Gallery**.
+- **Pass Criteria:** Backup saves cleanly to `Downloads/AliceStudyRoom/` and imports cleanly via clipboard paste; 9:16 selfie captures sharply (zero blank/black image) in both HDR and Lite modes and saves to `Pictures/AliceStudyRoom/`.
+
+---
+
+## 3. Coding Session Pre-Handoff Standard (Layers 1 & 2)
+
+Before pushing any branch for your Human QA pass above, every coding session must complete:
 1. **Fresh `main` Sync:** `git fetch origin && git checkout main && git pull --ff-only origin main` (per [`AGENTS.md`](../AGENTS.md)).
-2. **Build Both Targets:** `npm run build:singlefile && npm run build:apk` (verifying `apksigner` signature with persistent Drive keystore).
-3. **Layer 1 (`npm test`):** `100%` green (`0` failed, `0` skipped) including new regression tests for every bug fixed or feature added, plus `< 1,500`-line (`< 1,200` target) & acyclic-graph checks.
-4. **Layer 2 (Headless Chrome WebGL CDP via `server.mjs`):** Automated verification across `390×844` (mobile portrait), `844×390` (mobile landscape), and `1440×900` (desktop) confirming zero console/page/AudioContext errors, CSS loaded, canvas rect matches viewport, and interactive flows work.
-5. **Zero-Copy-Paste Commit Handoff:** Record `npm test` count, max line counts, built artifact sizes, and CDP summary directly inside the pushed branch's commit message body (or Draft PR) so the Advisor can audit via `git fetch`.
+2. **Dual Target Builds:** `npm run build:singlefile && npm run build:apk` (signed via Drive keystore, verified by `apksigner`).
+3. **Layer 1 (`npm test`):** `100%` passing (`0` failed, `0` skipped) including new regression tests for every bug fixed + `< 1,200`-line headroom & acyclic module checks.
+4. **Layer 2 (Headless Chrome WebGL CDP):** Verified across `390×844`, `844×390`, and `1440×900` with `0` console errors, `0` AudioContext warnings, CSS loaded, and viewport geometry checked.
+5. **Zero-Copy-Paste Commit Handoff:** Record `npm test` count, max file line counts, artifact sizes, and CDP pass summary inside the pushed commit message body (or Draft PR) so the Advisor can audit directly via `git fetch`.
