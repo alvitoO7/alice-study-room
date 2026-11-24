@@ -503,3 +503,80 @@ export class AbyssalFilmicComposer {
     this.compositeMat.dispose();
   }
 }
+
+/**
+ * Pure, testable 9:16 Selfie Capture working cleanly in BOTH Filmic HDR (bypassHDR: false)
+ * and Fast Direct / Low-RAM (bypassHDR: true) modes without leaving blank pixels or stuck DPR.
+ */
+export function capture916SelfieFromComposer({
+  renderer: r,
+  composer: comp,
+  scene: sc,
+  camera: cam,
+  syncDirectOutput = null,
+  lowRamMode = false,
+  width = (typeof window !== 'undefined' ? window.innerWidth : 1080),
+  height = (typeof window !== 'undefined' ? window.innerHeight : 1920),
+}) {
+  const w = Math.max(1, width);
+  const h = Math.max(1, height);
+  const prevDpr = typeof r.getPixelRatio === 'function' ? r.getPixelRatio() : 1.0;
+  const safeAreaCap = Math.sqrt(3_200_000 / Math.max(1, w * h));
+  const captureDpr = lowRamMode
+    ? prevDpr
+    : Math.max(prevDpr, Math.min(2.0, 1.75, safeAreaCap));
+  const didResize = Math.abs(captureDpr - prevDpr) > 0.05;
+
+  try {
+    if (didResize) {
+      r.setPixelRatio(captureDpr);
+      r.setSize(w, h, false);
+      comp.setSize(w * captureDpr, h * captureDpr);
+    }
+    syncDirectOutput?.();
+    comp.render(sc, cam);
+
+    const src = r.domElement;
+    const srcW = Math.max(1, src.width || Math.round(w * captureDpr));
+    const srcH = Math.max(1, src.height || Math.round(h * captureDpr));
+    const targetAspect = 9 / 16;
+    const srcAspect = srcW / srcH;
+
+    let cw;
+    let ch;
+    let cx;
+    let cy;
+    if (srcAspect > targetAspect) {
+      ch = srcH;
+      cw = Math.round(ch * targetAspect);
+      cx = Math.round((srcW - cw) / 2);
+      cy = 0;
+    } else {
+      cw = srcW;
+      ch = Math.round(cw / targetAspect);
+      cx = 0;
+      cy = Math.round((srcH - ch) / 2);
+    }
+
+    const out = document.createElement('canvas');
+    out.width = 1080;
+    out.height = 1920;
+    const ctx = out.getContext('2d');
+    ctx.drawImage(src, cx, cy, cw, ch, 0, 0, 1080, 1920);
+
+    const vig = ctx.createRadialGradient(540, 960, 420, 540, 960, 1180);
+    vig.addColorStop(0, 'rgba(0,0,0,0)');
+    vig.addColorStop(1, 'rgba(12,6,10,0.22)');
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, 1080, 1920);
+
+    return out.toDataURL('image/png');
+  } finally {
+    if (didResize) {
+      r.setPixelRatio(prevDpr);
+      r.setSize(w, h, false);
+      comp.setSize(w * prevDpr, h * prevDpr);
+    }
+  }
+}
+

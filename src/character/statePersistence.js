@@ -20,6 +20,22 @@ import {
   VRAM_CACHE_CAPACITY,
   LOCAL_LLM_VRAM_CACHE_CAPACITY,
 } from '../engine/portraitCacheManager.js';
+import {
+  migrateLegacyGraphicsFlags,
+  normalizeGraphicsQuality,
+  resolveGraphicsQualitySettings,
+} from '../engine/watchdog.js';
+import { normalizeLofiChannel } from '../audio/lofiChannels.js';
+import {
+  CHAT_DETENTS, normalizeChatDetent, normalizeLandscapePreset, resolvePortraitDetentHeights,
+  resolveClosestChatDetent, resolveNextChatDetent, calculatePortraitChatSheetLayout,
+  calculateLandscapeChatSheetLayout,
+} from '../ui/chatSheetLayout.js';
+
+export {
+  CHAT_DETENTS, normalizeChatDetent, resolvePortraitDetentHeights,
+  resolveClosestChatDetent, resolveNextChatDetent,
+};
 
 // Runtime UI/scene hook registry wired by src/main.js to keep module dependencies strictly acyclic
 export const appHooks = {};
@@ -39,35 +55,20 @@ export const MAX_MEMORY_LEN = 140;
 
 export function createDefaultSessionSlice() {
   return {
-    version: 2,
-    savedAt: null,
-    mode: 'evening',
-    outfit: 'red',
-    expression: 'warm',
-    expandedEmotions: true,
-    wheelFilter: 'primary',
-    cameraPreset: 'desk',
-    lampOn: true,
-    fairyOn: true,
-    userToggledLamp: false,
-    userToggledFairy: false,
-    rainMode: 'auto',
-    bypassHDR: false,
-    lowRamMode: false,
-    trackingMode: 'follow',
-    cutoutAlgo: 'chroma',
-    tolerance: 48,
-    feather: 2,
-    portraitScale: 1.0,
-    verticalOffset: 0.0,
-    curveDepth: 0.08,
-    chatExpanded: false,
-    autoSchedule: true,
-    lastAutoSlotId: '',
-    voiceEnabled: true,
-    voiceVolume: 0.85,
-    chatLog: [],
-    chatHistory: [],
+    version: 2, savedAt: null, mode: 'evening', outfit: 'red', expression: 'warm',
+    expandedEmotions: true, wheelFilter: 'primary', cameraPreset: 'desk',
+    lampOn: true, fairyOn: true, userToggledLamp: false, userToggledFairy: false,
+    rainMode: 'auto', graphicsQuality: 'auto', lastManualQuality: 'balanced',
+    bypassHDR: false, lowRamMode: false,
+    trackingMode: 'follow', cutoutAlgo: 'chroma',
+    tolerance: 48, feather: 2, portraitScale: 1.0, verticalOffset: 0.0, curveDepth: 0.08,
+    chatDetent: 'half', chatExpanded: false,
+    chatHeightPx: null, chatHeightRatio: null,
+    chatWidthPx: null, chatWidthRatio: null, chatLandscapePreset: 'standard',
+    autoSchedule: true, lastAutoSlotId: '',
+    musicEnabled: true, musicVolume: 0.85, rainVolume: 0.70,
+    voiceEnabled: true, voiceVolume: 0.50, foleyVolume: 0.75, lofiChannel: 'auto',
+    chatLog: [], chatHistory: [],
   };
 }
 
@@ -100,15 +101,30 @@ export const state = {
   preSelfieCameraPreset: 'desk', // Restored cleanly when exiting selfie mode
   activeSheet: null,             // null | 'chat' | 'face' | 'room'
   studioTab: 'face',             // 'face' | 'voice'
+  settingsTab: 'av',             // 'av' | 'ai' | 'memory'
   voiceSlotFilter: 'all',        // 'all' | 'core' | 'plutchik' | 'custom'
-  chatExpanded: false,           // Expanded multi-line rich chat sheet mode
+  chatDetent: 'half',            // 'compact' | 'half' | 'expanded'
+  chatExpanded: false,           // Derived / synced expanded flag (landscape wide or portrait expanded detent)
+  chatHeightPx: null,            // Custom free-drag portrait height (px), cleared on tap-cycle
+  chatHeightRatio: null,         // Custom free-drag portrait height ratio vs visualViewport height
+  chatWidthPx: null,             // Custom free-drag landscape width (px), cleared on tap-cycle
+  chatWidthRatio: null,          // Custom free-drag landscape width ratio vs window.innerWidth
+  chatLandscapePreset: 'standard', // 'narrow' | 'standard' | 'wide'
   autoSchedule: true,            // Clock-driven weekly schedule automation
   lastAutoSlotId: '',            // Tracks last auto-applied `${tab}:${dayIdx}` slot
+  musicEnabled: true,            // Unified mixer Music switch (default ON on fresh boot, fades in on first gesture)
+  musicVolume: 0.85,             // 0.0..1.0 Lo-Fi Music volume (85% default)
+  rainVolume: 0.70,              // 0.0..1.0 Rain & atmosphere volume
   voiceEnabled: true,            // Short emotion voice cue reactions
-  voiceVolume: 0.85,             // 0.1..1.0 voice cue loudness
+  voiceVolume: 0.50,             // 0.1..1.0 voice cue loudness (50% default)
+  foleyVolume: 0.75,             // 0.0..1.0 prop foley & click loudness
+  lofiChannel: 'auto',           // 'auto' | 'rainy_jazz' | 'sunny_campus' | 'golden_chill' | 'midnight_focus'
   rainMode: 'auto',              // 'auto' | 'on' | 'off' (controls GLSL Window Rain + Lo-Fi Rain wash)
+  graphicsQuality: 'auto',       // 'auto' | 'lite' | 'balanced' | 'ultra'
+  lastManualQuality: 'balanced', // Last non-auto tier ('lite' | 'balanced' | 'ultra')
   bypassHDR: false,              // Direct ACES+sRGB rendering (disposes offscreen HDR FBOs)
   lowRamMode: false,             // Local-LLM / low-RAM mode (implies bypassHDR + 6-slot portrait LRU)
+  telemetryVisible: false,       // Engine Telemetry HUD (Key H, strictly OFF by default)
 
   referencePhoto: null,          // { id, name, base64, mimeType, dataUrl, imgElement, isDefault }
   refUseMode: 'ai',              // 'ai' | 'direct'
@@ -262,6 +278,17 @@ function sanitizeMemoriesArray(rawItems) {
 }
 
 export function buildSessionPayload() {
+  const quality = normalizeGraphicsQuality(state.graphicsQuality, state.lowRamMode || state.bypassHDR ? 'lite' : 'auto');
+  const lastManualQuality = ['lite', 'balanced', 'ultra'].includes(state.lastManualQuality)
+    ? state.lastManualQuality
+    : 'balanced';
+  let detent = CHAT_DETENTS.includes(state.chatDetent)
+    ? state.chatDetent
+    : (state.chatExpanded ? 'expanded' : 'half');
+  if (state.chatExpanded === true && detent !== 'expanded') detent = 'expanded';
+  else if (state.chatExpanded === false && detent === 'expanded') detent = 'half';
+  const toOptInt = (v) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Math.round(Number(v)) : null);
+  const toOptRatio = (v) => (Number.isFinite(Number(v)) && Number(v) > 0 && Number(v) <= 1 ? Number(v) : null);
   return {
     version: 2,
     savedAt: new Date().toISOString(),
@@ -276,6 +303,8 @@ export function buildSessionPayload() {
     userToggledLamp: Boolean(state.userToggledLamp),
     userToggledFairy: Boolean(state.userToggledFairy),
     rainMode: ['auto', 'on', 'off'].includes(state.rainMode) ? state.rainMode : 'auto',
+    graphicsQuality: quality,
+    lastManualQuality,
     bypassHDR: Boolean(state.bypassHDR),
     lowRamMode: Boolean(state.lowRamMode),
     trackingMode: state.trackingMode,
@@ -285,11 +314,22 @@ export function buildSessionPayload() {
     portraitScale: Number(state.portraitScale),
     verticalOffset: Number(state.verticalOffset),
     curveDepth: Number(state.curveDepth),
-    chatExpanded: Boolean(state.chatExpanded),
+    chatDetent: detent,
+    chatExpanded: detent === 'expanded',
+    chatHeightPx: toOptInt(state.chatHeightPx),
+    chatHeightRatio: toOptRatio(state.chatHeightRatio),
+    chatWidthPx: toOptInt(state.chatWidthPx),
+    chatWidthRatio: toOptRatio(state.chatWidthRatio),
+    chatLandscapePreset: normalizeLandscapePreset(state.chatLandscapePreset, detent === 'expanded'),
     autoSchedule: Boolean(state.autoSchedule),
     lastAutoSlotId: String(state.lastAutoSlotId || ''),
+    musicEnabled: Boolean(state.musicEnabled),
+    musicVolume: Number(state.musicVolume),
+    rainVolume: Number(state.rainVolume),
     voiceEnabled: Boolean(state.voiceEnabled),
     voiceVolume: Number(state.voiceVolume),
+    foleyVolume: Number(state.foleyVolume),
+    lofiChannel: normalizeLofiChannel(state.lofiChannel),
     chatLog: state.chatLog.filter((m) => m && !m.isOffline).slice(-MAX_CHAT_LOG),
     chatHistory: state.chatHistory.slice(-MAX_CHAT_HISTORY),
   };
@@ -508,59 +548,113 @@ export function saveSessionState() {
   return okV2;
 }
 
+export function migrateSessionPayload(rawSess = {}) {
+  const s = (rawSess && typeof rawSess === 'object') ? rawSess : {};
+  const defaults = createDefaultSessionSlice();
+  const graphicsQuality = migrateLegacyGraphicsFlags({
+    graphicsQuality: s.graphicsQuality,
+    bypassHDR: s.bypassHDR,
+    lowRamMode: s.lowRamMode,
+  });
+  const resolvedGfx = resolveGraphicsQualitySettings(graphicsQuality, { isMobile: false, hdrSupported: true });
+  const lastManualQuality = (graphicsQuality !== 'auto' && ['lite', 'balanced', 'ultra'].includes(graphicsQuality))
+    ? graphicsQuality
+    : (['lite', 'balanced', 'ultra'].includes(s.lastManualQuality) ? s.lastManualQuality : defaults.lastManualQuality);
+  const chatDetent = CHAT_DETENTS.includes(s.chatDetent)
+    ? s.chatDetent
+    : (s.chatExpanded === true ? 'expanded' : 'half');
+  const toOptInt = (v) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Math.round(Number(v)) : null);
+  const toOptRatio = (v) => (Number.isFinite(Number(v)) && Number(v) > 0 && Number(v) <= 1 ? Number(v) : null);
+  return {
+    ...defaults,
+    ...s,
+    graphicsQuality,
+    lastManualQuality,
+    lowRamMode: graphicsQuality === 'auto' ? false : resolvedGfx.lowRamMode,
+    bypassHDR: graphicsQuality === 'auto' ? false : resolvedGfx.bypassHDR,
+    chatDetent,
+    chatExpanded: chatDetent === 'expanded',
+    chatHeightPx: toOptInt(s.chatHeightPx),
+    chatHeightRatio: toOptRatio(s.chatHeightRatio),
+    chatWidthPx: toOptInt(s.chatWidthPx),
+    chatWidthRatio: toOptRatio(s.chatWidthRatio),
+    chatLandscapePreset: normalizeLandscapePreset(s.chatLandscapePreset, s.chatExpanded === true),
+    musicEnabled: typeof s.musicEnabled === 'boolean' ? s.musicEnabled : defaults.musicEnabled,
+    musicVolume: Number.isFinite(Number(s.musicVolume)) ? Math.min(1.0, Math.max(0.0, Number(s.musicVolume))) : defaults.musicVolume,
+    rainVolume: Number.isFinite(Number(s.rainVolume)) ? Math.min(1.0, Math.max(0.0, Number(s.rainVolume))) : defaults.rainVolume,
+    voiceVolume: Number.isFinite(Number(s.voiceVolume)) ? Math.min(1.0, Math.max(0.1, Number(s.voiceVolume))) : defaults.voiceVolume,
+    foleyVolume: Number.isFinite(Number(s.foleyVolume)) ? Math.min(1.0, Math.max(0.0, Number(s.foleyVolume))) : defaults.foleyVolume,
+    lofiChannel: normalizeLofiChannel(s.lofiChannel),
+  };
+}
+
 export function applySessionData(sess) {
   if (!sess || typeof sess !== 'object') return false;
+  const migrated = migrateSessionPayload(sess);
 
-  if (sess.savedAt) state.lastVisitAt = sess.savedAt;
+  if (migrated.savedAt) state.lastVisitAt = migrated.savedAt;
   else state.lastVisitAt = null;
-  if (MODE_META[sess.mode]) state.mode = sess.mode;
+  if (MODE_META[migrated.mode]) state.mode = migrated.mode;
   else state.mode = 'evening';
-  if (OUTFIT_META[sess.outfit]) state.outfit = sess.outfit;
+  if (OUTFIT_META[migrated.outfit]) state.outfit = migrated.outfit;
   else state.outfit = 'red';
 
   // Unified v2.7.0: all 37 expressions are always enabled
   state.expandedEmotions = true;
-  if (typeof sess.chatExpanded === 'boolean') state.chatExpanded = sess.chatExpanded;
-  if (typeof sess.autoSchedule === 'boolean') state.autoSchedule = sess.autoSchedule;
-  if (typeof sess.lastAutoSlotId === 'string') state.lastAutoSlotId = sess.lastAutoSlotId;
-  if (typeof sess.voiceEnabled === 'boolean') state.voiceEnabled = sess.voiceEnabled;
-  if (Number.isFinite(sess.voiceVolume)) state.voiceVolume = Math.min(1.0, Math.max(0.1, Number(sess.voiceVolume)));
-  if (['signature', 'primary', 'mild', 'intense', 'dyad', 'all'].includes(sess.wheelFilter)) {
-    state.wheelFilter = sess.wheelFilter;
+  state.chatDetent = migrated.chatDetent;
+  state.chatExpanded = migrated.chatExpanded;
+  state.chatHeightPx = migrated.chatHeightPx;
+  state.chatHeightRatio = migrated.chatHeightRatio;
+  state.chatWidthPx = migrated.chatWidthPx;
+  state.chatWidthRatio = migrated.chatWidthRatio;
+  state.chatLandscapePreset = migrated.chatLandscapePreset;
+  if (typeof migrated.autoSchedule === 'boolean') state.autoSchedule = migrated.autoSchedule;
+  if (typeof migrated.lastAutoSlotId === 'string') state.lastAutoSlotId = migrated.lastAutoSlotId;
+  state.musicEnabled = migrated.musicEnabled;
+  state.musicVolume = migrated.musicVolume;
+  state.rainVolume = migrated.rainVolume;
+  if (typeof migrated.voiceEnabled === 'boolean') state.voiceEnabled = migrated.voiceEnabled;
+  state.voiceVolume = migrated.voiceVolume;
+  state.foleyVolume = migrated.foleyVolume;
+  state.lofiChannel = migrated.lofiChannel;
+  if (['signature', 'primary', 'mild', 'intense', 'dyad', 'all'].includes(migrated.wheelFilter)) {
+    state.wheelFilter = migrated.wheelFilter;
   }
-  if (EXPRESSION_MAP[sess.expression]) {
-    state.expression = sess.expression;
+  if (EXPRESSION_MAP[migrated.expression]) {
+    state.expression = migrated.expression;
   } else {
     state.expression = 'warm';
   }
-  if (['desk', 'closeup', 'overview'].includes(sess.cameraPreset)) {
-    state.cameraPreset = sess.cameraPreset;
-    state.preSelfieCameraPreset = sess.cameraPreset;
+  if (['desk', 'closeup', 'overview'].includes(migrated.cameraPreset)) {
+    state.cameraPreset = migrated.cameraPreset;
+    state.preSelfieCameraPreset = migrated.cameraPreset;
   }
-  if (typeof sess.lampOn === 'boolean') state.lampOn = sess.lampOn;
-  if (typeof sess.fairyOn === 'boolean') state.fairyOn = sess.fairyOn;
-  if (typeof sess.userToggledLamp === 'boolean') state.userToggledLamp = sess.userToggledLamp;
-  if (typeof sess.userToggledFairy === 'boolean') state.userToggledFairy = sess.userToggledFairy;
-  if (['auto', 'on', 'off'].includes(sess.rainMode)) state.rainMode = sess.rainMode;
-  if (typeof sess.bypassHDR === 'boolean') state.bypassHDR = sess.bypassHDR;
-  if (typeof sess.lowRamMode === 'boolean') state.lowRamMode = sess.lowRamMode;
-  if (sess.trackingMode === 'follow' || sess.trackingMode === 'parallax') state.trackingMode = sess.trackingMode;
-  if (sess.cutoutAlgo === 'chroma' || sess.cutoutAlgo === 'feather') state.cutoutAlgo = sess.cutoutAlgo;
-  if (Number.isFinite(sess.tolerance)) state.tolerance = Math.min(95, Math.max(14, sess.tolerance));
-  if (Number.isFinite(sess.feather)) state.feather = Math.min(4, Math.max(0, sess.feather));
-  if (Number.isFinite(sess.portraitScale)) state.portraitScale = Math.min(1.45, Math.max(0.7, sess.portraitScale));
-  if (Number.isFinite(sess.verticalOffset)) state.verticalOffset = Math.min(0.45, Math.max(-0.45, sess.verticalOffset));
-  if (Number.isFinite(sess.curveDepth)) state.curveDepth = Math.min(0.3, Math.max(0, sess.curveDepth));
+  if (typeof migrated.lampOn === 'boolean') state.lampOn = migrated.lampOn;
+  if (typeof migrated.fairyOn === 'boolean') state.fairyOn = migrated.fairyOn;
+  if (typeof migrated.userToggledLamp === 'boolean') state.userToggledLamp = migrated.userToggledLamp;
+  if (typeof migrated.userToggledFairy === 'boolean') state.userToggledFairy = migrated.userToggledFairy;
+  if (['auto', 'on', 'off'].includes(migrated.rainMode)) state.rainMode = migrated.rainMode;
+  state.graphicsQuality = migrated.graphicsQuality;
+  state.lastManualQuality = migrated.lastManualQuality;
+  state.bypassHDR = Boolean(migrated.bypassHDR);
+  state.lowRamMode = Boolean(migrated.lowRamMode);
+  if (migrated.trackingMode === 'follow' || migrated.trackingMode === 'parallax') state.trackingMode = migrated.trackingMode;
+  if (migrated.cutoutAlgo === 'chroma' || migrated.cutoutAlgo === 'feather') state.cutoutAlgo = migrated.cutoutAlgo;
+  if (Number.isFinite(migrated.tolerance)) state.tolerance = Math.min(95, Math.max(14, migrated.tolerance));
+  if (Number.isFinite(migrated.feather)) state.feather = Math.min(4, Math.max(0, migrated.feather));
+  if (Number.isFinite(migrated.portraitScale)) state.portraitScale = Math.min(1.45, Math.max(0.7, migrated.portraitScale));
+  if (Number.isFinite(migrated.verticalOffset)) state.verticalOffset = Math.min(0.45, Math.max(-0.45, migrated.verticalOffset));
+  if (Number.isFinite(migrated.curveDepth)) state.curveDepth = Math.min(0.3, Math.max(0, migrated.curveDepth));
 
-  if (Array.isArray(sess.chatLog)) {
-    state.chatLog = sess.chatLog
+  if (Array.isArray(migrated.chatLog)) {
+    state.chatLog = migrated.chatLog
       .filter((m) => m && !m.isOffline && (m.role === 'user' || m.role === 'model') && typeof m.text === 'string' && m.text.trim())
       .slice(-MAX_CHAT_LOG);
   } else {
     state.chatLog = [];
   }
-  if (Array.isArray(sess.chatHistory)) {
-    state.chatHistory = sess.chatHistory
+  if (Array.isArray(migrated.chatHistory)) {
+    state.chatHistory = migrated.chatHistory
       .filter((m) => m && (m.role === 'user' || m.role === 'model') && Array.isArray(m.parts) && m.parts[0]?.text)
       .slice(-MAX_CHAT_HISTORY);
   } else {
@@ -581,7 +675,7 @@ function hydrateLiveStateFromCharacterRecord(charId) {
     enabled: rec.memory?.enabled !== false,
     items: sanitizeMemoriesArray(rec.memory?.items),
   };
-  rec.session = { ...createDefaultSessionSlice(), ...(rec.session || {}) };
+  rec.session = migrateSessionPayload(rec.session);
 
   state.activeCharacterId = cid;
   state.characterProfile = rec.profile;
@@ -615,7 +709,7 @@ export function restorePersistedState() {
               enabled: rawRec.memory?.enabled !== false,
               items: sanitizeMemoriesArray(rawRec.memory?.items),
             },
-            session: { ...createDefaultSessionSlice(), ...(rawRec.session || {}) },
+            session: migrateSessionPayload(rawRec.session),
           };
         }
         if (!nextChars.alice) {
@@ -635,7 +729,7 @@ export function restorePersistedState() {
   const aliceRec = createCharacterRecord({ id: 'alice', name: 'Alice', isDefault: true });
   aliceRec.memory = { enabled: memData.enabled, items: memData.items };
   if (sess) {
-    aliceRec.session = { ...createDefaultSessionSlice(), ...sess };
+    aliceRec.session = migrateSessionPayload(sess);
   }
   state.characters = { alice: aliceRec };
   hydrateLiveStateFromCharacterRecord('alice');
@@ -904,7 +998,7 @@ export function importBackupJson(rawText) {
       }
 
       if (rawRec.session && typeof rawRec.session === 'object') {
-        const mergedSession = { ...createDefaultSessionSlice(), ...rawRec.session };
+        const mergedSession = migrateSessionPayload(rawRec.session);
         // Rebuild chatHistory cleanly from chatLog when importing a compact backup
         if ((!Array.isArray(mergedSession.chatHistory) || mergedSession.chatHistory.length === 0)
             && Array.isArray(mergedSession.chatLog) && mergedSession.chatLog.length > 0) {
@@ -1057,64 +1151,29 @@ export function isCompactLandscape() {
 }
 
 export function getLandscapeSheetWidthPx() {
-  const w = Math.max(1, window.innerWidth);
-  const compact = isCompactLandscape();
-  const expandedChat = state.activeSheet === 'chat' && state.chatExpanded;
-  if (compact) {
-    return expandedChat ? Math.min(w * 0.62, 540) : Math.min(w * 0.50, 440);
-  }
-  return expandedChat ? Math.min(w * 0.54, 600) : Math.min(w * 0.44, 460);
+  const isChat = state.activeSheet === 'chat';
+  return calculateLandscapeChatSheetLayout({
+    windowWidth: window.innerWidth,
+    chatLandscapePreset: isChat ? state.chatLandscapePreset : 'standard',
+    chatExpanded: isChat ? Boolean(state.chatExpanded) : false,
+    chatWidthPx: isChat ? state.chatWidthPx : null,
+    chatWidthRatio: isChat ? state.chatWidthRatio : null,
+  }).widthPx;
 }
 
-/**
- * Computes safe portrait chat-sheet height and bottom offset so long chats,
- * expanded chat mode, and both Android adjustResize & overlay keyboards never clip
- * the input bar or latest messages.
- */
-export function computePortraitChatSheetLayout({
-  windowHeight = (typeof window !== 'undefined' ? window.innerHeight : 800),
-  visualViewportHeight = (typeof window !== 'undefined' ? (window.visualViewport?.height || window.innerHeight) : 800),
-  visualViewportOffsetTop = (typeof window !== 'undefined' ? (window.visualViewport?.offsetTop || 0) : 0),
-  chatExpanded = Boolean(state.chatExpanded),
-  inputFocused = false,
-  safeTop = 0,
-  safeBottom = 0,
-} = {}) {
-  const winH = Math.max(240, Number(windowHeight) || 800);
-  const vvH = Math.max(220, Number(visualViewportHeight) || winH);
-  const vvTop = Math.max(0, Number(visualViewportOffsetTop) || 0);
-  const kbOffset = Math.max(0, Math.round(winH - vvH - vvTop));
-  const keyboardOpen = kbOffset > 60 || (Boolean(inputFocused) && vvH < 560);
-
-  if (keyboardOpen) {
-    const topReserve = Math.max(52, Math.round(safeTop) + 50);
-    const maxAvail = Math.max(180, Math.round(vvH - topReserve - 10));
-    const ratio = chatExpanded ? 0.88 : 0.76;
-    const heightPx = Math.min(maxAvail, Math.max(180, Math.round(vvH * ratio)));
-    return {
-      keyboardOpen: true,
-      hideBottomNav: true,
-      bottomPx: kbOffset + 6,
-      heightPx,
-      maxHeightPx: maxAvail,
-    };
-  }
-
-  const topReserve = Math.round(safeTop) + 72;
-  const navReserve = Math.round(safeBottom) + 68;
-  const maxAvail = Math.max(200, Math.round(vvH - topReserve - navReserve));
-  const desired = chatExpanded
-    ? Math.min(maxAvail, 660)
-    : Math.min(Math.round(vvH * 0.48), 420);
-  const heightPx = Math.min(desired, maxAvail);
-
-  return {
-    keyboardOpen: false,
-    hideBottomNav: false,
-    bottomPx: null,
-    heightPx,
-    maxHeightPx: maxAvail,
-  };
+export function computePortraitChatSheetLayout(opts = {}) {
+  const hasExplicit = opts && ('chatDetent' in opts || 'chatExpanded' in opts || 'chatHeightPx' in opts || 'chatHeightRatio' in opts);
+  return calculatePortraitChatSheetLayout(
+    hasExplicit
+      ? opts
+      : {
+        chatDetent: state.chatDetent,
+        chatExpanded: Boolean(state.chatExpanded),
+        chatHeightPx: state.chatHeightPx,
+        chatHeightRatio: state.chatHeightRatio,
+        ...opts,
+      },
+  );
 }
 
 // Unified Always-On 37-Expression Pool (5 Signature Desk Poses + 32 Plutchik Emotions)

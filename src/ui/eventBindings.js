@@ -1,52 +1,28 @@
+// ============================================================================
+// Core Studio, Navigation, Draggable Chat Handle, Desktop Keyboard & 3D Canvas Bindings
+// ============================================================================
 import {
   EXPRESSION_MAP,
-  MODE_META,
-  PERSONALITY_ARCHETYPES,
   getScheduleItemForDate,
 } from '../character/aliceCatalog.js';
 import {
   reducedMotionQuery,
   state,
+  appHooks,
   markActiveInteraction,
-  CHARACTERS_STORAGE_KEY,
-  SESSION_STORAGE_KEY,
-  MEMORY_STORAGE_KEY,
-  storageRemove,
   expressionCache,
   getActiveCharacterId,
   getActiveCharacterProfile,
-  listCharacterProfiles,
   updateActiveCharacterProfile,
-  setActiveCharacterArchetype,
-  resetActiveCharacterMoodToBaseline,
   deleteCustomCharacter,
-  restorePersistedState,
-  saveMemoriesToStorage,
-  addMemories,
   saveSessionState,
-  buildBackupPayload,
-  buildCompactBackupJson,
-  importBackupJson,
   isSideBySideLandscape,
-  isCompactLandscape,
-  mapExprForMode,
 } from '../character/statePersistence.js';
 import {
   hasPrebuiltRedPortrait,
   hydratePrebuiltRedPortrait,
 } from '../character/portraitPipeline.js';
 import { deleteCharacterPortraitsFromDB } from '../character/portraitStore.js';
-import {
-  isCanvasOnlyMode,
-  AI_PROVIDER_META,
-  OPENAI_QUICK_PRESETS,
-  aiConfig,
-  saveAiConfig,
-  resetAiConfig,
-  resetCachedApiSurface,
-  saveCurrentAsAiProfile,
-  callActiveChatModel,
-} from '../ai/providerEngine.js';
 import {
   generateFiveExpressionPack,
   selectExpression,
@@ -72,19 +48,35 @@ import {
   resolveInteractableHit,
   syncLayoutOrientationClass,
   transitionCamera,
+  setOrbitKeyState,
+  clearOrbitKeyStates,
+  resetCameraToDefault,
   rebuildAliceGeometry,
   resizeStudyRoom,
   startAnimationLoop,
   stopAnimationLoop,
 } from '../scene/studyRoomV2.js';
+import { mapKeyboardEventToOrbitAction } from '../scene/keyboardOrbit.js';
+import { mountSecondaryModals } from './secondaryModals.js';
+import {
+  resolvePortraitDetentHeights,
+  resolveClosestChatDetent,
+  resolveNextChatDetent,
+  resolveNextLandscapePreset,
+  clampPortraitChatHeight,
+  clampLandscapeChatWidth,
+  calculateLandscapeChatSheetLayout,
+  shouldShowChatFormatBar,
+} from './chatSheetLayout.js';
 import {
   toggleLamp,
   toggleFairy,
   triggerMugAction,
   toggleAmbientAudio,
+  toggleVoiceReactions,
   cycleRainMode,
-  toggleHdrMode,
-  toggleLowRamMode,
+  toggleTelemetryHud,
+  syncAudioMixerUI,
   handleInteractableTap,
   applyAtmosphereMode,
   setActiveSheet,
@@ -105,44 +97,80 @@ import {
   renderVoiceStudioUI,
   updateClockUI,
   syncAutoSchedule,
-  schedModal,
   openScheduleModal,
   closeScheduleModal,
-  renderScheduleTab,
+  closeSettingsModal,
   armModalGhostClickGuard,
-  isModalGhostClickBlocked,
 } from './roomAndStudioUI.js';
 import {
-  updateChatStatusUI,
-  chatMessagesEl,
   chatInput,
   scrollChatToBottom,
   applyChatExpandedUI,
   autoResizeChatInput,
   applyChatFormatAction,
-  appendChatMessage,
   sendChatMessage,
-  cloneAiConfig,
-  aiSettingsDraft,
-  setAiSettingsDraft,
-  commitDraftInputsToMemory,
-  updateApiKeyStatusUI,
-  renderAiSettingsModal,
-  openAiSettingsModal,
-  closeAiSettingsModal,
-  updateMemoryBadgeUI,
-  renderMoodInspectorUI,
   renderMemoryModal,
-  openMemoryModal,
-  closeMemoryModal,
-  applyRestoredControlsUI,
 } from './modalsAndChatUI.js';
+import { bindSettingsAndBackupEvents } from './settingsAndBackupBindings.js';
 
 // =========================================================================
-// 13. EVENT LISTENERS (TOUCH DISAMBIGUATION, MOBILE KEYBOARD, ALL CONTROLS)
+// DESKTOP KEYBOARD SHORTCUT GUARD & FIRST-GESTURE AUDIO AUTOPLAY SAFETY
+// =========================================================================
+export function isKeyboardShortcutAllowed(event, doc = (typeof document !== 'undefined' ? document : null)) {
+  if (!event || event.ctrlKey || event.metaKey || event.altKey) return false;
+  const checkEditable = (el) => Boolean(
+    el
+    && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/i.test(String(el.tagName || ''))),
+  );
+  if (checkEditable(event.target) || checkEditable(doc?.activeElement)) return false;
+  if (doc?.querySelector?.('[role="dialog"]:not(.hidden)')) return false;
+  return true;
+}
+
+let autoMusicArmed = false;
+let autoMusicHandlerRef = null;
+
+export function disarmAutoMusicOnFirstGesture() {
+  if (!autoMusicArmed || typeof document === 'undefined' || !autoMusicHandlerRef) {
+    autoMusicArmed = false;
+    return;
+  }
+  document.removeEventListener('pointerdown', autoMusicHandlerRef, true);
+  document.removeEventListener('click', autoMusicHandlerRef, true);
+  document.removeEventListener('keydown', autoMusicHandlerRef, true);
+  autoMusicArmed = false;
+  autoMusicHandlerRef = null;
+}
+appHooks.disarmAutoMusic = disarmAutoMusicOnFirstGesture;
+
+export function armAutoMusicOnFirstGesture() {
+  if (typeof document === 'undefined' || !state.musicEnabled || state.audioPlaying || autoMusicArmed) {
+    return false;
+  }
+  autoMusicArmed = true;
+  autoMusicHandlerRef = (e) => {
+    const target = e?.target;
+    disarmAutoMusicOnFirstGesture();
+    if (target?.closest?.('#btn-top-audio, #room-toggle-radio, #btn-toggle-music-mixer')) {
+      return;
+    }
+    if (!state.musicEnabled || state.audioPlaying) return;
+    toggleAmbientAudio({ forcePlay: true, persist: false, silent: true });
+  };
+  document.addEventListener('pointerdown', autoMusicHandlerRef, { capture: true, passive: true });
+  document.addEventListener('click', autoMusicHandlerRef, { capture: true, passive: true });
+  document.addEventListener('keydown', autoMusicHandlerRef, { capture: true, passive: true });
+  return true;
+}
+
+// =========================================================================
+// ALL STUDIO, SHEET, CHAT DRAG, KEYBOARD & CANVAS EVENT BINDINGS
 // =========================================================================
 export function bindEvents() {
-  // Bottom Nav Tabs
+  mountSecondaryModals();
+  bindSettingsAndBackupEvents();
+
+  // Bottom Nav Tabs & Close Buttons
   document.querySelectorAll('.nav-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       audioEngine.playClick(700);
@@ -152,7 +180,6 @@ export function bindEvents() {
     });
   });
 
-  // Sheet Close Buttons
   document.querySelectorAll('[data-close-sheet]').forEach((btn) => {
     btn.addEventListener('click', () => {
       audioEngine.playClick(560);
@@ -160,7 +187,7 @@ export function bindEvents() {
     });
   });
 
-  // Face & Voice Studio 2-Tab Switcher
+  // Face & Voice Studio 2-Tab Switcher + Voice Reactions
   document.querySelectorAll('.studio-tab-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       audioEngine.playClick(680);
@@ -168,41 +195,9 @@ export function bindEvents() {
     });
   });
 
-  // Voice Reactions Toggle (Chat Header Quick Toggle + Studio Switch)
-  const handleToggleVoice = (e) => {
-    if (e) e.stopPropagation();
-    audioEngine.unlockAndResume();
-    state.voiceEnabled = !state.voiceEnabled;
-    if (!state.voiceEnabled) audioEngine.stopVoice();
-    updateVoiceControlsUI();
-    saveSessionState();
-    audioEngine.playClick(state.voiceEnabled ? 760 : 480);
-    const charName = getActiveCharacterProfile()?.name || 'Alice';
-    showToast(state.voiceEnabled ? `🔊 ${charName} voice reactions ON` : `🔇 ${charName} voice reactions muted`);
-    if (state.voiceEnabled) {
-      audioEngine.playEmotionVoice(state.expression, { force: true });
-    }
-  };
-  document.getElementById('btn-toggle-voice-chat')?.addEventListener('click', handleToggleVoice);
-  document.getElementById('btn-toggle-voice-studio')?.addEventListener('click', handleToggleVoice);
+  document.getElementById('btn-toggle-voice-chat')?.addEventListener('click', toggleVoiceReactions);
+  document.getElementById('btn-toggle-voice-studio')?.addEventListener('click', toggleVoiceReactions);
 
-  // Voice Volume Slider
-  const voiceVolSlider = document.getElementById('slider-voice-vol');
-  if (voiceVolSlider) {
-    voiceVolSlider.addEventListener('input', (e) => {
-      const v = Math.max(0.1, Math.min(1.0, parseFloat(e.target.value) || 0.85));
-      state.voiceVolume = v;
-      const lbl = document.getElementById('val-voice-vol');
-      if (lbl) lbl.textContent = `${Math.round(v * 100)}%`;
-    });
-    voiceVolSlider.addEventListener('change', () => {
-      saveSessionState();
-      audioEngine.unlockAndResume();
-      audioEngine.playEmotionVoice(state.expression, { force: true });
-    });
-  }
-
-  // Voice Slot Filter Pills
   document.querySelectorAll('.voice-filter-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       audioEngine.playClick(660);
@@ -211,7 +206,6 @@ export function bindEvents() {
     });
   });
 
-  // Bulk Voice Pack Upload (multi-file matched by emotion filename)
   document.getElementById('voice-pack-file-input')?.addEventListener('change', async (e) => {
     const files = Array.from(e.target.files || []);
     e.target.value = '';
@@ -228,12 +222,7 @@ export function bindEvents() {
       }
       try {
         const dataUrl = await readAudioFileAsDataUrl(file);
-        await saveCustomVoiceClipToDB({
-          key: matchedKey,
-          name: file.name,
-          dataUrl,
-          updatedAt: Date.now(),
-        }, cid);
+        await saveCustomVoiceClipToDB({ key: matchedKey, name: file.name, dataUrl, updatedAt: Date.now() }, cid);
         invalidateVoiceBufferForKey(matchedKey, cid);
         imported++;
         lastKey = matchedKey;
@@ -252,7 +241,6 @@ export function bindEvents() {
     }
   });
 
-  // Single Emotion Slot Custom Voice Upload
   document.getElementById('voice-slot-file-input')?.addEventListener('change', async (e) => {
     const file = e.target.files?.[0];
     e.target.value = '';
@@ -262,12 +250,7 @@ export function bindEvents() {
     const cid = getActiveCharacterId();
     try {
       const dataUrl = await readAudioFileAsDataUrl(file);
-      await saveCustomVoiceClipToDB({
-        key: targetKey,
-        name: file.name,
-        dataUrl,
-        updatedAt: Date.now(),
-      }, cid);
+      await saveCustomVoiceClipToDB({ key: targetKey, name: file.name, dataUrl, updatedAt: Date.now() }, cid);
       invalidateVoiceBufferForKey(targetKey, cid);
       renderVoiceStudioUI();
       audioEngine.unlockAndResume();
@@ -278,7 +261,6 @@ export function bindEvents() {
     }
   });
 
-  // Restore Default Voice Pack (scoped to active characterId)
   document.getElementById('btn-reset-voice-pack')?.addEventListener('click', async () => {
     const cid = getActiveCharacterId();
     const charName = getActiveCharacterProfile()?.name || 'Alice';
@@ -295,20 +277,20 @@ export function bindEvents() {
   });
 
   // Top Bar Controls
-  document.getElementById('btn-top-identity').addEventListener('click', () => {
+  document.getElementById('btn-top-identity')?.addEventListener('click', () => {
     audioEngine.playClick(700);
     setActiveSheet('face');
   });
-  document.getElementById('btn-top-mode').addEventListener('click', () => {
+  document.getElementById('btn-top-mode')?.addEventListener('click', () => {
     const order = ['evening', 'morning', 'weekend'];
     const next = order[(order.indexOf(state.mode) + 1) % order.length];
     state.lastAutoSlotId = getScheduleItemForDate().slotId;
     applyAtmosphereMode(next);
   });
-  document.getElementById('btn-top-audio').addEventListener('click', toggleAmbientAudio);
-  document.getElementById('btn-top-selfie').addEventListener('click', enterSelfieMode);
+  document.getElementById('btn-top-audio')?.addEventListener('click', () => toggleAmbientAudio());
+  document.getElementById('btn-top-selfie')?.addEventListener('click', enterSelfieMode);
 
-  // Mobile-Reliable 1-Photo New Character Upload (<input type="file">)
+  // Reference Photo Upload & Companion Profile
   document.getElementById('ref-file-input')?.addEventListener('change', async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -325,7 +307,6 @@ export function bindEvents() {
     }
   });
 
-  // Companion Profile Editor (Save custom name/persona or Delete custom slot)
   document.getElementById('btn-save-char-profile')?.addEventListener('click', () => {
     const nameInp = document.getElementById('char-name-input');
     const personaInp = document.getElementById('char-persona-input');
@@ -374,7 +355,6 @@ export function bindEvents() {
     }
   });
 
-  // AI Face Lock vs Direct Photo Cutout Toggle
   document.querySelectorAll('.ref-mode-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       state.refUseMode = btn.dataset.refMode;
@@ -390,7 +370,7 @@ export function bindEvents() {
     });
   });
 
-  // Outfit Buttons (Face Studio + Selfie Mode) — cancellable non-blocking switch
+  // Outfit Switcher (cancellable sequential pre-warm)
   let outfitSwitchSeq = 0;
   let outfitPrewarmTimer = null;
   const handleOutfitSwitch = (key) => {
@@ -406,7 +386,6 @@ export function bindEvents() {
     if (state.refUseMode === 'ai') {
       selectExpression(state.expression, { generateIfMissing: false, silent: true });
       if (getActiveCharacterId() === 'alice') {
-        // Lazily warm only 2-3 core poses one-by-one on idle, canceling immediately if user switches again
         const coreQueue = ['warm', 'happy', 'thinking'].filter((k) => k !== state.expression);
         const scheduleNext = (idx) => {
           if (seq !== outfitSwitchSeq || state.outfit !== key || getActiveCharacterId() !== 'alice') return;
@@ -418,9 +397,7 @@ export function bindEvents() {
           }
           hydratePrebuiltRedPortrait(exprKey, key)
             .then(() => {
-              if (seq === outfitSwitchSeq && state.outfit === key) {
-                scheduleExpressionUIRender(140);
-              }
+              if (seq === outfitSwitchSeq && state.outfit === key) scheduleExpressionUIRender(140);
             })
             .catch(() => {})
             .finally(() => {
@@ -436,7 +413,7 @@ export function bindEvents() {
   document.querySelectorAll('.outfit-btn').forEach((b) => b.addEventListener('click', () => handleOutfitSwitch(b.dataset.outfit)));
   document.querySelectorAll('[data-selfie-outfit]').forEach((b) => b.addEventListener('click', () => handleOutfitSwitch(b.dataset.selfieOutfit)));
 
-  // Always-On 37-Expression Wheel Filter & Active Mood Generator
+  // 37-Expression Wheel Filters & Pack Controls
   document.querySelectorAll('.wheel-filter-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       state.wheelFilter = btn.dataset.wheelFilter;
@@ -450,8 +427,6 @@ export function bindEvents() {
     audioEngine.playClick(760);
     selectExpression(state.expression, { generateIfMissing: true, silent: true });
   });
-
-  // Generate Expression Pack (Quick Starter 5 vs Full 32 Pack) + Stop
   document.getElementById('btn-generate-pack')?.addEventListener('click', () => {
     audioEngine.playChime();
     generateFiveExpressionPack({ packType: 'starter' });
@@ -472,13 +447,14 @@ export function bindEvents() {
     showToast('Stopped pack generation');
   });
 
-  // Collapsible Cutout & 2.5D Sliders
-  document.getElementById('btn-toggle-sliders').addEventListener('click', (e) => {
+  // Cutout & 2.5D Sliders
+  document.getElementById('btn-toggle-sliders')?.addEventListener('click', (e) => {
     const body = document.getElementById('cutout-sliders-body');
     const chev = document.getElementById('sliders-chevron');
+    if (!body) return;
     const isHidden = body.classList.toggle('hidden');
     e.currentTarget.setAttribute('aria-expanded', String(!isHidden));
-    chev.style.transform = isHidden ? 'rotate(0deg)' : 'rotate(180deg)';
+    if (chev) chev.style.transform = isHidden ? 'rotate(0deg)' : 'rotate(180deg)';
   });
 
   document.querySelectorAll('.track-btn').forEach((b) => {
@@ -508,10 +484,12 @@ export function bindEvents() {
 
   const bindSlider = (id, vid, prop, fmt, type) => {
     const el = document.getElementById(id);
+    if (!el) return;
     el.addEventListener('input', (e) => {
       markActiveInteraction();
       state[prop] = parseFloat(e.target.value);
-      document.getElementById(vid).textContent = fmt(state[prop]);
+      const valEl = document.getElementById(vid);
+      if (valEl) valEl.textContent = fmt(state[prop]);
       if (type === 'geo') rebuildAliceGeometry();
     });
     el.addEventListener('change', () => {
@@ -525,575 +503,57 @@ export function bindEvents() {
   bindSlider('slider-voffset', 'val-voffset', 'verticalOffset', (v) => v.toFixed(2), 'geo');
   bindSlider('slider-curve', 'val-curve', 'curveDepth', (v) => v.toFixed(2), 'geo');
 
-  document.getElementById('btn-reset-cutout').addEventListener('click', () => {
+  document.getElementById('btn-reset-cutout')?.addEventListener('click', () => {
     state.tolerance = 48; state.feather = 2; state.portraitScale = 1.0; state.verticalOffset = 0.0; state.curveDepth = 0.08;
-    document.getElementById('slider-tolerance').value = 48; document.getElementById('val-tolerance').textContent = '48';
-    document.getElementById('slider-feather').value = 2; document.getElementById('val-feather').textContent = '2';
-    document.getElementById('slider-scale').value = 1.0; document.getElementById('val-scale').textContent = '1.00×';
-    document.getElementById('slider-voffset').value = 0.0; document.getElementById('val-voffset').textContent = '0.00';
-    document.getElementById('slider-curve').value = 0.08; document.getElementById('val-curve').textContent = '0.08';
+    const setSl = (sid, vid, sv, txt) => {
+      const s = document.getElementById(sid);
+      const v = document.getElementById(vid);
+      if (s) s.value = sv;
+      if (v) v.textContent = txt;
+    };
+    setSl('slider-tolerance', 'val-tolerance', 48, '48');
+    setSl('slider-feather', 'val-feather', 2, '2');
+    setSl('slider-scale', 'val-scale', 1.0, '1.00×');
+    setSl('slider-voffset', 'val-voffset', 0.0, '0.00');
+    setSl('slider-curve', 'val-curve', 0.08, '0.08');
     rebuildAliceGeometry();
     reprocessVisibleCutoutSettings();
     saveSessionState();
     showToast('Reset cutout & 2.5D settings');
   });
 
-  // Room Controls Sheet Actions
+  // Room Controls Sheet
   document.querySelectorAll('.mode-btn').forEach((b) => b.addEventListener('click', () => {
     state.lastAutoSlotId = getScheduleItemForDate().slotId;
     applyAtmosphereMode(b.dataset.mode);
   }));
-  document.getElementById('room-toggle-lamp').addEventListener('click', toggleLamp);
-  document.getElementById('room-toggle-fairy').addEventListener('click', toggleFairy);
-  document.getElementById('room-action-mug').addEventListener('click', triggerMugAction);
-  document.getElementById('room-toggle-radio').addEventListener('click', toggleAmbientAudio);
+  document.getElementById('room-toggle-lamp')?.addEventListener('click', toggleLamp);
+  document.getElementById('room-toggle-fairy')?.addEventListener('click', toggleFairy);
+  document.getElementById('room-action-mug')?.addEventListener('click', triggerMugAction);
+  document.getElementById('room-toggle-radio')?.addEventListener('click', () => toggleAmbientAudio());
   document.getElementById('room-toggle-rain')?.addEventListener('click', cycleRainMode);
-  document.getElementById('room-toggle-hdr')?.addEventListener('click', toggleHdrMode);
-  document.getElementById('room-toggle-lowram')?.addEventListener('click', toggleLowRamMode);
   document.querySelectorAll('.cam-btn').forEach((b) => b.addEventListener('click', () => {
     audioEngine.playClick(680);
     transitionCamera(b.dataset.cam, false);
     saveSessionState();
   }));
-  document.getElementById('btn-open-schedule').addEventListener('click', (e) => {
+  document.getElementById('btn-open-schedule')?.addEventListener('click', (e) => {
     e.stopPropagation();
     if (state.activeSheet !== 'room') return;
     audioEngine.playClick(700);
     openScheduleModal();
   });
 
-  // Memory & Session Manager Modal Triggers & Actions
-  const openMemoryFromRoom = document.getElementById('btn-open-memory');
-  if (openMemoryFromRoom) {
-    openMemoryFromRoom.addEventListener('click', (e) => {
-      e.stopPropagation();
-      if (state.activeSheet !== 'room') return;
-      audioEngine.playClick(700);
-      openMemoryModal();
-    });
-  }
-  const openMemoryFromChat = document.getElementById('btn-open-memory-chat');
-  if (openMemoryFromChat) {
-    openMemoryFromChat.addEventListener('click', (e) => {
-      e.stopPropagation();
-      audioEngine.playClick(700);
-      openMemoryModal();
-    });
-  }
-  const memoryModalEl = document.getElementById('memory-modal');
-  document.getElementById('btn-close-memory')?.addEventListener('click', closeMemoryModal);
-  memoryModalEl?.addEventListener('click', (e) => { if (e.target === memoryModalEl) closeMemoryModal(); });
-
-  document.getElementById('btn-toggle-memory')?.addEventListener('click', () => {
-    state.memoryEnabled = !state.memoryEnabled;
-    saveMemoriesToStorage();
-    audioEngine.playClick(state.memoryEnabled ? 760 : 540);
-    renderMemoryModal();
-    updateMemoryBadgeUI();
-    showToast(state.memoryEnabled ? '🧠 Auto-remember ON' : '🧠 Auto-remember paused');
-  });
-
-  document.getElementById('memory-add-form')?.addEventListener('submit', (e) => {
-    e.preventDefault();
-    const inp = document.getElementById('memory-add-input');
-    const val = (inp?.value || '').trim();
-    if (!val) return;
-    const added = addMemories([val], { respectToggle: false });
-    if (inp) inp.value = '';
-    renderMemoryModal();
-    updateMemoryBadgeUI();
-    const charName = getActiveCharacterProfile()?.name || 'Alice';
-    if (added.length > 0) {
-      audioEngine.playChime();
-      showToast(`🧠 Saved to ${charName}'s memory!`);
-    } else {
-      showToast(`${charName} already remembers that!`);
-    }
-  });
-
-  // Collapsible "Inspect Mood State" Drawer inside Memory Modal
-  document.getElementById('btn-toggle-mood-inspector')?.addEventListener('click', (e) => {
-    const panel = document.getElementById('mood-inspector-panel');
-    const chev = document.getElementById('mood-inspector-chevron');
-    if (!panel) return;
-    const willOpen = panel.classList.contains('hidden');
-    panel.classList.toggle('hidden', !willOpen);
-    e.currentTarget.setAttribute('aria-expanded', String(willOpen));
-    if (chev) chev.textContent = willOpen ? '▴' : '▾';
-    if (willOpen) renderMoodInspectorUI();
-    audioEngine.playClick(660);
-  });
-
-  document.querySelectorAll('.archetype-btn').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const archId = btn.dataset.archetype;
-      if (!PERSONALITY_ARCHETYPES[archId]) return;
-      setActiveCharacterArchetype(archId);
-      renderMoodInspectorUI();
-      audioEngine.playClick(720);
-      showToast(`${PERSONALITY_ARCHETYPES[archId].emoji} Archetype: ${PERSONALITY_ARCHETYPES[archId].label}`);
-    });
-  });
-
-  document.getElementById('btn-reset-mood-baseline')?.addEventListener('click', () => {
-    resetActiveCharacterMoodToBaseline();
-    state.expression = 'warm';
-    selectExpression('warm', { generateIfMissing: false, silent: true });
-    renderMoodInspectorUI();
-    audioEngine.playClick(600);
-    showToast('↺ Mood reset to personality baseline');
-  });
-
-  // Export & Import Memory / Session Backup Handlers (File + Canvas-safe Copy/Paste JSON)
-  const transferToggleBtn = document.getElementById('btn-toggle-transfer-text');
-  const transferPanel = document.getElementById('memory-transfer-panel');
-  const transferChevron = document.getElementById('transfer-text-chevron');
-  const transferTextarea = document.getElementById('memory-transfer-textarea');
-  const importFileInput = document.getElementById('memory-import-file-input');
-
-  const copyTextWithFallback = async (value) => {
-    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-      try {
-        await navigator.clipboard.writeText(value);
-        return true;
-      } catch (_) {}
-    }
-    try {
-      if (transferTextarea) {
-        transferTextarea.value = value;
-        transferTextarea.focus();
-        transferTextarea.select();
-        return document.execCommand('copy');
-      }
-    } catch (_) {}
-    return false;
-  };
-
-  transferToggleBtn?.addEventListener('click', () => {
-    if (!transferPanel) return;
-    const willOpen = transferPanel.classList.contains('hidden');
-    transferPanel.classList.toggle('hidden', !willOpen);
-    if (transferChevron) transferChevron.textContent = willOpen ? '▴' : '▾';
-    audioEngine.playClick(640);
-  });
-
-  document.getElementById('btn-export-memory')?.addEventListener('click', () => {
-    const fullJson = JSON.stringify(buildBackupPayload(), null, 2);
-    const compact = buildCompactBackupJson();
-    if (transferTextarea) transferTextarea.value = compact.json;
-
-    const dateStamp = new Date().toISOString().slice(0, 10);
-    const filename = `alice-memory-session-${dateStamp}.json`;
-
-    // Native Android APK export: write real .json file to Downloads/AliceStudyRoom via MediaStore
-    if (window.AndroidBridge && typeof window.AndroidBridge.saveBackupJson === 'function') {
-      audioEngine.playChime();
-      window.AndroidBridge.saveBackupJson(fullJson, filename);
-      showToast('💾 Saving backup to Downloads/AliceStudyRoom...');
-      return;
-    }
-
-    let downloaded = false;
-    try {
-      const blob = new Blob([fullJson], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1500);
-      downloaded = true;
-    } catch (_) {}
-
-    if (transferPanel && transferPanel.classList.contains('hidden')) {
-      transferPanel.classList.remove('hidden');
-      if (transferChevron) transferChevron.textContent = '▴';
-    }
-    audioEngine.playChime();
-    showToast(downloaded
-      ? `⬇ Exported ${state.memories.length} memories & ${state.chatLog.length} messages`
-      : '📋 Compact backup JSON ready below — tap Copy JSON');
-  });
-
-  document.getElementById('btn-copy-memory-json')?.addEventListener('click', async () => {
-    const compact = buildCompactBackupJson();
-    if (transferTextarea) transferTextarea.value = compact.json;
-    const copied = await copyTextWithFallback(compact.json);
-    const kb = Math.max(1, Math.round(compact.byteLength / 1024));
-    audioEngine.playClick(760);
-    if (compact.exceededSafeClipboard) {
-      showToast(`⚠️ Backup is ${kb} KB — Android clipboard may truncate it; tap Export JSON File instead!`);
-    } else if (copied) {
-      showToast(`📋 Copied compact backup (${kb} KB · ${state.memories.length} mem)`);
-    } else {
-      showToast('Selected compact JSON — press Ctrl/Cmd+C to copy');
-    }
-  });
-
-  document.getElementById('btn-import-memory-file')?.addEventListener('click', () => {
-    audioEngine.playClick(680);
-    if (importFileInput) {
-      importFileInput.value = '';
-      importFileInput.click();
-    }
-  });
-
-  importFileInput?.addEventListener('change', async (e) => {
-    const file = e.target?.files?.[0];
-    if (!file) return;
-    try {
-      const raw = await file.text();
-      if (transferTextarea) transferTextarea.value = raw;
-      const res = importBackupJson(raw);
-      audioEngine.playChime();
-      const parts = [`${res.totalMemories} memories`];
-      if (res.restoredSession) parts.push(`${res.chatMessages} chat messages`);
-      showToast(`✅ Restored ${parts.join(' & ')}!`);
-    } catch (err) {
-      showToast(`Import failed: ${err.message || 'Invalid JSON file'}`);
-    }
-  });
-
-  document.getElementById('btn-import-memory-text')?.addEventListener('click', () => {
-    const raw = (transferTextarea?.value || '').trim();
-    if (!raw) {
-      showToast('Paste an exported JSON backup first');
-      return;
-    }
-    try {
-      const res = importBackupJson(raw);
-      audioEngine.playChime();
-      const parts = [`${res.totalMemories} memories`];
-      if (res.restoredSession) parts.push(`${res.chatMessages} chat messages`);
-      showToast(`✅ Restored ${parts.join(' & ')}!`);
-    } catch (err) {
-      showToast(`Import failed: ${err.message || 'Invalid JSON'}`);
-    }
-  });
-
-  document.getElementById('btn-clear-chat')?.addEventListener('click', () => {
-    state.chatLog = [];
-    state.chatHistory = [];
-    chatMessagesEl.innerHTML = '';
-    const prof = getActiveCharacterProfile();
-    const greeting = prof.id === 'alice'
-      ? MODE_META[state.mode].greeting
-      : `Fresh chat ready! Hi again, I'm ${prof.name}.`;
-    appendChatMessage('model', greeting, mapExprForMode('warm'));
-    saveSessionState();
-    renderMemoryModal();
-    updateMemoryBadgeUI();
-    audioEngine.playClick(600);
-    showToast('💬 Chat cleared (long-term memories kept)');
-  });
-
-  let resetConfirmArmed = false;
-  let resetConfirmTimer = null;
-  const resetSessionBtn = document.getElementById('btn-reset-session');
-  if (resetSessionBtn) {
-    resetSessionBtn.addEventListener('click', async () => {
-      if (!resetConfirmArmed) {
-        resetConfirmArmed = true;
-        resetSessionBtn.textContent = 'Tap again to confirm';
-        clearTimeout(resetConfirmTimer);
-        resetConfirmTimer = setTimeout(() => {
-          resetConfirmArmed = false;
-          resetSessionBtn.textContent = 'Reset All Data';
-        }, 3500);
-        return;
-      }
-      resetConfirmArmed = false;
-      clearTimeout(resetConfirmTimer);
-      resetSessionBtn.textContent = 'Reset All Data';
-      const existingCharIds = listCharacterProfiles().map((p) => p.id);
-      storageRemove(CHARACTERS_STORAGE_KEY);
-      storageRemove(SESSION_STORAGE_KEY);
-      storageRemove(MEMORY_STORAGE_KEY);
-      audioEngine.stopVoice();
-      expressionCache.clear?.({ clearThumbs: true, clearGenerated: true });
-      await Promise.all(existingCharIds.map(async (cid) => {
-        await deleteCharacterPortraitsFromDB(cid).catch(() => {});
-        await clearCustomVoicePackFromDB(cid).catch(() => {});
-      }));
-      for (const k of Array.from(voiceBufferCache.keys())) {
-        if (k.startsWith('custom:')) voiceBufferCache.delete(k);
-      }
-      restorePersistedState();
-      state.memories = [];
-      state.memoryEnabled = true;
-      state.chatLog = [];
-      state.chatHistory = [];
-      state.lastVisitAt = null;
-      state.userToggledLamp = false;
-      state.userToggledFairy = false;
-      state.chatExpanded = false;
-      state.autoSchedule = true;
-      state.lastAutoSlotId = '';
-      state.outfit = 'red';
-      state.expandedEmotions = true;
-      state.expression = 'warm';
-      state.wheelFilter = 'core5';
-      state.cameraPreset = 'desk';
-      state.trackingMode = 'follow';
-      state.cutoutAlgo = 'chroma';
-      state.tolerance = 48; state.feather = 2; state.portraitScale = 1.0; state.verticalOffset = 0.0; state.curveDepth = 0.08;
-      state.voiceEnabled = true;
-      state.voiceVolume = 0.85;
-      resetActiveCharacterMoodToBaseline();
-      await switchActiveCharacterAndHydrate('alice');
-      chatMessagesEl.innerHTML = '';
-      applyRestoredControlsUI();
-      applyChatExpandedUI();
-      updateVoiceControlsUI();
-      renderVoiceStudioUI();
-      transitionCamera('desk', false);
-      rebuildAliceGeometry();
-      syncAutoSchedule(new Date(), { force: true, announce: false });
-      appendChatMessage('model', MODE_META[state.mode].greeting, state.expression);
-      renderAllExpressionUIs();
-      renderMemoryModal();
-      updateMemoryBadgeUI();
-      closeMemoryModal();
-      showToast('🧹 Reset chat, memories, companions, voice & room preferences');
-    });
-  }
-
-  // AI Model & Provider Settings Modal
-  const openAiFromRoom = document.getElementById('btn-open-ai-settings');
-  if (openAiFromRoom) {
-    openAiFromRoom.addEventListener('click', (e) => {
-      e.stopPropagation();
-      if (state.activeSheet !== 'room') return;
-      audioEngine.playClick(700);
-      openAiSettingsModal();
-    });
-  }
-  const openAiFromChat = document.getElementById('btn-open-ai-chat');
-  if (openAiFromChat) {
-    openAiFromChat.addEventListener('click', (e) => {
-      e.stopPropagation();
-      audioEngine.playClick(700);
-      openAiSettingsModal();
-    });
-  }
-  const aiModalEl = document.getElementById('ai-settings-modal');
-  document.getElementById('btn-close-ai-settings')?.addEventListener('click', closeAiSettingsModal);
-  aiModalEl?.addEventListener('click', (e) => { if (e.target === aiModalEl) closeAiSettingsModal(); });
-
-  document.querySelectorAll('.ai-provider-btn').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const nextProv = btn.dataset.aiProvider;
-      if (!AI_PROVIDER_META[nextProv]) return;
-      audioEngine.playClick(680);
-      // Stash any pending typed key for the previous draft provider before switching
-      commitDraftInputsToMemory();
-      aiSettingsDraft.provider = nextProv;
-      // Switch to provider default model/baseUrl if still on another provider's default
-      const prevMetaModels = Object.values(AI_PROVIDER_META).map((m) => m.defaultModel);
-      if (!aiSettingsDraft.chatModel || prevMetaModels.includes(aiSettingsDraft.chatModel) || nextProv !== aiConfig.provider) {
-        aiSettingsDraft.chatModel = nextProv === aiConfig.provider
-          ? aiConfig.chatModel
-          : AI_PROVIDER_META[nextProv].defaultModel;
-        aiSettingsDraft.baseUrl = nextProv === aiConfig.provider
-          ? aiConfig.baseUrl
-          : (nextProv === 'gemini' ? '' : AI_PROVIDER_META[nextProv].defaultBaseUrl);
-      }
-      renderAiSettingsModal();
-    });
-  });
-
-  document.querySelectorAll('.ai-preset-btn').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const preset = OPENAI_QUICK_PRESETS[btn.dataset.aiPreset];
-      if (!preset) return;
-      audioEngine.playClick(720);
-      commitDraftInputsToMemory();
-      aiSettingsDraft.provider = 'openai';
-      aiSettingsDraft.baseUrl = preset.baseUrl;
-      aiSettingsDraft.chatModel = preset.model;
-      renderAiSettingsModal();
-      showToast(`⚡ Preset: ${preset.label} (${preset.model})`);
-    });
-  });
-
-  document.getElementById('ai-temp-slider')?.addEventListener('input', (e) => {
-    const val = parseFloat(e.target.value);
-    aiSettingsDraft.temperature = val;
-    const out = document.getElementById('ai-temp-val');
-    if (out) out.textContent = val.toFixed(2);
-  });
-  document.getElementById('ai-tokens-slider')?.addEventListener('input', (e) => {
-    const val = Math.round(parseFloat(e.target.value));
-    aiSettingsDraft.maxTokens = val;
-    const out = document.getElementById('ai-tokens-val');
-    if (out) out.textContent = String(val);
-  });
-
-  document.querySelectorAll('.ai-prompt-profile-btn').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const mode = btn.dataset.promptProfile;
-      if (!['auto', 'full', 'compact'].includes(mode)) return;
-      commitDraftInputsToMemory();
-      aiSettingsDraft.promptProfile = mode;
-      audioEngine.playClick(680);
-      renderAiSettingsModal();
-    });
-  });
-
-  document.getElementById('btn-toggle-deep-appraisal')?.addEventListener('click', () => {
-    commitDraftInputsToMemory();
-    aiSettingsDraft.deepAppraisal = !aiSettingsDraft.deepAppraisal;
-    audioEngine.playClick(aiSettingsDraft.deepAppraisal ? 760 : 540);
-    renderAiSettingsModal();
-  });
-
-  document.getElementById('btn-clear-provider-key')?.addEventListener('click', () => {
-    const prov = aiSettingsDraft.provider || 'gemini';
-    aiSettingsDraft.apiKeys[prov] = '';
-    const inp = document.getElementById('apikey-input');
-    if (inp) inp.value = '';
-    renderAiSettingsModal();
-    audioEngine.playClick(560);
-    showToast(prov === 'gemini' ? '🔑 Cleared custom Gemini key (will use default)' : `🔑 Cleared ${AI_PROVIDER_META[prov].label} key`);
-  });
-
-  const handleSaveAiProfile = () => {
-    commitDraftInputsToMemory();
-    const prov = aiSettingsDraft.provider || 'gemini';
-    if (!aiSettingsDraft.chatModel) {
-      aiSettingsDraft.chatModel = AI_PROVIDER_META[prov].defaultModel;
-    }
-    const nameInp = document.getElementById('ai-profile-name-input');
-    const { profile, updated } = saveCurrentAsAiProfile(nameInp?.value || '', aiSettingsDraft);
-    setAiSettingsDraft(cloneAiConfig(aiConfig));
-    if (nameInp) nameInp.value = '';
-    state.aiOffline = false;
-    state.offlineToastShown = false;
-    renderAiSettingsModal();
-    updateApiKeyStatusUI();
-    updateChatStatusUI();
-    audioEngine.playChime();
-    showToast(updated ? `📁 Updated profile "${profile.name}"` : `📁 Saved profile "${profile.name}"`);
-  };
-  document.getElementById('btn-save-ai-profile')?.addEventListener('click', handleSaveAiProfile);
-  document.getElementById('ai-profile-name-input')?.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      handleSaveAiProfile();
-    }
-  });
-
-  document.getElementById('btn-save-ai')?.addEventListener('click', () => {
-    commitDraftInputsToMemory();
-    const canvasOnly = isCanvasOnlyMode();
-    const prov = canvasOnly ? 'gemini' : (aiSettingsDraft.provider || 'gemini');
-    aiSettingsDraft.provider = prov;
-    if (!aiSettingsDraft.chatModel) {
-      aiSettingsDraft.chatModel = AI_PROVIDER_META[prov].defaultModel;
-    }
-    saveAiConfig(aiSettingsDraft);
-    resetCachedApiSurface();
-    state.aiOffline = false;
-    state.offlineToastShown = false;
-    updateApiKeyStatusUI();
-    updateChatStatusUI();
-    audioEngine.playChime();
-    closeAiSettingsModal();
-    showToast(canvasOnly
-      ? `✨ Canvas AI: ${aiConfig.chatModel}`
-      : `🤖 Active: ${AI_PROVIDER_META[aiConfig.provider].label} · ${aiConfig.chatModel}`);
-  });
-
-  document.getElementById('btn-reset-ai')?.addEventListener('click', () => {
-    resetAiConfig();
-    setAiSettingsDraft(cloneAiConfig(aiConfig));
-    state.aiOffline = false;
-    state.offlineToastShown = false;
-    renderAiSettingsModal();
-    updateApiKeyStatusUI();
-    updateChatStatusUI();
-    audioEngine.playClick(620);
-    showToast(isCanvasOnlyMode() ? '✨ Reset to Gemini Canvas defaults' : '🤖 Reset AI settings to Gemini defaults');
-  });
-
-  document.getElementById('btn-test-ai')?.addEventListener('click', async () => {
-    commitDraftInputsToMemory();
-    const testBtn = document.getElementById('btn-test-ai');
-    const box = document.getElementById('ai-test-result');
-    if (!box) return;
-    const canvasOnly = isCanvasOnlyMode();
-    const testCfg = cloneAiConfig(aiSettingsDraft);
-    if (canvasOnly) testCfg.provider = 'gemini';
-    if (!testCfg.chatModel) testCfg.chatModel = AI_PROVIDER_META[testCfg.provider].defaultModel;
-    box.className = 'p-2.5 rounded-xl border border-white/15 bg-white/[0.05] text-amber-100/85 text-xs leading-snug';
-    box.textContent = canvasOnly
-      ? `Testing Gemini Canvas (${testCfg.chatModel})...`
-      : `Testing ${AI_PROVIDER_META[testCfg.provider].label} (${testCfg.chatModel})...`;
-    if (testBtn) testBtn.disabled = true;
-    const t0 = performance.now();
-    try {
-      const raw = await callActiveChatModel({
-        sysPrompt: 'Reply ONLY as valid JSON: {"expression":"warm","reply":"Hi!","new_memories":[]}',
-        history: [{ role: 'user', parts: [{ text: 'Ping! Reply briefly.' }] }],
-        allowedExprKeys: ['warm', 'happy', 'cozy', 'thinking', 'excited'],
-        cfg: testCfg,
-        timeoutMs: 15000,
-        maxRetries: 1,
-      });
-      const ms = Math.round(performance.now() - t0);
-      if (!raw || !raw.trim()) throw new Error('Empty response received');
-      box.className = 'p-2.5 rounded-xl border border-emerald-400/40 bg-emerald-500/15 text-emerald-100 text-xs leading-snug';
-      box.textContent = canvasOnly
-        ? `✅ Connected via Gemini Canvas (${testCfg.chatModel}) in ${ms}ms!`
-        : `✅ Connected to ${testCfg.chatModel} in ${ms}ms! Tap Save to activate.`;
-      audioEngine.playChime();
-    } catch (err) {
-      box.className = 'p-2.5 rounded-xl border border-rose-400/45 bg-rose-500/15 text-rose-100 text-xs leading-snug';
-      box.textContent = `⚠️ Failed: ${err?.message || (canvasOnly ? 'Could not reach Gemini Canvas' : 'Could not reach provider')}`;
-    } finally {
-      if (testBtn) testBtn.disabled = false;
-    }
-  });
-
-  // Schedule Modal & Clock-Driven Auto-Schedule Controls (with mobile touch ghost-click capture guard)
-  schedModal?.addEventListener('click', (e) => {
-    if (isModalGhostClickBlocked()) {
-      e.preventDefault();
-      e.stopImmediatePropagation?.();
-      e.stopPropagation();
-    }
-  }, true);
-  document.getElementById('btn-close-schedule').addEventListener('click', closeScheduleModal);
-  schedModal.addEventListener('click', (e) => { if (e.target === schedModal && !isModalGhostClickBlocked()) closeScheduleModal(); });
-  document.querySelectorAll('.sched-tab').forEach((b) => b.addEventListener('click', () => renderScheduleTab(b.dataset.schedTab)));
-  document.getElementById('btn-toggle-autoschedule')?.addEventListener('click', () => {
-    state.autoSchedule = !state.autoSchedule;
-    audioEngine.playClick(state.autoSchedule ? 760 : 540);
-    updateClockUI();
-    saveSessionState();
-    if (state.autoSchedule) {
-      syncAutoSchedule(new Date(), { force: true, announce: true });
-    } else {
-      showToast('🕒 Auto-schedule paused (manual mode)');
-    }
-  });
-  document.getElementById('btn-sync-schedule-now')?.addEventListener('click', () => {
-    audioEngine.playChime();
-    syncAutoSchedule(new Date(), { force: true, announce: true });
-    closeScheduleModal();
-  });
-
   // Selfie Mode & Preview Modal
-  document.getElementById('btn-exit-selfie').addEventListener('click', exitSelfieMode);
-  document.getElementById('btn-snap-selfie').addEventListener('click', capture916Selfie);
+  document.getElementById('btn-exit-selfie')?.addEventListener('click', exitSelfieMode);
+  document.getElementById('btn-snap-selfie')?.addEventListener('click', capture916Selfie);
   const closePreview = () => {
     const m = document.getElementById('selfie-preview-modal');
-    m.classList.add('hidden'); m.classList.remove('flex');
+    m?.classList.add('hidden');
+    m?.classList.remove('flex');
   };
-  document.getElementById('btn-close-selfie-preview').addEventListener('click', closePreview);
-  document.getElementById('btn-retake-selfie').addEventListener('click', closePreview);
+  document.getElementById('btn-close-selfie-preview')?.addEventListener('click', closePreview);
+  document.getElementById('btn-retake-selfie')?.addEventListener('click', closePreview);
 
   const downloadSelfieBtn = document.getElementById('btn-download-selfie');
   if (downloadSelfieBtn) {
@@ -1116,24 +576,20 @@ export function bindEvents() {
     });
   }
 
-  // Unified Back handler (Keyboard Escape + Android hardware Back button)
+  // Unified Back Handler (Keyboard Escape + Android Back) & Desktop Keyboard Controls
   const handleBackAction = () => {
     const previewModal = document.getElementById('selfie-preview-modal');
     if (previewModal && !previewModal.classList.contains('hidden')) {
       closePreview();
       return true;
     }
-    const aiModal = document.getElementById('ai-settings-modal');
-    if (aiModal && !aiModal.classList.contains('hidden')) {
-      closeAiSettingsModal();
+    const settingsModal = document.getElementById('settings-modal');
+    if (settingsModal && !settingsModal.classList.contains('hidden')) {
+      closeSettingsModal();
       return true;
     }
-    const memModal = document.getElementById('memory-modal');
-    if (memModal && !memModal.classList.contains('hidden')) {
-      closeMemoryModal();
-      return true;
-    }
-    if (!schedModal.classList.contains('hidden')) {
+    const schedModalEl = document.getElementById('schedule-modal');
+    if (schedModalEl && !schedModalEl.classList.contains('hidden')) {
       closeScheduleModal();
       return true;
     }
@@ -1153,11 +609,53 @@ export function bindEvents() {
   };
 
   document.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape') return;
-    handleBackAction();
+    if (e.key === 'Escape') {
+      clearOrbitKeyStates();
+      handleBackAction();
+      return;
+    }
+    if (!isKeyboardShortcutAllowed(e)) {
+      clearOrbitKeyStates();
+      return;
+    }
+
+    const code = e.code || '';
+    const keyLower = String(e.key || '').toLowerCase();
+    const orbitAction = mapKeyboardEventToOrbitAction(e);
+    if (orbitAction) {
+      e.preventDefault();
+      setOrbitKeyState(orbitAction, true);
+      markActiveInteraction();
+      return;
+    }
+    if (e.repeat) return;
+
+    if (code === 'Digit1' || e.key === '1') {
+      transitionCamera('desk', false);
+      saveSessionState();
+    } else if (code === 'Digit2' || e.key === '2') {
+      transitionCamera('closeup', false);
+      saveSessionState();
+    } else if (code === 'Digit3' || e.key === '3') {
+      transitionCamera('overview', false);
+      saveSessionState();
+    } else if (code === 'KeyR' || keyLower === 'r') {
+      resetCameraToDefault();
+      showToast('📷 Camera reset');
+    } else if (code === 'KeyM' || keyLower === 'm') {
+      toggleAmbientAudio();
+    } else if (code === 'KeyH' || keyLower === 'h') {
+      toggleTelemetryHud();
+    }
   });
 
-  // Live OS Reduced-Motion Preference Listener
+  document.addEventListener('keyup', (e) => {
+    const orbitAction = mapKeyboardEventToOrbitAction(e);
+    if (orbitAction) setOrbitKeyState(orbitAction, false);
+  });
+  window.addEventListener('blur', clearOrbitKeyStates);
+
+  // OS Reduced Motion & Background Lifecycle
   if (reducedMotionQuery && typeof reducedMotionQuery.addEventListener === 'function') {
     reducedMotionQuery.addEventListener('change', (e) => {
       state.reducedMotion = e.matches;
@@ -1165,9 +663,9 @@ export function bindEvents() {
     });
   }
 
-  // Pause 3D Rendering & Ambient Audio + Flush Session State when Tab/App is Backgrounded
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
+      clearOrbitKeyStates();
       saveSessionState();
       stopAnimationLoop();
       audioEngine.stopVoice();
@@ -1180,21 +678,191 @@ export function bindEvents() {
       syncAutoSchedule(new Date(), { force: false, announce: true });
     }
   });
-  window.addEventListener('pagehide', () => { saveSessionState(); });
-  window.addEventListener('beforeunload', () => { saveSessionState(); });
+  window.addEventListener('pagehide', () => saveSessionState());
+  window.addEventListener('beforeunload', () => saveSessionState());
 
-  // Expanded Chat Toggle, Rich Text Formatting Toolbar & Multi-Line Textarea
-  document.getElementById('btn-expand-chat')?.addEventListener('click', (e) => {
-    e.stopPropagation();
-    state.chatExpanded = !state.chatExpanded;
-    audioEngine.playClick(state.chatExpanded ? 740 : 580);
-    applyChatExpandedUI();
-    autoResizeChatInput();
-    if (isSideBySideLandscape() && state.activeSheet === 'chat' && state.cameraPreset !== 'selfie') {
-      transitionCamera(state.cameraPreset, false);
-    }
-    saveSessionState();
-  });
+  // Draggable Chat Top Capsule Handle (Continuous Free-Drag Portrait & Landscape + Tap-to-Cycle)
+  const dragHandle = document.getElementById('chat-drag-handle');
+  const chatSheet = document.getElementById('sheet-chat');
+  const fmtBar = document.getElementById('chat-format-bar');
+  if (dragHandle && chatSheet) {
+    let dragging = false;
+    let dragMoved = false;
+    let suppressNextClick = false;
+    let startY = 0;
+    let startX = 0;
+    let latestDy = 0;
+    let latestDx = 0;
+    let startHeight = 360;
+    let startWidth = 420;
+    let activePointerId = null;
+    let dragRafId = null;
+    let lastShownFmt = null;
+
+    const flushDragFrame = () => {
+      dragRafId = null;
+      if (!dragging || !dragMoved) return;
+      const sideBySide = isSideBySideLandscape();
+      if (sideBySide) {
+        const clamped = clampLandscapeChatWidth({
+          widthPx: startWidth - latestDx,
+          windowWidth: window.innerWidth,
+        });
+        if (clamped) {
+          document.body?.classList?.add('chat-dragging');
+          document.body?.style?.setProperty('--chat-side-width', `${clamped.widthPx}px`);
+          if (fmtBar) {
+            const showFmt = shouldShowChatFormatBar({
+              sideBySide: true,
+              compactLandscape: window.innerHeight <= 620,
+              widthPx: clamped.widthPx,
+              landscapePreset: state.chatLandscapePreset,
+            });
+            if (showFmt !== lastShownFmt) {
+              lastShownFmt = showFmt;
+              fmtBar.classList.toggle('hidden', !showFmt);
+            }
+          }
+        }
+      } else {
+        const vvH = window.visualViewport?.height || window.innerHeight;
+        const clamped = clampPortraitChatHeight({
+          heightPx: startHeight - latestDy,
+          visualViewportHeight: vvH,
+        });
+        if (clamped) {
+          chatSheet.style.height = `${clamped.heightPx}px`;
+          if (fmtBar) {
+            const showFmt = shouldShowChatFormatBar({
+              sideBySide: false,
+              heightPx: clamped.heightPx,
+              detent: state.chatDetent,
+            });
+            if (showFmt !== lastShownFmt) {
+              lastShownFmt = showFmt;
+              fmtBar.classList.toggle('hidden', !showFmt);
+            }
+          }
+        }
+      }
+    };
+
+    const endDrag = (e) => {
+      if (!dragging) return;
+      dragging = false;
+      if (dragRafId !== null) {
+        cancelAnimationFrame(dragRafId);
+        dragRafId = null;
+      }
+      chatSheet.classList.remove('dragging');
+      document.body?.classList?.remove('chat-dragging');
+      if (activePointerId !== null) {
+        dragHandle.releasePointerCapture?.(activePointerId);
+        activePointerId = null;
+      }
+      const sideBySide = isSideBySideLandscape();
+      if (dragMoved) {
+        if (sideBySide) {
+          const dx = Number.isFinite(e?.clientX) ? (e.clientX - startX) : latestDx;
+          const clamped = clampLandscapeChatWidth({
+            widthPx: startWidth - dx,
+            windowWidth: window.innerWidth,
+          });
+          if (clamped) {
+            state.chatWidthPx = clamped.widthPx;
+            state.chatWidthRatio = clamped.widthRatio;
+          }
+        } else {
+          const vvH = window.visualViewport?.height || window.innerHeight;
+          const dy = Number.isFinite(e?.clientY) ? (e.clientY - startY) : latestDy;
+          const clamped = clampPortraitChatHeight({
+            heightPx: startHeight - dy,
+            visualViewportHeight: vvH,
+          });
+          if (clamped) {
+            state.chatHeightPx = clamped.heightPx;
+            state.chatHeightRatio = clamped.heightRatio;
+            state.chatDetent = resolveClosestChatDetent(clamped.heightPx, { visualViewportHeight: vvH });
+          }
+        }
+        applyChatExpandedUI();
+        autoResizeChatInput();
+        if (sideBySide && state.activeSheet === 'chat' && state.cameraPreset !== 'selfie') {
+          transitionCamera(state.cameraPreset, false);
+        }
+        saveSessionState();
+        audioEngine.playClick(state.chatExpanded ? 740 : 620);
+      }
+      dragMoved = false;
+      lastShownFmt = null;
+    };
+
+    dragHandle.addEventListener('pointerdown', (e) => {
+      if (e.button && e.button !== 0) return;
+      dragging = true;
+      dragMoved = false;
+      lastShownFmt = null;
+      activePointerId = e.pointerId ?? null;
+      startY = e.clientY;
+      startX = e.clientX;
+      latestDy = 0;
+      latestDx = 0;
+      const sheetRect = chatSheet.getBoundingClientRect();
+      startHeight = sheetRect.height || 360;
+      startWidth = sheetRect.width || calculateLandscapeChatSheetLayout({
+        windowWidth: window.innerWidth,
+        chatLandscapePreset: state.chatLandscapePreset,
+        chatWidthPx: state.chatWidthPx,
+        chatWidthRatio: state.chatWidthRatio,
+      }).widthPx;
+      dragHandle.setPointerCapture?.(e.pointerId);
+    });
+
+    dragHandle.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      latestDy = e.clientY - startY;
+      latestDx = e.clientX - startX;
+      if (!dragMoved && Math.hypot(latestDx, latestDy) > 6) {
+        dragMoved = true;
+        suppressNextClick = true;
+        chatSheet.classList.add('dragging');
+      }
+      if (dragMoved && dragRafId === null) {
+        dragRafId = requestAnimationFrame(flushDragFrame);
+      }
+    });
+
+    dragHandle.addEventListener('pointerup', endDrag);
+    dragHandle.addEventListener('pointercancel', endDrag);
+    dragHandle.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (suppressNextClick) {
+        suppressNextClick = false;
+        return;
+      }
+      const sideBySide = isSideBySideLandscape();
+      if (sideBySide) {
+        state.chatWidthPx = null;
+        state.chatWidthRatio = null;
+        state.chatLandscapePreset = resolveNextLandscapePreset(state.chatLandscapePreset);
+        state.chatExpanded = state.chatLandscapePreset === 'wide';
+      } else {
+        state.chatHeightPx = null;
+        state.chatHeightRatio = null;
+        state.chatDetent = resolveNextChatDetent(state.chatDetent, { sideBySide: false });
+        state.chatExpanded = state.chatDetent === 'expanded';
+      }
+      audioEngine.playClick(state.chatExpanded ? 740 : 620);
+      applyChatExpandedUI();
+      autoResizeChatInput();
+      if (sideBySide && state.activeSheet === 'chat' && state.cameraPreset !== 'selfie') {
+        transitionCamera(state.cameraPreset, false);
+      }
+      saveSessionState();
+    });
+  }
+
+  // Chat Format Toolbar, Input & Chips
   document.querySelectorAll('.fmt-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       audioEngine.playClick(660);
@@ -1212,29 +880,24 @@ export function bindEvents() {
     }, 90);
   });
   chatInput?.addEventListener('blur', () => {
-    setTimeout(() => {
-      applyChatExpandedUI();
-    }, 120);
+    setTimeout(() => applyChatExpandedUI(), 120);
   });
   chatInput?.addEventListener('keydown', (e) => {
-    // Plain Enter inserts a newline naturally in <textarea>; Ctrl/Cmd+Enter sends immediately
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
       e.preventDefault();
       sendChatMessage(chatInput.value);
     }
   });
 
-  // Live Chat Form & Chips
-  document.getElementById('chat-form').addEventListener('submit', (e) => {
+  document.getElementById('chat-form')?.addEventListener('submit', (e) => {
     e.preventDefault();
     sendChatMessage(chatInput.value);
   });
   document.querySelectorAll('.chip-btn').forEach((c) => c.addEventListener('click', () => sendChatMessage(c.textContent)));
 
-  // Smooth Mobile On-Screen Keyboard Handling (handles both visualViewport overlay & Android adjustResize)
   if (window.visualViewport) {
     const syncViewportChatLayout = () => {
-      if (state.activeSheet === 'chat') {
+      if (state.activeSheet === 'chat' && !chatSheet?.classList?.contains('dragging')) {
         applyChatExpandedUI();
       }
     };
@@ -1242,15 +905,40 @@ export function bindEvents() {
     window.visualViewport.addEventListener('scroll', syncViewportChatLayout);
   }
 
-  // Clean Touch vs. Orbit Gesture Disambiguation on WebGL Canvas (<12px & <350ms)
+  // WebGL Canvas Touch vs Orbit Gesture Disambiguation (Cached Bounding Rect — zero pointermove reflow)
   const { renderer: activeRenderer } = getSceneHandles();
   const domEl = activeRenderer.domElement;
+  let cachedCanvasRect = {
+    left: 0,
+    top: 0,
+    width: Math.max(1, window.innerWidth || 1),
+    height: Math.max(1, window.innerHeight || 1),
+  };
+  const refreshCachedCanvasRect = () => {
+    const rect = domEl?.getBoundingClientRect?.();
+    if (rect && rect.width > 0 && rect.height > 0) {
+      cachedCanvasRect = { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
+    } else {
+      cachedCanvasRect = {
+        left: 0,
+        top: 0,
+        width: Math.max(1, window.innerWidth || 1),
+        height: Math.max(1, window.innerHeight || 1),
+      };
+    }
+  };
+  refreshCachedCanvasRect();
+
+  const updatePointerNdcFromEvent = (e) => {
+    const rect = cachedCanvasRect;
+    state.pointer.x = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
+    state.pointer.y = -((e.clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1;
+  };
+
   domEl.addEventListener('pointermove', (e) => {
     if (!e.isPrimary) return;
     markActiveInteraction();
-    const rect = domEl.getBoundingClientRect();
-    state.pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-    state.pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+    updatePointerNdcFromEvent(e);
   }, { passive: true });
 
   domEl.addEventListener('pointerdown', (e) => {
@@ -1271,37 +959,30 @@ export function bindEvents() {
 
     if (dist >= 12 || elapsed >= 350 || performance.now() < state.uiCooldownUntil) return;
 
-    // Ignore canvas taps when any full-screen modal is open
     const previewModal = document.getElementById('selfie-preview-modal');
-    const memModal = document.getElementById('memory-modal');
-    const aiModal = document.getElementById('ai-settings-modal');
+    const settingsModal = document.getElementById('settings-modal');
+    const schedModalEl = document.getElementById('schedule-modal');
     if (
-      !schedModal.classList.contains('hidden')
+      (schedModalEl && !schedModalEl.classList.contains('hidden'))
       || (previewModal && !previewModal.classList.contains('hidden'))
-      || (memModal && !memModal.classList.contains('hidden'))
-      || (aiModal && !aiModal.classList.contains('hidden'))
+      || (settingsModal && !settingsModal.classList.contains('hidden'))
     ) {
       return;
     }
 
-    // Gently engage decoupled Rain audio once WebView/browser unlocks audio on user tap
     if (audioEngine.shouldRainAudioPlay() && !audioEngine.rainPlaying) {
       audioEngine.syncRainAudio({ allowUnlock: true });
     }
 
-    const rect = domEl.getBoundingClientRect();
-    state.pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-    state.pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+    updatePointerNdcFromEvent(e);
     const { camera: activeCamera } = getSceneHandles();
     raycaster.setFromCamera(state.pointer, activeCamera);
     const hits = raycaster.intersectObjects(interactables, true);
     const hitId = resolveInteractableHit(hits, getActivePortraitTexture(), 0.2);
 
-    // In portrait mode, tapping the 3D backdrop dismisses the bottom sheet cleanly.
-    // In side-by-side landscape mode (PC, tablet & mobile), Alice & desk objects remain directly tappable on the left!
     if (state.activeSheet) {
       if (isSideBySideLandscape() && hitId) {
-        if (typeof e.preventDefault === 'function') e.preventDefault();
+        e.preventDefault?.();
         if (hitId === 'time_calendar') armModalGhostClickGuard(450);
         handleInteractableTap(hitId);
       } else {
@@ -1311,18 +992,18 @@ export function bindEvents() {
     }
 
     if (hitId) {
-      if (typeof e.preventDefault === 'function') e.preventDefault();
+      e.preventDefault?.();
       if (hitId === 'time_calendar') armModalGhostClickGuard(450);
       handleInteractableTap(hitId);
     }
   });
 
-  // Responsive Resize & Orientation Change (preserves 2.2 MP pixel cap + Filmic composer FBO sizing)
   const handleViewportResize = () => {
     markActiveInteraction();
     syncLayoutOrientationClass();
     applyChatExpandedUI();
     resizeStudyRoom();
+    refreshCachedCanvasRect();
     transitionCamera(state.cameraPreset, false);
   };
   window.addEventListener('resize', handleViewportResize);
