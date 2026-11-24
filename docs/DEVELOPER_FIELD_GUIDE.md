@@ -208,3 +208,9 @@
 - **The Rule:**
   1. For continuous keyboard movement/orbiting, track held keys in a `Set` (`keydown` / `keyup` / `blur`) and integrate smooth `dt`-scaled velocity inside `requestAnimationFrame`.
   2. Throttle pointer-drag layout resizes with `requestAnimationFrame`, and style dimmed text inside blurred glass panels using **RGBA text color** (`color: rgba(...)`) rather than `opacity < 1`.
+
+### 4.11 Sandboxed Iframes Block `<a download>` (Use PNG Chunk Cards & Chunked Clipboard Bridges)
+- **How you hit it:** Realizing right before Milestone `4b` that `⬇ Export JSON` silently did nothing inside Gemini Canvas—meaning a plain `⬇ Export .zip` button would also be blocked inside Gemini Canvas's sandboxed `<iframe>` (which omits `allow-downloads`)!
+- **The Rule:** Inside third-party sandboxed iframes, programmatic `<a download>` is blocked—only **rendered `<img>` context-menu saves** and **clipboard text** cross the sandbox wall:
+  1. For text backups in Canvas mode, route export directly to **Clipboard Copy** (`Copy / Paste JSON`).
+  2. For binary media packs (`.zip`), provide **two** Canvas-safe escape hatches: **(a) a visual "Pack Card `.png`"** (`<img src="data:image/png;base64,...">` embedding the `.zip` bytes in a PNG ancillary chunk so Right-Click / Long-Press *"Save Image"* saves the whole pack in 1 file), and **(b) auto-chunked `≤ 350 KB` Clipboard Parts** (staying safely below Android's `~800 KB` Binder clipboard limit when moving packs inside mobile native-app WebViews).
