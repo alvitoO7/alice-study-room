@@ -58,6 +58,7 @@ flowchart LR
 - **Done Check:** *(automated tests + PC & phone checks = Exit Criteria)*
 
 ### Beat 2 & 3 — Build, Real-Device Test, Triage & Stabilize
+- Have the coding session push the branch with a detailed commit message (or Draft PR)—then you only need to tell the Advisor *"Branch `<name>` is pushed, here is what I noticed on phone/PC"* (no copy-pasting needed!).
 - Check `npm test` + real `git diff --stat` + branch ancestry (`git log --graph` — never rely solely on an agent's summary!), then test the versioned `.html` (PC Chrome `F12`) and `.apk` (Android phone).
 - **Triage strictly:**
   - **Release Blocker** (breaks existing functionality, loses data, or regresses the current branch) → fix in a **Stabilization Pass** on the current branch.

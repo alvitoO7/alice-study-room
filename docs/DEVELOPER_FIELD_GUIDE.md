@@ -154,6 +154,12 @@
 - **How you hit it:** Exploring multi-angle side-profile sprites (`3 angles`) and multiple room positions (`4 spots`) on top of `4 outfits × 37 expressions`.
 - **The Rule:** Content dimensions multiply fast (`4 × 37 = 148` → `× 3 angles = 444` → `× 4 spots = 1,776` images!). Always multiply dimensions on paper before committing to an asset architecture, and break the multiplication using shared presets, smaller core subsets per spot, or on-demand generation.
 
+### 3.9 Consolidation ≠ Duplication (One Canonical Home, Zero Redirect Tabs & Separate `Auto` From Tiers)
+- **How you hit it:** Testing Milestone 4a (`v2.9.0-beta`) revealed that adding a 4-tab `⚙️ Settings` modal *without* removing the old Room/Chat/Voice settings buttons created triple redundancy and a hollow `Character` tab made only of redirect links—while putting `Auto` as a 4th box beside `Lite / Balanced / Ultra` made Graphics Quality harder to scan.
+- **The Rule:**
+  1. **Move, don't duplicate:** Every setting belongs in **one canonical home**—keep bottom sheets purely for in-scene play (`Chat`, `Studio`, `Room` props/lighting/camera), and put setup controls (`Audio & Graphics`, `AI & API`, `Memory & Data`) inside `⚙️ Settings` with zero hollow redirect tabs.
+  2. **Separate "Who chooses?" from "What level?":** `Auto` is a controller, not a quality tier—model it as an **`Auto` toggle** above a clean 3-segment `[Lite | Balanced | Ultra]` bar (dimming manual tiers while highlighting whichever tier `Auto` picked).
+
 ---
 
 ## 4. Mobile, Android & Quality Assurance
@@ -196,3 +202,9 @@
 ### 4.9 Give One System Ownership of Canvas CSS Size (The Three.js `setSize(..., false)` Trap)
 - **How you hit it:** Rotating `v2.8.0` to landscape on Android left the 3D room squished into the left half of the screen with a black void on the right and vertically stretched proportions—because initial boot called `renderer.setSize(w, h)` (default `updateStyle = true`, stamping inline portrait `style="width: ...px; height: ...px"` onto `<canvas>`), while `resizeStudyRoom()` later called `renderer.setSize(w, h, false)` and never updated those inline styles!
 - **The Rule:** Never mix JS inline pixel sizing with CSS `width: 100%; height: 100%` layout—inline styles always win in CSS specificity. Let CSS own display dimensions exclusively, pass `updateStyle = false` to **every** `renderer.setSize(w, h, false)` call (including boot!), and test portrait ↔ landscape rotation on a real device after any resize refactor.
+
+### 4.10 Drive Continuous Motion via `rAF`/`dt` (Never OS `keydown` Repeat) & Avoid `opacity < 1` Inline Text Over `backdrop-filter`
+- **How you hit it:** Testing `v2.9.0-beta` surfaced two subtle browser/GPU behaviors: (1) desktop `WASD`/Arrow camera orbiting felt choppy because it stepped `camera.position` directly inside `keydown` (inheriting the OS's `~500 ms` repeat delay + discrete `15–30 Hz` jumps), and (2) `*italic*` chat text (`<em class="italic opacity-90">`) flickered when dragging the chat capsule because `opacity < 1` spawned an offscreen compositing group over `backdrop-filter: blur(14px)` during unthrottled `pointermove` height reflows.
+- **The Rule:**
+  1. For continuous keyboard movement/orbiting, track held keys in a `Set` (`keydown` / `keyup` / `blur`) and integrate smooth `dt`-scaled velocity inside `requestAnimationFrame`.
+  2. Throttle pointer-drag layout resizes with `requestAnimationFrame`, and style dimmed text inside blurred glass panels using **RGBA text color** (`color: rgba(...)`) rather than `opacity < 1`.

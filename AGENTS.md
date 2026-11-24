@@ -8,6 +8,7 @@ Before creating a branch **and** again before merging or running final `npm test
 git fetch origin && git checkout main && git pull --ff-only origin main
 ```
 Never branch off a stale local `main`. Never trust another agent's self-reported `exit 0` summary alone—inspect real `git diff`, branch ancestry (`git log --graph`), and live `npm test` output.
+- **Zero-Copy-Paste Handoffs:** Coding sessions must record their concise Beat 2/3 summary (`npm test` count, line-count max, key changes, CDP checks) directly inside the **branch commit message body** (or a **Draft PR** via `gh pr create --draft`) and push the branch to `origin`, so the Advisor session can inspect everything via `git fetch` / `gh pr view` without the human copy-pasting chat logs.
 
 ## 2. Single-Writer Lane Matrix
 
