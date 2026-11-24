@@ -83,12 +83,11 @@
   - Replace all-or-nothing reset inside `⚙️ Settings → Memory & Data` with a customizable checklist: **Chat History**, **Long-Term Memories**, **Mood/Affective State**, **Room/Schedule State**, **Custom Portraits/Voices**, or **All Data**, scoped to **Current Companion** vs. **All Companions / Everything**.
 - [ ] **[P2 - Affective Tuning] Tone Down Plutchik `love` Threshold**
   - Raise the `love` (`joy + trust`) dyad floor in `src/affective/affectiveEngine.js` (`moodToExpressionKey` & prompt guidance) above Alice's baseline (`joy >= 0.68 && trust >= 0.72`) so polite `"thanks!"` stays `warm`/`happy`/`serenity` instead of jumping prematurely to `love`.
-- [ ] **[P0 Bridge - Packaging] `.zip` Portrait Pack Bridge + Gemini Canvas Sandbox Escape Hatches *(80/20 Bridge)***
+- [ ] **[P0 Bridge - Packaging] `.zip` Portrait Pack Bridge + Clean Gemini Canvas Export Card *(80/20 Bridge)***
   - Build a zero-dependency uncompressed `STORE`-mode `.zip` packer/unpacker (`src/character/portraitPackZip.js`, CRC32) + native `AndroidBridge.saveZipToDownloads()` + `.zip`/`.png` chooser support in `MainActivity.java` (`Downloads/AliceStudyRoom/`).
-  - **Gemini Canvas `<iframe sandbox>` Bypass (blocks `<a download>` for both `.json` and `.zip`!):**
-    1. **JSON Backup in Canvas (`isCanvasOnlyMode()`):** Route `⬇ Export JSON` to auto-open the Canvas copy/paste drawer, populate compact JSON, and copy directly to clipboard with a clear toast instead of firing a blocked `<a download>`.
-    2. **Pack Card `.png` (`🖼️ Save Pack Card`):** Embed the `STORE` `.zip` bytes inside a `512×512` visual Portrait Card `<img src="data:image/png;base64,...">` (`alPk` PNG ancillary chunk before `IEND`, `-webkit-touch-callout: default`) so PC Right-Click *"Save image as..."* & Chrome Mobile Long-Press *"Download image"* bypass iframe download restrictions cleanly; `⬆ Import Pack` accepts **both** `.zip` and `.png` Pack Cards automatically.
-    3. **Auto-Chunked Clipboard Pack (`📋 Copy Pack Part 1/N`, `≤ 350 KB`/part):** Fallback for mobile Gemini native-app WebViews where even image saving is restricted—copies 1 part for Starter-5 or `N` Android-safe chunks (`≤ 350 KB` each, under Android's `800 KB` Binder clipboard cap) that reassemble automatically via **`📥 Paste Pack`** in the APK.
+  - **Clean Gemini Canvas `<iframe sandbox>` Bridge** *(since Google omits `allow-downloads` on Canvas iframes, blocking `<a download>` for `.json` & `.zip`; measured cutout WebPs are only `11–14 KB` each = `~85 KB` Quick-5 / `~570 KB` Full-37!)*:
+    1. **JSON Backup in Canvas (`isCanvasOnlyMode()`):** Clicking `⬇ Export JSON` copies compact JSON to clipboard in **1 tap** and opens the paste drawer with a clear toast.
+    2. **Clean 1-Modal Canvas Pack Export (SillyTavern-style Character Card `.png` + 1-Tap Copy):** In Canvas mode, `Export Pack` opens a clean preview card (matching Selfie Preview UX): **Right-Click / Long-Press → "Save Image"** saves **one `.png` Character Card** (`alPk` PNG chunk holding the `.zip` bytes, accepted directly by `⬆ Import Pack`), **or 1-tap `📋 Copy Pack` → 1-tap `📥 Paste Pack`** (no multi-part splitting needed!).
 
 ---
 
