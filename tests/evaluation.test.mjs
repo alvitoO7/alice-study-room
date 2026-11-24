@@ -36,6 +36,7 @@ const PURE_LOGIC_MODULES = [
   path.join(rootDir, 'src', 'engine', 'watchdog.js'),
   path.join(rootDir, 'src', 'character', 'aliceCatalog.js'),
   path.join(rootDir, 'src', 'ui', 'chatSheetLayout.js'),
+  path.join(rootDir, 'src', 'scene', 'keyboardOrbit.js'),
   path.join(rootDir, 'src', 'character', 'statePersistence.js'),
   path.join(rootDir, 'src', 'character', 'portraitPipeline.js'),
   path.join(rootDir, 'src', 'character', 'portraitStore.js'),
@@ -345,10 +346,24 @@ function loadRealAppHelpers({
       LOFI_CHANNELS,
       normalizeLofiChannel,
       CHAT_DETENTS,
+      LANDSCAPE_WIDTH_PRESETS,
       normalizeChatDetent,
+      normalizeLandscapePreset,
       resolvePortraitDetentHeights,
       resolveClosestChatDetent,
       resolveNextChatDetent,
+      resolveNextLandscapePreset,
+      resolveLandscapeWidthBounds,
+      clampPortraitChatHeight,
+      clampLandscapeChatWidth,
+      calculatePortraitChatSheetLayout,
+      calculateLandscapeChatSheetLayout,
+      shouldShowChatFormatBar,
+      mapKeyboardEventToOrbitAction,
+      createKeyboardOrbitState,
+      setOrbitActionPressed,
+      clearOrbitActionKeys,
+      stepKeyboardOrbitState,
       ${controllerExports}
     };
   `;
@@ -1182,15 +1197,15 @@ test('Expanded chat rich text formatter supports bold, italic, strike, code, new
   const formatted = app.formatChatRichText('***wow*** **bold** *smiles* ~~nope~~ `**literal**`\nLine 2');
   assert.ok(formatted.includes('<strong class="font-semibold"><em class="italic">wow</em></strong>'));
   assert.ok(formatted.includes('<strong class="font-semibold">bold</strong>'));
-  assert.ok(formatted.includes('<em class="italic opacity-90">smiles</em>'));
-  assert.ok(formatted.includes('<del class="line-through opacity-75">nope</del>'));
+  assert.ok(formatted.includes('<em class="italic text-amber-50/90">smiles</em>'));
+  assert.ok(formatted.includes('<del class="line-through text-amber-100/75">nope</del>'));
   assert.ok(formatted.includes('<code class="px-1.5 py-0.5 rounded bg-black/35 font-mono text-amber-200">**literal**</code>'));
   assert.ok(formatted.includes('<br />Line 2'));
 
   // Underscore bold & italic respect word boundaries (snake_case untouched)
   const under = app.formatChatRichText('foo_bar_baz and _italic_ and __bold__');
   assert.ok(under.includes('foo_bar_baz'), 'snake_case identifiers must not turn italic');
-  assert.ok(under.includes('<em class="italic opacity-90">italic</em>'));
+  assert.ok(under.includes('<em class="italic text-amber-50/90">italic</em>'));
   assert.ok(under.includes('<strong class="font-semibold">bold</strong>'));
 
   // XSS payloads are strictly escaped
@@ -1420,7 +1435,7 @@ test('Side-by-side landscape layout detection (PC, tablet & mobile), CSS rules, 
   assert.equal(phoneLandscape.exports.isSideBySideLandscape(), true, '844x390 phone landscape triggers side-by-side mode');
   assert.equal(phoneLandscape.exports.isCompactLandscape(), true, '844x390 phone landscape also gets compact mobile sizing');
   assert.equal(phoneLandscape.exports.isPortraitViewport(), false);
-  assert.equal(phoneLandscape.exports.getLandscapeSheetWidthPx(), 422);
+  assert.equal(phoneLandscape.exports.getLandscapeSheetWidthPx(), 371);
 
   const smallLandscape = loadRealAppHelpers({ innerWidth: 667, innerHeight: 375 });
   assert.equal(smallLandscape.exports.isSideBySideLandscape(), true, '667x375 phone landscape triggers side-by-side mode');
@@ -1433,8 +1448,9 @@ test('Side-by-side landscape layout detection (PC, tablet & mobile), CSS rules, 
   const desktopWide = loadRealAppHelpers({ innerWidth: 1440, innerHeight: 900 });
   assert.equal(desktopWide.exports.isSideBySideLandscape(), true, '1440x900 PC desktop triggers side-by-side mode');
   assert.equal(desktopWide.exports.isCompactLandscape(), false, '1440x900 PC desktop is not compact mobile height');
-  assert.equal(desktopWide.exports.getLandscapeSheetWidthPx(), 460);
+  assert.equal(desktopWide.exports.getLandscapeSheetWidthPx(), 450);
   desktopWide.exports.state.activeSheet = 'chat';
+  desktopWide.exports.state.chatLandscapePreset = 'wide';
   desktopWide.exports.state.chatExpanded = true;
   assert.equal(desktopWide.exports.getLandscapeSheetWidthPx(), 600);
 
@@ -2728,10 +2744,10 @@ test('AbyssalLoFiAudioEngine uses cozy 0.7-1.0s dorm reverb, 5-8% voice wet, dec
   if (audio.rainStopTimer) clearTimeout(audio.rainStopTimer);
 });
 
-test('Milestone 4a pre-merge outputs (v2.9.0-beta / vc22), extracted app.css, Milestones 1-8 docs & <1,200-line acyclic module graph', () => {
+test('Milestone 4a pre-merge outputs (v2.9.0-beta.2 / vc23), extracted app.css, Milestones 1-8 docs & <1,200-line acyclic module graph', () => {
   // 1. Exact versioned build files exist
-  assert.equal(path.basename(distHtmlPath), 'alice_study_room_v2.9.0-beta.html');
-  assert.equal(path.basename(distApkPath), 'AliceStudyRoom-v2.9.0-beta-vc22.apk');
+  assert.equal(path.basename(distHtmlPath), 'alice_study_room_v2.9.0-beta.2.html');
+  assert.equal(path.basename(distApkPath), 'AliceStudyRoom-v2.9.0-beta.2-vc23.apk');
   assert.ok(fs.existsSync(distHtmlPath), 'versioned single-file HTML must exist');
   assert.ok(fs.existsSync(distApkPath), 'versioned signed APK must exist');
 
@@ -2740,9 +2756,13 @@ test('Milestone 4a pre-merge outputs (v2.9.0-beta / vc22), extracted app.css, Mi
   assert.ok(htmlLines < 850, `public/index.html must stay < 850 lines (got ${htmlLines})`);
   assert.ok(publicHtml.includes('href="./styles/app.css"'), 'public/index.html links extracted public/styles/app.css');
   assert.ok(distHtml.includes('<style id="app-styles">'), 'dist single-file HTML inlines public/styles/app.css');
-  for (const id of ['room-toggle-rain', 'btn-room-open-av', 'btn-top-settings', 'chat-drag-handle', 'telemetry-hud']) {
+  for (const id of ['room-toggle-rain', 'btn-top-settings', 'chat-drag-handle', 'telemetry-hud', 'tele-res']) {
     assert.ok(publicHtml.includes(`id="${id}"`), `public/index.html missing #${id}`);
   }
+  for (const removedId of ['chat-detent-label', 'btn-open-ai-chat', 'slider-voice-vol', 'btn-room-open-av', 'btn-open-memory', 'btn-open-ai-settings']) {
+    assert.ok(!publicHtml.includes(`id="${removedId}"`), `public/index.html must not contain removed #${removedId}`);
+  }
+  assert.ok(publicHtml.includes('>Character<'), 'bottom nav and Character sheet title updated cleanly');
 
   // 3. All engine, shader, architecture, audio & modular UI modules are bundled into single-file HTML and APK (< 1,200 lines each)
   const apkAscii = fs.readFileSync(distApkPath).toString('latin1');
@@ -2756,6 +2776,7 @@ test('Milestone 4a pre-merge outputs (v2.9.0-beta / vc22), extracted app.css, Mi
     'src/shaders/alice25DShader.js',
     'src/shaders/atmosphereShaders.js',
     'src/shaders/windowSkyShader.js',
+    'src/scene/keyboardOrbit.js',
     'src/scene/roomPresets.js',
     'src/scene/studyRoomArchitecture.js',
     'src/scene/studyRoomV2.js',
@@ -3429,7 +3450,7 @@ test('v2.8.1 landscape resize fix: every renderer.setSize passes false, CSS owns
 // MILESTONE 4a (v2.9.0-beta) EVALUATION TESTS (Tests 40-42)
 // =========================================================================
 
-test('Milestone 4a: Intent-based Graphics Quality Presets (Auto/Lite/Balanced/Ultra), legacy migration & Telemetry HUD default OFF', () => {
+test('Milestone 4a: Intent-based Graphics Quality Presets (Auto/Lite/Balanced/Ultra), rolling 2s spike & Res/GPU Telemetry HUD', () => {
   const { exports: ex } = loadRealAppHelpers();
 
   // 1. Preset matrix resolves cleanly across Desktop, Mobile & non-HDR fallback
@@ -3465,14 +3486,28 @@ test('Milestone 4a: Intent-based Graphics Quality Presets (Auto/Lite/Balanced/Ul
   const noHdrFallback = ex.resolveGraphicsQualitySettings('ultra', { isMobile: false, hdrSupported: false });
   assert.equal(noHdrFallback.bypassHDR, true, 'forces Direct mode when GPU lacks HalfFloat HDR');
 
-  // 2. SurvivalController.applyQualityPreset configures budget/DPR/tier cleanly
+  // 2. SurvivalController configures budget/DPR, rolling 2s worst-frame spikes, and render Res/GPU metrics
   const ctrl = new ex.AbyssalSurvivalController({ isMobile: false, viewportWidth: 1440, viewportHeight: 900 });
   const liteRes = ctrl.applyQualityPreset('lite', { hdrSupported: true, width: 1440, height: 900 });
   assert.equal(liteRes.preset, 'lite');
   assert.equal(ctrl.lowRamMode, true);
   assert.ok(liteRes.dpr <= 1.25);
 
-  // 3. Legacy boolean migration (bypassHDR / lowRamMode -> 'lite'; explicit graphicsQuality wins)
+  ctrl.tick(0.016, { renderWidth: 1280, renderHeight: 720, gpuTextures: 31, gpuGeometries: 24 });
+  ctrl.tick(0.048, { renderWidth: 1280, renderHeight: 720, gpuTextures: 31, gpuGeometries: 24 });
+  const teleSpike = ctrl.getTelemetry();
+  assert.ok(teleSpike.worstFrameMs >= 47.5, `captures rolling 2s worst frame spike (got ${teleSpike.worstFrameMs})`);
+  assert.equal(teleSpike.renderWidth, 1280);
+  assert.equal(teleSpike.renderHeight, 720);
+  assert.equal(teleSpike.gpuTextures, 31);
+  assert.equal(teleSpike.gpuGeometries, 24);
+  for (let i = 0; i < 140; i++) {
+    ctrl.tick(0.016, { renderWidth: 1280, renderHeight: 720, gpuTextures: 31, gpuGeometries: 24 });
+  }
+  const teleSettled = ctrl.getTelemetry();
+  assert.ok(teleSettled.worstFrameMs < 20, `2s rolling window clears aged spike (got ${teleSettled.worstFrameMs})`);
+
+  // 3. Legacy boolean migration + lastManualQuality persistence
   assert.equal(ex.migrateLegacyGraphicsFlags({ lowRamMode: true, bypassHDR: true }), 'lite');
   assert.equal(ex.migrateLegacyGraphicsFlags({ lowRamMode: false, bypassHDR: true }), 'lite');
   assert.equal(ex.migrateLegacyGraphicsFlags({ lowRamMode: false, bypassHDR: false }), 'auto');
@@ -3480,26 +3515,35 @@ test('Milestone 4a: Intent-based Graphics Quality Presets (Auto/Lite/Balanced/Ul
 
   const migratedLegacy = ex.migrateSessionPayload({ bypassHDR: true, lowRamMode: true, chatExpanded: true });
   assert.equal(migratedLegacy.graphicsQuality, 'lite');
+  assert.equal(migratedLegacy.lastManualQuality, 'lite');
   assert.equal(migratedLegacy.chatDetent, 'expanded');
 
-  // 4. Telemetry HUD defaults strictly OFF and exists hidden in HTML/modals
+  // 4. Redesigned Graphics Quality UI (Auto switch + Lite/Balanced/Ultra segmented bar + Telemetry Res/GPU row)
   assert.equal(ex.state.telemetryVisible, false, 'telemetryVisible defaults strictly OFF');
   assert.equal(ctrl.hudVisible, false, 'survival controller hudVisible defaults OFF');
   assert.match(publicHtml, /id="telemetry-hud"[^>]*class="[^"]*\bhidden\b/, '#telemetry-hud starts hidden in DOM');
+  assert.ok(publicHtml.includes('id="tele-res"') && !publicHtml.includes('id="tele-shadows"'), 'Telemetry uses Res/GPU instead of baked shadow count');
   assert.ok(publicAppSource.includes('id="btn-toggle-telemetry"'), 'Settings Hub includes Telemetry HUD switch');
+  assert.ok(publicAppSource.includes('id="btn-toggle-quality-auto"'), 'Auto-Optimize Quality switch present');
+  for (const tier of ['lite', 'balanced', 'ultra']) {
+    assert.ok(publicAppSource.includes(`data-quality-tier="${tier}"`), `Segmented quality button "${tier}" present`);
+  }
+  assert.match(publicCss, /\.quality-tier-btn\[aria-disabled="true"\]/, 'disabled CSS styling present for Auto ON state');
 });
 
-test('Milestone 4a: Unified 4-Bus Audio Mixer (Music default ON @ 50%), Lo-Fi Channels & first-gesture autoplay safety', () => {
+test('Milestone 4a: Unified 4-Bus Audio Mixer (Music default ON @ 85%, Voice @ 50%), Lo-Fi Channels & first-gesture autoplay safety', () => {
   const { exports: ex } = loadRealAppHelpers();
 
-  // 1. Fresh state defaults & zero premature AudioContext creation
+  // 1. Swapped v2.9.0-beta.2 fresh-boot defaults & zero premature AudioContext creation
   assert.equal(ex.state.musicEnabled, true, 'musicEnabled defaults ON in M4a');
-  assert.equal(ex.state.musicVolume, 0.5, 'musicVolume defaults to 50% (0.50)');
+  assert.equal(ex.state.musicVolume, 0.85, 'musicVolume defaults to 85% (0.85)');
   assert.equal(ex.state.rainVolume, 0.7, 'rainVolume defaults to 70%');
-  assert.equal(ex.state.voiceVolume, 0.85, 'voiceVolume defaults to 85%');
+  assert.equal(ex.state.voiceVolume, 0.5, 'voiceVolume defaults to 50% (0.50)');
   assert.equal(ex.state.foleyVolume, 0.75, 'foleyVolume defaults to 75%');
   assert.equal(ex.state.lofiChannel, 'auto');
   assert.equal(ex.audioEngine.ctx, null, 'AudioContext must NOT be created at boot before user gesture');
+  assert.ok(publicAppSource.includes('id="slider-music-vol"') && publicAppSource.includes('value="0.85"'), 'Music slider markup defaults to 0.85');
+  assert.ok(publicAppSource.includes('id="slider-mixer-voice-vol"') && publicAppSource.includes('value="0.50"'), 'Mixer voice slider markup defaults to 0.50');
 
   // 2. All 5 procedural Lo-Fi channels exist without custom file uploads
   for (const ch of ['auto', 'rainy_jazz', 'sunny_campus', 'golden_chill', 'midnight_focus']) {
@@ -3556,6 +3600,8 @@ test('Milestone 4a: Unified 4-Bus Audio Mixer (Music default ON @ 50%), Lo-Fi Ch
   };
 
   const mixer = new ex.AbyssalLoFiAudioEngine({ audioContext: mockCtx });
+  assert.equal(mixer.musicVolume, 0.85, 'AbyssalLoFiAudioEngine defaults musicVolume to 0.85');
+  assert.equal(mixer.voiceVolume, 0.5, 'AbyssalLoFiAudioEngine defaults voiceVolume to 0.50');
   mixer.unlockAndResume();
   assert.ok(mixer.musicBusGain && mixer.rainBusGain && mixer.voiceInput && mixer.foleyMaster, '4 independent buses wired');
 
@@ -3573,7 +3619,6 @@ test('Milestone 4a: Unified 4-Bus Audio Mixer (Music default ON @ 50%), Lo-Fi Ch
   // 4. First-gesture autoplay handler starts music once on canvas tap, yet skips explicit toggle button clicks (prevents double-toggle)
   const eventsRaw = fs.readFileSync(path.join(rootDir, 'src', 'ui', 'eventBindings.js'), 'utf8');
   const armStart = eventsRaw.indexOf('let autoMusicArmed = false;');
-  const armEnd = eventsRaw.indexOf('\n// ====');
   const armSliceEnd = eventsRaw.indexOf('\n// ==', armStart + 20);
   assert.ok(armStart > 0 && armSliceEnd > armStart, 'first-gesture autoplay helpers exist in eventBindings.js');
   const armSrc = stripModuleSyntax(eventsRaw.slice(armStart, armSliceEnd));
@@ -3604,24 +3649,52 @@ test('Milestone 4a: Unified 4-Bus Audio Mixer (Music default ON @ 50%), Lo-Fi Ch
   assert.deepEqual({ ...toggleCalls[0] }, { forcePlay: true, persist: false, silent: true });
 });
 
-test('Milestone 4a: Draggable chat 3 detents, 4-category Settings Hub, Desktop keyboard shortcuts & focus/modal guards', () => {
+test('Milestone 4a Stabilization (v2.9.0-beta.2): Continuous free-drag chat, 3 landscape presets, 3-tab Settings, smooth rAF orbit & cached canvasRect', () => {
   const { exports: ex } = loadRealAppHelpers();
 
-  // 1. Chat 3 portrait detents & nearest detent snapping
+  // 1. Portrait detents, continuous drag clamping & persistence
   const heights = ex.resolvePortraitDetentHeights({ visualViewportHeight: 844 });
   assert.ok(heights.compact < heights.half && heights.half < heights.expanded, 'compact < half < expanded');
   assert.equal(ex.resolveClosestChatDetent(heights.compact + 5, { visualViewportHeight: 844 }), 'compact');
   assert.equal(ex.resolveClosestChatDetent(heights.half, { visualViewportHeight: 844 }), 'half');
   assert.equal(ex.resolveClosestChatDetent(heights.expanded - 5, { visualViewportHeight: 844 }), 'expanded');
-
-  // Tap-to-cycle transitions: half -> expanded -> compact -> half in portrait; half <-> expanded in side-by-side
   assert.equal(ex.resolveNextChatDetent('half', { sideBySide: false }), 'expanded');
   assert.equal(ex.resolveNextChatDetent('expanded', { sideBySide: false }), 'compact');
   assert.equal(ex.resolveNextChatDetent('compact', { sideBySide: false }), 'half');
-  assert.equal(ex.resolveNextChatDetent('half', { sideBySide: true }), 'expanded');
-  assert.equal(ex.resolveNextChatDetent('expanded', { sideBySide: true }), 'half');
 
-  // Preserves kb-open behavior across compact/half/expanded
+  const draggedPortrait = ex.computePortraitChatSheetLayout({
+    windowHeight: 844,
+    visualViewportHeight: 844,
+    chatHeightPx: 492,
+  });
+  assert.equal(draggedPortrait.customHeight, true);
+  assert.equal(draggedPortrait.heightPx, 492, 'keeps exact dragged height without detent snapping');
+  assert.equal(ex.shouldShowChatFormatBar({ sideBySide: false, heightPx: 492, detent: 'half' }), true);
+  assert.equal(ex.shouldShowChatFormatBar({ sideBySide: false, heightPx: 410, detent: 'half' }), false);
+
+  // 2. Landscape 3 presets (narrow -> standard -> wide) + custom drag width & session persistence
+  assert.equal(ex.resolveNextLandscapePreset('narrow'), 'standard');
+  assert.equal(ex.resolveNextLandscapePreset('standard'), 'wide');
+  assert.equal(ex.resolveNextLandscapePreset('wide'), 'narrow');
+  const landBounds = ex.resolveLandscapeWidthBounds({ windowWidth: 1440 });
+  assert.equal(landBounds.narrow, 320);
+  assert.equal(landBounds.standard, 450);
+  assert.equal(landBounds.wide, 600);
+  const customLand = ex.calculateLandscapeChatSheetLayout({ windowWidth: 1440, chatWidthPx: 512 });
+  assert.equal(customLand.customWidth, true);
+  assert.equal(customLand.widthPx, 512);
+
+  ex.state.chatHeightPx = 505;
+  ex.state.chatHeightRatio = 0.6;
+  ex.state.chatWidthPx = 488;
+  ex.state.chatWidthRatio = 0.34;
+  ex.state.chatLandscapePreset = 'narrow';
+  const savedSnap = ex.buildSessionPayload();
+  assert.equal(savedSnap.chatHeightPx, 505);
+  assert.equal(savedSnap.chatWidthPx, 488);
+  assert.equal(savedSnap.chatLandscapePreset, 'narrow');
+
+  // Keyboard-open safety
   const kbCompact = ex.computePortraitChatSheetLayout({
     windowHeight: 844,
     visualViewportHeight: 440,
@@ -3632,18 +3705,44 @@ test('Milestone 4a: Draggable chat 3 detents, 4-category Settings Hub, Desktop k
   assert.equal(kbCompact.hideBottomNav, true);
   assert.equal(kbCompact.detent, 'compact');
 
-  // touch-action: none belongs ONLY to #chat-drag-handle (never blocking #chat-messages scroll)
+  // CSS containment & touch-action rules
+  assert.match(publicCss, /#chat-messages\s*\{[^}]*contain:\s*layout paint;/);
   assert.match(publicCss, /#chat-drag-handle\s*\{[^}]*touch-action:\s*none;/);
   assert.doesNotMatch(publicCss, /#chat-messages\s*\{[^}]*touch-action:\s*none;/);
+  assert.ok(!publicCss.includes('#chat-detent-label'), '#chat-detent-label CSS removed');
 
-  // 2. Unified 4-category Settings Hub markup check
-  for (const tab of ['character', 'ai', 'av', 'memory']) {
+  // 3. Unified 3-category Settings Hub (Audio & GFX default, AI & API, Memory & Data)
+  assert.equal(ex.state.settingsTab, 'av', 'Settings default tab is Audio & GFX (av)');
+  for (const tab of ['av', 'ai', 'memory']) {
     assert.ok(publicAppSource.includes(`data-settings-tab="${tab}"`), `Settings tab "${tab}" present`);
     assert.ok(publicAppSource.includes(`id="settings-panel-${tab}"`), `Settings panel "${tab}" present`);
   }
+  assert.ok(!publicAppSource.includes('id="settings-panel-character"'), 'hollow Character settings tab removed');
+  assert.match(publicCss, /\.settings-tabs-grid\s*\{[^}]*repeat\(3,\s*minmax\(0,\s*1fr\)\)/);
 
-  // 3. Desktop Keyboard Controls + strict INPUT/TEXTAREA/SELECT/contentEditable/modal/modifier guards
+  // 4. Smooth held-key rAF desktop orbit controller & cached canvasRect (zero pointermove reflow)
+  const orbit = ex.createKeyboardOrbitState();
+  ex.setOrbitActionPressed(orbit, 'right', true);
+  const frame1 = ex.stepKeyboardOrbitState(orbit, 1 / 60);
+  const frame2 = ex.stepKeyboardOrbitState(orbit, 1 / 60);
+  assert.ok(frame1.active && frame1.dAzimuth > 0, 'holding right key accelerates smoothly');
+  assert.ok(frame2.dAzimuth > frame1.dAzimuth, 'velocity damps upward instead of teleporting in 1 frame');
+  ex.setOrbitActionPressed(orbit, 'right', false);
+  const coast = ex.stepKeyboardOrbitState(orbit, 1 / 60);
+  assert.ok(coast.active && coast.dAzimuth > 0 && coast.dAzimuth < frame2.dAzimuth, 'release smoothly coasts down');
+  ex.clearOrbitActionKeys(orbit);
+  const cleared = ex.stepKeyboardOrbitState(orbit, 1 / 60);
+  assert.equal(cleared.active, false);
+  assert.equal(cleared.dAzimuth, 0);
+
   const eventsRaw = fs.readFileSync(path.join(rootDir, 'src', 'ui', 'eventBindings.js'), 'utf8');
+  assert.ok(eventsRaw.includes('cachedCanvasRect'), 'eventBindings caches canvas rect');
+  const moveStart = eventsRaw.indexOf("domEl.addEventListener('pointermove'");
+  const moveEnd = eventsRaw.indexOf("domEl.addEventListener('pointerdown'", moveStart);
+  assert.ok(moveStart > 0 && moveEnd > moveStart);
+  assert.ok(!eventsRaw.slice(moveStart, moveEnd).includes('getBoundingClientRect'), 'pointermove does not force getBoundingClientRect reflow');
+
+  // 5. Strict INPUT/TEXTAREA/SELECT/contentEditable/modal/modifier shortcut guards
   const guardStart = eventsRaw.indexOf('export function isKeyboardShortcutAllowed(');
   const guardEnd = eventsRaw.indexOf('\nlet autoMusicArmed');
   assert.ok(guardStart >= 0 && guardEnd > guardStart);

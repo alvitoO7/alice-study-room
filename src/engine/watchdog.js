@@ -220,6 +220,7 @@ export class AbyssalSurvivalController {
     );
 
     this.ewmaMs = 16.67;
+    this._frameSpikes = [];
     this.framesSinceAdjust = 0;
     this._elapsedMs = 0;
     this._lastStepDownAtMs = -1e9;
@@ -227,7 +228,18 @@ export class AbyssalSurvivalController {
     this.shadowBakes = 0;
     this.hudVisible = false;
     this.lastHudUpdate = 0;
-    this._lastMetrics = { sceneDrawCalls: 0, msaaSamples: 0, cacheSize: 0, cacheMax: 18, generatedCount: 0, bypassHDR: false };
+    this._lastMetrics = {
+      sceneDrawCalls: 0,
+      msaaSamples: 0,
+      cacheSize: 0,
+      cacheMax: 18,
+      generatedCount: 0,
+      bypassHDR: false,
+      renderWidth: 0,
+      renderHeight: 0,
+      gpuTextures: 0,
+      gpuGeometries: 0,
+    };
     this.onDprChange = null;
   }
 
@@ -336,6 +348,15 @@ export class AbyssalSurvivalController {
     return this.hudVisible;
   }
 
+  getWorstFrameMs() {
+    if (!this._frameSpikes || this._frameSpikes.length === 0) return this.ewmaMs;
+    let peak = this.ewmaMs;
+    for (let i = 0; i < this._frameSpikes.length; i++) {
+      if (this._frameSpikes[i].ms > peak) peak = this._frameSpikes[i].ms;
+    }
+    return peak;
+  }
+
   renderTelemetryHud(metrics = this._lastMetrics) {
     if (typeof document === 'undefined') return;
     const {
@@ -345,19 +366,27 @@ export class AbyssalSurvivalController {
       cacheMax = 18,
       generatedCount = 0,
       bypassHDR = false,
+      renderWidth = 0,
+      renderHeight = 0,
+      gpuTextures = 0,
+      gpuGeometries = 0,
     } = metrics || {};
     const fps = Math.round(1000 / Math.max(1, this.ewmaMs));
+    const worstMs = this.getWorstFrameMs();
     const presetLabel = GRAPHICS_QUALITY_PRESETS[this.qualityPreset]?.label || 'Auto';
     const tierLabels = ['T0 Bloom4', 'T1 Bloom2', 'T2 Direct'];
     const modeTag = bypassHDR
       ? `${presetLabel} · Direct`
       : `${presetLabel} · ${tierLabels[this.qualityTier] || 'T0'}`;
+    const resStr = renderWidth > 0 && renderHeight > 0
+      ? `${Math.round(renderWidth)}×${Math.round(renderHeight)} (${gpuTextures}t/${gpuGeometries}g)`
+      : `0×0 (${gpuTextures}t/${gpuGeometries}g)`;
     const setTxt = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
     setTxt('tele-fps', `${fps} FPS`);
-    setTxt('tele-ms', `${this.ewmaMs.toFixed(1)} ms`);
+    setTxt('tele-ms', `${this.ewmaMs.toFixed(1)} ms (max ${Math.round(worstMs)} ms)`);
     setTxt('tele-dpr', `${this.currentDpr.toFixed(2)}× / ${bypassHDR ? 'Direct' : `${msaaSamples}×AA`}`);
     setTxt('tele-draws', `${sceneDrawCalls}`);
-    setTxt('tele-shadows', `Baked (${this.shadowBakes})`);
+    setTxt('tele-res', resStr);
     setTxt('tele-tier', modeTag);
     setTxt('tele-vram', `${cacheSize}/${cacheMax} LRU`);
     setTxt('tele-gen', `${generatedCount} cached`);
@@ -391,6 +420,7 @@ export class AbyssalSurvivalController {
     return {
       fps: Math.round(1000 / Math.max(1, this.ewmaMs)),
       ewmaMs: Number(this.ewmaMs.toFixed(1)),
+      worstFrameMs: Number(this.getWorstFrameMs().toFixed(1)),
       dpr: this.currentDpr,
       maxDpr: this.maxDpr,
       minDpr: this.minDpr,
@@ -399,7 +429,10 @@ export class AbyssalSurvivalController {
       qualityPreset: this.qualityPreset,
       lowRamMode: this.lowRamMode,
       hudVisible: this.hudVisible,
-      shadowBakes: this.shadowBakes,
+      renderWidth: this._lastMetrics.renderWidth || 0,
+      renderHeight: this._lastMetrics.renderHeight || 0,
+      gpuTextures: this._lastMetrics.gpuTextures || 0,
+      gpuGeometries: this._lastMetrics.gpuGeometries || 0,
     };
   }
 
@@ -411,6 +444,10 @@ export class AbyssalSurvivalController {
       cacheMax: metrics.cacheMax || 18,
       generatedCount: metrics.generatedCount || 0,
       bypassHDR: Boolean(metrics.bypassHDR),
+      renderWidth: Number(metrics.renderWidth) || 0,
+      renderHeight: Number(metrics.renderHeight) || 0,
+      gpuTextures: Number(metrics.gpuTextures) || 0,
+      gpuGeometries: Number(metrics.gpuGeometries) || 0,
     };
     this._lastMetrics = m;
 
@@ -425,6 +462,10 @@ export class AbyssalSurvivalController {
     const ms = Math.min(100, Math.max(4, dtSeconds * 1000));
     this._elapsedMs += ms;
     this.ewmaMs = this.ewmaMs * 0.90 + ms * 0.10;
+    this._frameSpikes.push({ atMs: this._elapsedMs, ms });
+    while (this._frameSpikes.length > 0 && (this._elapsedMs - this._frameSpikes[0].atMs) > 2000) {
+      this._frameSpikes.shift();
+    }
     this.framesSinceAdjust++;
 
     // Closed-loop 60 FPS Dynamic DPR with asymmetric hysteresis + cooldown (prevents ping-pong resizes!)

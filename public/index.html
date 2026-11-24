@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>Alice's Study Room — Mobile 2.5D Edition</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%231c1522'/%3E%3Ctext x='32' y='44' font-size='34' text-anchor='middle'%3E%F0%9F%93%9A%3C/text%3E%3C/svg%3E" />
   <!-- Locally compiled Tailwind CSS + extracted semantic stylesheet -->
   <link rel="stylesheet" href="./vendor/tailwind.css" />
   <link rel="stylesheet" href="./styles/app.css" />
@@ -157,7 +158,7 @@
     </div>
   </header>
 
-  <!-- Engine Telemetry HUD (OFF by default; toggle via Key H or Settings -> Audio / GFX) -->
+  <!-- Engine Telemetry HUD (OFF by default; toggle via Key H or Settings -> Audio & GFX) -->
   <aside id="telemetry-hud" role="region" aria-label="Engine Telemetry HUD" class="glass-surface hidden">
     <div class="flex items-center justify-between gap-2 pb-1.5 mb-1.5 border-b border-white/10">
       <span class="text-xs font-semibold text-amber-50">📊 Engine Telemetry</span>
@@ -165,10 +166,10 @@
     </div>
     <div class="tele-grid">
       <span class="tele-label">FPS</span><span id="tele-fps" class="tele-val">60 FPS</span>
-      <span class="tele-label">Frame</span><span id="tele-ms" class="tele-val">16.7 ms</span>
+      <span class="tele-label">Frame</span><span id="tele-ms" class="tele-val">16.7 ms (max 17 ms)</span>
       <span class="tele-label">DPR / AA</span><span id="tele-dpr" class="tele-val">1.00×</span>
       <span class="tele-label">Draws</span><span id="tele-draws" class="tele-val">0</span>
-      <span class="tele-label">Shadows</span><span id="tele-shadows" class="tele-val">Baked (0)</span>
+      <span class="tele-label">Res / GPU</span><span id="tele-res" class="tele-val">0×0 (0t/0g)</span>
       <span class="tele-label">Quality</span><span id="tele-tier" class="tele-val">Auto</span>
       <span class="tele-label">Cache</span><span id="tele-vram" class="tele-val">0/18 LRU</span>
       <span class="tele-label">AI Art</span><span id="tele-gen" class="tele-val">0 cached</span>
@@ -190,9 +191,8 @@
   <section id="sheet-chat" aria-label="Chat with companion" class="bottom-sheet glass-surface flex flex-col overflow-hidden" style="height: min(46dvh, 420px); max-height: calc(100dvh - 140px - var(--safe-top) - var(--safe-bottom));">
     <!-- Draggable Top Capsule Handle & Compact Header -->
     <div class="px-3.5 pt-1 pb-2.5 border-b border-white/10 shrink-0 bg-white/[0.02]">
-      <button id="chat-drag-handle" type="button" aria-label="Drag or tap to resize chat panel" title="Drag vertically or tap to cycle height">
+      <button id="chat-drag-handle" type="button" aria-label="Drag or tap to resize chat panel" title="Drag vertically or tap to resize">
         <span id="chat-drag-pill" aria-hidden="true"></span>
-        <span id="chat-detent-label">Half</span>
       </button>
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-2 min-w-0 flex-1">
@@ -211,7 +211,6 @@
             <span aria-hidden="true">🧠</span>
             <span id="chat-memory-count" class="font-mono text-rose-200">0</span>
           </button>
-          <button id="btn-open-ai-chat" type="button" aria-label="AI Provider and Model Settings" class="tap-btn w-8 h-8 rounded-full bg-white/[0.07] hover:bg-white/15 border border-white/10 flex items-center justify-center text-xs text-amber-100/90" title="AI Model &amp; Provider">🤖</button>
           <button data-close-sheet type="button" aria-label="Close chat panel" class="tap-btn w-8 h-8 rounded-full bg-white/5 hover:bg-white/15 flex items-center justify-center text-xs text-amber-100/80">✕</button>
         </div>
       </div>
@@ -267,20 +266,20 @@
   </section>
 
   <!-- ======================================================================= -->
-  <!-- BOTTOM SHEET 2: 🔒 FACE LOCK & 🎙️ VOICE PACK STUDIO                     -->
+  <!-- BOTTOM SHEET 2: 👩🏻 CHARACTER & 🎙️ VOICE PACK STUDIO                   -->
   <!-- ======================================================================= -->
-  <section id="sheet-face" aria-label="Face Lock and Voice Pack studio" class="bottom-sheet glass-surface flex flex-col overflow-hidden" style="max-height: min(60dvh, 540px);">
+  <section id="sheet-face" aria-label="Character studio" class="bottom-sheet glass-surface flex flex-col overflow-hidden" style="max-height: min(60dvh, 540px);">
     <div class="px-4 pt-2 pb-2.5 border-b border-white/10 shrink-0 bg-white/[0.02] space-y-2">
       <div class="w-9 h-1 rounded-full bg-white/25 mx-auto" aria-hidden="true"></div>
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-2 min-w-0">
-          <span class="text-base shrink-0" aria-hidden="true">🔒</span>
+          <span class="text-base shrink-0" aria-hidden="true">👩🏻</span>
           <div class="min-w-0">
-            <h2 class="text-xs sm:text-sm font-semibold text-amber-50 truncate">Face &amp; Voice Studio</h2>
+            <h2 class="text-xs sm:text-sm font-semibold text-amber-50 truncate">Character</h2>
             <p id="studio-sub" class="text-xs text-amber-100/65 truncate">Lock Alice's face, outfits &amp; voice pack</p>
           </div>
         </div>
-        <button data-close-sheet type="button" aria-label="Close Face and Voice studio" class="tap-btn w-8 h-8 rounded-full bg-white/5 hover:bg-white/15 flex items-center justify-center text-xs text-amber-100/80 shrink-0">✕</button>
+        <button data-close-sheet type="button" aria-label="Close Character studio" class="tap-btn w-8 h-8 rounded-full bg-white/5 hover:bg-white/15 flex items-center justify-center text-xs text-amber-100/80 shrink-0">✕</button>
       </div>
       <!-- 2-Tab Switcher: Face & Pack | Voice Pack -->
       <div class="grid grid-cols-2 gap-1.5" role="tablist" aria-label="Studio sections">
@@ -457,7 +456,7 @@
         <div id="voice-alice-fallback-banner" class="hidden rounded-2xl border border-amber-300/40 bg-amber-500/15 p-2.5 text-xs text-amber-100 leading-snug">
           ⚠️ No custom voice clips uploaded for this character yet — playing Alice's default voice until you upload custom clips below.
         </div>
-        <div class="rounded-2xl border border-white/15 bg-white/[0.04] p-3 space-y-3">
+        <div class="rounded-2xl border border-white/15 bg-white/[0.04] p-3">
           <button id="btn-toggle-voice-studio" type="button" role="switch" aria-checked="true" class="tap-btn w-full flex items-center justify-between gap-2 text-left">
             <div class="min-w-0">
               <div class="text-xs font-semibold text-amber-50 flex items-center gap-1.5">
@@ -468,14 +467,6 @@
             </div>
             <span id="voice-toggle-track" class="toggle-track on shrink-0" aria-hidden="true"><span class="toggle-thumb"></span></span>
           </button>
-
-          <div class="space-y-1 pt-2 border-t border-white/10">
-            <div class="flex justify-between text-xs text-amber-100/80">
-              <label for="slider-voice-vol">Voice Volume</label>
-              <span id="val-voice-vol" class="font-mono text-rose-200">85%</span>
-            </div>
-            <input id="slider-voice-vol" type="range" min="0.1" max="1.0" step="0.05" value="0.85" class="w-full" />
-          </div>
         </div>
 
         <div class="rounded-2xl border border-rose-300/25 bg-rose-500/[0.06] p-3 space-y-2.5">
@@ -567,17 +558,12 @@
             <span>📻 Lo-Fi Radio</span><span id="room-radio-state" class="text-xs opacity-85">OFF</span>
           </button>
         </div>
-        <div class="grid grid-cols-2 gap-2 mt-2">
-          <button id="room-toggle-rain" type="button" aria-pressed="true" class="tap-btn active py-2 px-3 rounded-xl border border-white/12 flex items-center justify-between text-xs font-medium">
-            <span>🌧️ Rain</span><span id="room-rain-state" class="text-xs opacity-85">AUTO</span>
-          </button>
-          <button id="btn-room-open-av" type="button" class="tap-btn py-2 px-3 rounded-xl border border-amber-200/20 bg-white/[0.06] flex items-center justify-between text-xs font-medium">
-            <span>🎛️ Audio &amp; GFX</span><span id="room-av-summary" class="text-xs font-mono text-emerald-200 truncate">Auto · 50%</span>
-          </button>
-        </div>
+        <button id="room-toggle-rain" type="button" aria-pressed="true" class="tap-btn active w-full mt-2 py-2.5 px-3 rounded-xl border border-white/12 flex items-center justify-between text-xs font-medium">
+          <span>🌧️ Window Rain &amp; Audio</span><span id="room-rain-state" class="text-xs opacity-85">AUTO</span>
+        </button>
       </div>
 
-      <!-- Camera Views & Settings Hub Shortcuts -->
+      <!-- Camera Views & Weekly Schedule -->
       <div class="grid grid-cols-3 gap-1.5" role="group" aria-label="Camera angle presets">
         <button type="button" data-cam="desk" class="cam-btn tap-btn active py-2 rounded-xl border border-white/12 text-xs font-medium">Desk View</button>
         <button type="button" data-cam="closeup" class="cam-btn tap-btn py-2 rounded-xl border border-white/12 text-xs font-medium text-amber-100/80">Close-Up</button>
@@ -587,16 +573,6 @@
       <button id="btn-open-schedule" type="button" class="tap-btn w-full py-2.5 px-4 rounded-2xl bg-white/[0.08] border border-amber-200/20 flex items-center justify-between gap-2 text-xs font-semibold text-amber-50">
         <span>📓 Alice's 3-Part Weekly Schedule</span>
         <span id="room-schedule-status" class="text-xs font-mono text-emerald-200 shrink-0">Auto · 🕒</span>
-      </button>
-
-      <button id="btn-open-memory" type="button" class="tap-btn w-full py-2.5 px-4 rounded-2xl bg-white/[0.08] border border-rose-300/25 flex items-center justify-between text-xs font-semibold text-amber-50">
-        <span>🧠 Alice's Memory &amp; Session</span>
-        <span id="room-memory-summary" class="text-xs font-mono text-rose-200">0 saved</span>
-      </button>
-
-      <button id="btn-open-ai-settings" type="button" class="tap-btn w-full py-2.5 px-4 rounded-2xl bg-white/[0.08] border border-emerald-300/25 flex items-center justify-between gap-2 text-xs font-semibold text-amber-50">
-        <span class="shrink-0">🤖 AI Model &amp; Provider</span>
-        <span id="apikey-status-pill" class="text-xs font-mono text-emerald-200 truncate">Gemini · 3-flash</span>
       </button>
     </div>
   </section>
@@ -611,8 +587,8 @@
         <span>Chat</span>
       </button>
       <button type="button" data-nav="face" aria-expanded="false" aria-controls="sheet-face" class="nav-btn tap-btn py-2 px-1 rounded-xl border border-transparent flex flex-col items-center justify-center gap-0.5 text-xs font-semibold text-amber-100/85 relative">
-        <span class="text-base leading-none" aria-hidden="true">🔒</span>
-        <span>Face &amp; Pack</span>
+        <span class="text-base leading-none" aria-hidden="true">👩🏻</span>
+        <span>Character</span>
       </button>
       <button type="button" data-nav="room" aria-expanded="false" aria-controls="sheet-room" class="nav-btn tap-btn py-2 px-1 rounded-xl border border-transparent flex flex-col items-center justify-center gap-0.5 text-xs font-semibold text-amber-100/85">
         <span class="text-base leading-none" aria-hidden="true">🏠</span>

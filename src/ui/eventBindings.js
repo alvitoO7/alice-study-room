@@ -48,18 +48,25 @@ import {
   resolveInteractableHit,
   syncLayoutOrientationClass,
   transitionCamera,
-  nudgeOrbitCamera,
+  setOrbitKeyState,
+  clearOrbitKeyStates,
   resetCameraToDefault,
   rebuildAliceGeometry,
   resizeStudyRoom,
   startAnimationLoop,
   stopAnimationLoop,
 } from '../scene/studyRoomV2.js';
+import { mapKeyboardEventToOrbitAction } from '../scene/keyboardOrbit.js';
 import { mountSecondaryModals } from './secondaryModals.js';
 import {
   resolvePortraitDetentHeights,
   resolveClosestChatDetent,
   resolveNextChatDetent,
+  resolveNextLandscapePreset,
+  clampPortraitChatHeight,
+  clampLandscapeChatWidth,
+  calculateLandscapeChatSheetLayout,
+  shouldShowChatFormatBar,
 } from './chatSheetLayout.js';
 import {
   toggleLamp,
@@ -190,21 +197,6 @@ export function bindEvents() {
 
   document.getElementById('btn-toggle-voice-chat')?.addEventListener('click', toggleVoiceReactions);
   document.getElementById('btn-toggle-voice-studio')?.addEventListener('click', toggleVoiceReactions);
-
-  const voiceVolSlider = document.getElementById('slider-voice-vol');
-  if (voiceVolSlider) {
-    voiceVolSlider.addEventListener('input', (e) => {
-      const v = Math.max(0.1, Math.min(1.0, parseFloat(e.target.value) || 0.85));
-      state.voiceVolume = v;
-      audioEngine.setVoiceVolume(v);
-      updateVoiceControlsUI();
-    });
-    voiceVolSlider.addEventListener('change', () => {
-      saveSessionState();
-      audioEngine.unlockAndResume();
-      audioEngine.playEmotionVoice(state.expression, { force: true });
-    });
-  }
 
   document.querySelectorAll('.voice-filter-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -618,33 +610,27 @@ export function bindEvents() {
 
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
+      clearOrbitKeyStates();
       handleBackAction();
       return;
     }
-    if (!isKeyboardShortcutAllowed(e)) return;
+    if (!isKeyboardShortcutAllowed(e)) {
+      clearOrbitKeyStates();
+      return;
+    }
 
     const code = e.code || '';
     const keyLower = String(e.key || '').toLowerCase();
+    const orbitAction = mapKeyboardEventToOrbitAction(e);
+    if (orbitAction) {
+      e.preventDefault();
+      setOrbitKeyState(orbitAction, true);
+      markActiveInteraction();
+      return;
+    }
+    if (e.repeat) return;
 
-    if (code === 'KeyW' || e.key === 'ArrowUp') {
-      e.preventDefault();
-      nudgeOrbitCamera({ dPolar: -0.08 });
-    } else if (code === 'KeyS' || e.key === 'ArrowDown') {
-      e.preventDefault();
-      nudgeOrbitCamera({ dPolar: 0.08 });
-    } else if (code === 'KeyA' || e.key === 'ArrowLeft') {
-      e.preventDefault();
-      nudgeOrbitCamera({ dAzimuth: -0.10 });
-    } else if (code === 'KeyD' || e.key === 'ArrowRight') {
-      e.preventDefault();
-      nudgeOrbitCamera({ dAzimuth: 0.10 });
-    } else if (code === 'Equal' || code === 'NumpadAdd' || e.key === '+' || e.key === '=') {
-      e.preventDefault();
-      nudgeOrbitCamera({ dZoom: -0.10 });
-    } else if (code === 'Minus' || code === 'NumpadSubtract' || e.key === '-') {
-      e.preventDefault();
-      nudgeOrbitCamera({ dZoom: 0.10 });
-    } else if (code === 'Digit1' || e.key === '1') {
+    if (code === 'Digit1' || e.key === '1') {
       transitionCamera('desk', false);
       saveSessionState();
     } else if (code === 'Digit2' || e.key === '2') {
@@ -663,6 +649,12 @@ export function bindEvents() {
     }
   });
 
+  document.addEventListener('keyup', (e) => {
+    const orbitAction = mapKeyboardEventToOrbitAction(e);
+    if (orbitAction) setOrbitKeyState(orbitAction, false);
+  });
+  window.addEventListener('blur', clearOrbitKeyStates);
+
   // OS Reduced Motion & Background Lifecycle
   if (reducedMotionQuery && typeof reducedMotionQuery.addEventListener === 'function') {
     reducedMotionQuery.addEventListener('change', (e) => {
@@ -673,6 +665,7 @@ export function bindEvents() {
 
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
+      clearOrbitKeyStates();
       saveSessionState();
       stopAnimationLoop();
       audioEngine.stopVoice();
@@ -688,23 +681,81 @@ export function bindEvents() {
   window.addEventListener('pagehide', () => saveSessionState());
   window.addEventListener('beforeunload', () => saveSessionState());
 
-  // Draggable Chat Top Capsule Handle (Portrait Drag + Tap-to-Cycle Detents)
+  // Draggable Chat Top Capsule Handle (Continuous Free-Drag Portrait & Landscape + Tap-to-Cycle)
   const dragHandle = document.getElementById('chat-drag-handle');
   const chatSheet = document.getElementById('sheet-chat');
-  const detentLabelEl = document.getElementById('chat-detent-label');
+  const fmtBar = document.getElementById('chat-format-bar');
   if (dragHandle && chatSheet) {
     let dragging = false;
     let dragMoved = false;
     let suppressNextClick = false;
     let startY = 0;
     let startX = 0;
+    let latestDy = 0;
+    let latestDx = 0;
     let startHeight = 360;
+    let startWidth = 420;
     let activePointerId = null;
+    let dragRafId = null;
+    let lastShownFmt = null;
+
+    const flushDragFrame = () => {
+      dragRafId = null;
+      if (!dragging || !dragMoved) return;
+      const sideBySide = isSideBySideLandscape();
+      if (sideBySide) {
+        const clamped = clampLandscapeChatWidth({
+          widthPx: startWidth - latestDx,
+          windowWidth: window.innerWidth,
+        });
+        if (clamped) {
+          document.body?.classList?.add('chat-dragging');
+          document.body?.style?.setProperty('--chat-side-width', `${clamped.widthPx}px`);
+          if (fmtBar) {
+            const showFmt = shouldShowChatFormatBar({
+              sideBySide: true,
+              compactLandscape: window.innerHeight <= 620,
+              widthPx: clamped.widthPx,
+              landscapePreset: state.chatLandscapePreset,
+            });
+            if (showFmt !== lastShownFmt) {
+              lastShownFmt = showFmt;
+              fmtBar.classList.toggle('hidden', !showFmt);
+            }
+          }
+        }
+      } else {
+        const vvH = window.visualViewport?.height || window.innerHeight;
+        const clamped = clampPortraitChatHeight({
+          heightPx: startHeight - latestDy,
+          visualViewportHeight: vvH,
+        });
+        if (clamped) {
+          chatSheet.style.height = `${clamped.heightPx}px`;
+          if (fmtBar) {
+            const showFmt = shouldShowChatFormatBar({
+              sideBySide: false,
+              heightPx: clamped.heightPx,
+              detent: state.chatDetent,
+            });
+            if (showFmt !== lastShownFmt) {
+              lastShownFmt = showFmt;
+              fmtBar.classList.toggle('hidden', !showFmt);
+            }
+          }
+        }
+      }
+    };
 
     const endDrag = (e) => {
       if (!dragging) return;
       dragging = false;
+      if (dragRafId !== null) {
+        cancelAnimationFrame(dragRafId);
+        dragRafId = null;
+      }
       chatSheet.classList.remove('dragging');
+      document.body?.classList?.remove('chat-dragging');
       if (activePointerId !== null) {
         dragHandle.releasePointerCapture?.(activePointerId);
         activePointerId = null;
@@ -712,15 +763,28 @@ export function bindEvents() {
       const sideBySide = isSideBySideLandscape();
       if (dragMoved) {
         if (sideBySide) {
-          const dx = (e?.clientX ?? startX) - startX;
-          state.chatDetent = dx < -36 ? 'expanded' : dx > 36 ? 'half' : state.chatDetent;
-        } else {
-          const rectH = chatSheet.getBoundingClientRect().height || startHeight;
-          state.chatDetent = resolveClosestChatDetent(rectH, {
-            visualViewportHeight: window.visualViewport?.height || window.innerHeight,
+          const dx = Number.isFinite(e?.clientX) ? (e.clientX - startX) : latestDx;
+          const clamped = clampLandscapeChatWidth({
+            widthPx: startWidth - dx,
+            windowWidth: window.innerWidth,
           });
+          if (clamped) {
+            state.chatWidthPx = clamped.widthPx;
+            state.chatWidthRatio = clamped.widthRatio;
+          }
+        } else {
+          const vvH = window.visualViewport?.height || window.innerHeight;
+          const dy = Number.isFinite(e?.clientY) ? (e.clientY - startY) : latestDy;
+          const clamped = clampPortraitChatHeight({
+            heightPx: startHeight - dy,
+            visualViewportHeight: vvH,
+          });
+          if (clamped) {
+            state.chatHeightPx = clamped.heightPx;
+            state.chatHeightRatio = clamped.heightRatio;
+            state.chatDetent = resolveClosestChatDetent(clamped.heightPx, { visualViewportHeight: vvH });
+          }
         }
-        state.chatExpanded = state.chatDetent === 'expanded';
         applyChatExpandedUI();
         autoResizeChatInput();
         if (sideBySide && state.activeSheet === 'chat' && state.cameraPreset !== 'selfie') {
@@ -730,37 +794,41 @@ export function bindEvents() {
         audioEngine.playClick(state.chatExpanded ? 740 : 620);
       }
       dragMoved = false;
+      lastShownFmt = null;
     };
 
     dragHandle.addEventListener('pointerdown', (e) => {
       if (e.button && e.button !== 0) return;
       dragging = true;
       dragMoved = false;
+      lastShownFmt = null;
       activePointerId = e.pointerId ?? null;
       startY = e.clientY;
       startX = e.clientX;
-      startHeight = chatSheet.getBoundingClientRect().height || 360;
+      latestDy = 0;
+      latestDx = 0;
+      const sheetRect = chatSheet.getBoundingClientRect();
+      startHeight = sheetRect.height || 360;
+      startWidth = sheetRect.width || calculateLandscapeChatSheetLayout({
+        windowWidth: window.innerWidth,
+        chatLandscapePreset: state.chatLandscapePreset,
+        chatWidthPx: state.chatWidthPx,
+        chatWidthRatio: state.chatWidthRatio,
+      }).widthPx;
       dragHandle.setPointerCapture?.(e.pointerId);
     });
 
     dragHandle.addEventListener('pointermove', (e) => {
       if (!dragging) return;
-      const dy = e.clientY - startY;
-      const dx = e.clientX - startX;
-      if (!dragMoved && Math.hypot(dx, dy) > 6) {
+      latestDy = e.clientY - startY;
+      latestDx = e.clientX - startX;
+      if (!dragMoved && Math.hypot(latestDx, latestDy) > 6) {
         dragMoved = true;
         suppressNextClick = true;
         chatSheet.classList.add('dragging');
       }
-      if (dragMoved && !isSideBySideLandscape()) {
-        const vvH = window.visualViewport?.height || window.innerHeight;
-        const { maxAvail } = resolvePortraitDetentHeights({ visualViewportHeight: vvH });
-        const nextH = Math.max(180, Math.min(maxAvail, Math.round(startHeight - dy)));
-        chatSheet.style.height = `${nextH}px`;
-        if (detentLabelEl) {
-          const preview = resolveClosestChatDetent(nextH, { visualViewportHeight: vvH });
-          detentLabelEl.textContent = preview === 'compact' ? 'Compact' : preview === 'expanded' ? 'Full' : 'Half';
-        }
+      if (dragMoved && dragRafId === null) {
+        dragRafId = requestAnimationFrame(flushDragFrame);
       }
     });
 
@@ -773,8 +841,17 @@ export function bindEvents() {
         return;
       }
       const sideBySide = isSideBySideLandscape();
-      state.chatDetent = resolveNextChatDetent(state.chatDetent, { sideBySide });
-      state.chatExpanded = state.chatDetent === 'expanded';
+      if (sideBySide) {
+        state.chatWidthPx = null;
+        state.chatWidthRatio = null;
+        state.chatLandscapePreset = resolveNextLandscapePreset(state.chatLandscapePreset);
+        state.chatExpanded = state.chatLandscapePreset === 'wide';
+      } else {
+        state.chatHeightPx = null;
+        state.chatHeightRatio = null;
+        state.chatDetent = resolveNextChatDetent(state.chatDetent, { sideBySide: false });
+        state.chatExpanded = state.chatDetent === 'expanded';
+      }
       audioEngine.playClick(state.chatExpanded ? 740 : 620);
       applyChatExpandedUI();
       autoResizeChatInput();
@@ -820,21 +897,48 @@ export function bindEvents() {
 
   if (window.visualViewport) {
     const syncViewportChatLayout = () => {
-      if (state.activeSheet === 'chat') applyChatExpandedUI();
+      if (state.activeSheet === 'chat' && !chatSheet?.classList?.contains('dragging')) {
+        applyChatExpandedUI();
+      }
     };
     window.visualViewport.addEventListener('resize', syncViewportChatLayout);
     window.visualViewport.addEventListener('scroll', syncViewportChatLayout);
   }
 
-  // WebGL Canvas Touch vs Orbit Gesture Disambiguation
+  // WebGL Canvas Touch vs Orbit Gesture Disambiguation (Cached Bounding Rect — zero pointermove reflow)
   const { renderer: activeRenderer } = getSceneHandles();
   const domEl = activeRenderer.domElement;
+  let cachedCanvasRect = {
+    left: 0,
+    top: 0,
+    width: Math.max(1, window.innerWidth || 1),
+    height: Math.max(1, window.innerHeight || 1),
+  };
+  const refreshCachedCanvasRect = () => {
+    const rect = domEl?.getBoundingClientRect?.();
+    if (rect && rect.width > 0 && rect.height > 0) {
+      cachedCanvasRect = { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
+    } else {
+      cachedCanvasRect = {
+        left: 0,
+        top: 0,
+        width: Math.max(1, window.innerWidth || 1),
+        height: Math.max(1, window.innerHeight || 1),
+      };
+    }
+  };
+  refreshCachedCanvasRect();
+
+  const updatePointerNdcFromEvent = (e) => {
+    const rect = cachedCanvasRect;
+    state.pointer.x = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
+    state.pointer.y = -((e.clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1;
+  };
+
   domEl.addEventListener('pointermove', (e) => {
     if (!e.isPrimary) return;
     markActiveInteraction();
-    const rect = domEl.getBoundingClientRect();
-    state.pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-    state.pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+    updatePointerNdcFromEvent(e);
   }, { passive: true });
 
   domEl.addEventListener('pointerdown', (e) => {
@@ -870,9 +974,7 @@ export function bindEvents() {
       audioEngine.syncRainAudio({ allowUnlock: true });
     }
 
-    const rect = domEl.getBoundingClientRect();
-    state.pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-    state.pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+    updatePointerNdcFromEvent(e);
     const { camera: activeCamera } = getSceneHandles();
     raycaster.setFromCamera(state.pointer, activeCamera);
     const hits = raycaster.intersectObjects(interactables, true);
@@ -901,6 +1003,7 @@ export function bindEvents() {
     syncLayoutOrientationClass();
     applyChatExpandedUI();
     resizeStudyRoom();
+    refreshCachedCanvasRect();
     transitionCamera(state.cameraPreset, false);
   };
   window.addEventListener('resize', handleViewportResize);

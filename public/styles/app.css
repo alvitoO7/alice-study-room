@@ -151,6 +151,9 @@ body.kb-open:not(.landscape-side) #bottom-nav {
   transform: translateY(115%);
 }
 
+#chat-messages {
+  contain: layout paint;
+}
 #chat-drag-handle {
   display: flex;
   align-items: center;
@@ -177,27 +180,29 @@ body.kb-open:not(.landscape-side) #bottom-nav {
   background: rgba(253, 164, 175, 0.85);
   width: 56px;
 }
-#chat-detent-label {
-  font-size: 11px;
-  line-height: 1;
-  color: rgba(254, 243, 199, 0.62);
-  letter-spacing: 0.02em;
-}
 
 /* Landscape Side-by-Side Mode for PC, Tablet & Mobile (Alice on Left, Active Menu Panel on Right) */
+body.landscape-side {
+  --landscape-sheet-width: min(44vw, 450px);
+  --chat-side-width: var(--landscape-sheet-width);
+}
 body.landscape-side #bottom-nav {
   transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease, width 0.24s ease;
+}
+body.landscape-side.chat-dragging #bottom-nav,
+body.landscape-side #sheet-chat.dragging {
+  transition: none !important;
 }
 body.landscape-side.sheet-open #bottom-nav {
   left: max(12px, var(--safe-left));
   right: auto;
-  width: calc(100vw - min(44vw, 460px) - 24px - var(--safe-left) - var(--safe-right));
+  width: calc(100vw - var(--landscape-sheet-width) - 24px - var(--safe-left) - var(--safe-right));
   justify-content: center;
   padding-left: 0;
   padding-right: 0;
 }
-body.landscape-side.sheet-open.chat-expanded-open #bottom-nav {
-  width: calc(100vw - min(54vw, 600px) - 24px - var(--safe-left) - var(--safe-right));
+body.landscape-side.chat-sheet-open #bottom-nav {
+  width: calc(100vw - var(--chat-side-width) - 24px - var(--safe-left) - var(--safe-right));
 }
 body.landscape-side.sheet-open #bottom-nav > div {
   width: 100%;
@@ -209,7 +214,7 @@ body.landscape-side .bottom-sheet {
   right: max(14px, var(--safe-right));
   left: auto;
   margin: 0;
-  width: min(44vw, 460px);
+  width: var(--landscape-sheet-width);
   max-width: none;
   height: auto !important;
   max-height: none !important;
@@ -221,8 +226,8 @@ body.landscape-side .bottom-sheet.open {
   transform: translateX(0%);
   transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1), width 0.22s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease, visibility 0s linear 0s;
 }
-body.landscape-side #sheet-chat.landscape-expanded {
-  width: min(54vw, 600px);
+body.landscape-side #sheet-chat {
+  width: var(--chat-side-width);
 }
 body.landscape-side #chat-drag-handle {
   cursor: ew-resize;
@@ -246,14 +251,21 @@ body.landscape-mobile #bottom-nav {
   padding-bottom: max(6px, var(--safe-bottom));
 }
 body.landscape-mobile #bottom-nav > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   max-width: 400px;
   padding: 4px;
   border-radius: 16px;
 }
 body.landscape-mobile #bottom-nav .nav-btn {
+  flex: 1 1 auto;
   flex-direction: row;
+  min-width: 0;
+  overflow: hidden;
   padding: 6px 6px;
-  gap: 4px;
+  gap: 3px;
+  font-size: 11px;
   white-space: nowrap;
 }
 body.landscape-mobile #quick-expr-strip {
@@ -261,23 +273,23 @@ body.landscape-mobile #quick-expr-strip {
 }
 body.landscape-mobile.sheet-open #bottom-nav {
   left: max(10px, var(--safe-left));
-  width: calc(100vw - min(50vw, 440px) - 20px - var(--safe-left) - var(--safe-right));
+  width: calc(100vw - var(--landscape-sheet-width) - 20px - var(--safe-left) - var(--safe-right));
 }
-body.landscape-mobile.sheet-open.chat-expanded-open #bottom-nav {
-  width: calc(100vw - min(62vw, 540px) - 20px - var(--safe-left) - var(--safe-right));
+body.landscape-mobile.chat-sheet-open #bottom-nav {
+  width: calc(100vw - var(--chat-side-width) - 20px - var(--safe-left) - var(--safe-right));
 }
 body.landscape-mobile.sheet-open #bottom-nav > div {
-  max-width: 320px;
+  max-width: 360px;
 }
 body.landscape-mobile .bottom-sheet {
   top: calc(52px + var(--safe-top));
   bottom: calc(8px + var(--safe-bottom));
   right: max(10px, var(--safe-right));
-  width: min(50vw, 440px);
+  width: var(--landscape-sheet-width);
   border-radius: 22px;
 }
-body.landscape-mobile #sheet-chat.landscape-expanded {
-  width: min(62vw, 540px);
+body.landscape-mobile #sheet-chat {
+  width: var(--chat-side-width);
 }
 
 /* Engine Telemetry HUD (Key H / Audio & Graphics Toggle, OFF by default) */
@@ -286,7 +298,7 @@ body.landscape-mobile #sheet-chat.landscape-expanded {
   top: calc(60px + var(--safe-top));
   right: max(12px, var(--safe-right));
   z-index: 26;
-  width: 214px;
+  width: 244px;
   border-radius: 16px;
   padding: 9px 11px;
   font-size: 12px;
@@ -321,7 +333,7 @@ body.landscape-side.sheet-open #telemetry-hud {
   text-overflow: ellipsis;
 }
 
-/* Unified 4-Category Settings Hub */
+/* Unified 3-Category Settings Hub */
 .settings-backdrop {
   z-index: 57;
 }
@@ -330,7 +342,7 @@ body.landscape-side.sheet-open #telemetry-hud {
 }
 .settings-tabs-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 6px;
 }
 .settings-tab-btn {
@@ -348,18 +360,35 @@ body.landscape-side.sheet-open #telemetry-hud {
   font-weight: 600;
   line-height: 1.2;
 }
-.quality-preset-grid {
+.quality-segment-bar {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 6px;
-}
-.quality-preset-card {
-  text-align: left;
-  padding: 9px 10px;
+  padding: 4px;
   border-radius: 14px;
-  border: 1px solid rgba(255, 255, 255, 0.13);
+  background: rgba(0, 0, 0, 0.25);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+.quality-tier-btn {
+  padding: 8px 6px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
   background: rgba(255, 255, 255, 0.04);
   color: rgba(254, 243, 199, 0.85);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+  transition: opacity 0.16s ease, border-color 0.16s ease, background-color 0.16s ease;
+}
+.quality-tier-btn.is-auto-resolved {
+  border-color: rgba(52, 211, 153, 0.55);
+  background: rgba(16, 185, 129, 0.16);
+  color: #ecfdf5;
+}
+.quality-tier-btn.quality-disabled,
+.quality-tier-btn[aria-disabled="true"] {
+  opacity: 0.48;
+  cursor: not-allowed;
 }
 .lofi-channel-row {
   display: flex;

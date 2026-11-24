@@ -46,9 +46,9 @@ export class AbyssalLoFiAudioEngine {
     this.defaultVoiceReverbWet = Math.max(0.0, Math.min(1.0, Number(opts.defaultVoiceReverbWet ?? 0.065)));
     this.rainHighpassHz = Math.max(320, Math.min(520, Number(opts.rainHighpassHz) || 410));
 
-    this.musicVolume = Math.max(0.0, Math.min(1.0, Number.isFinite(opts.musicVolume) ? Number(opts.musicVolume) : 0.50));
+    this.musicVolume = Math.max(0.0, Math.min(1.0, Number.isFinite(opts.musicVolume) ? Number(opts.musicVolume) : 0.85));
     this.rainVolume = Math.max(0.0, Math.min(1.0, Number.isFinite(opts.rainVolume) ? Number(opts.rainVolume) : 0.70));
-    this.voiceVolume = Math.max(0.05, Math.min(1.0, Number.isFinite(opts.voiceVolume) ? Number(opts.voiceVolume) : 0.85));
+    this.voiceVolume = Math.max(0.05, Math.min(1.0, Number.isFinite(opts.voiceVolume) ? Number(opts.voiceVolume) : 0.50));
     this.foleyVolume = Math.max(0.0, Math.min(1.0, Number.isFinite(opts.foleyVolume) ? Number(opts.foleyVolume) : 0.75));
     this.lofiChannel = normalizeLofiChannel(opts.lofiChannel || 'auto');
 

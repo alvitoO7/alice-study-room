@@ -23,7 +23,7 @@ import {
 import { applyRoomAffectiveEvent } from '../affective/affectiveEngine.js';
 import { selectExpression } from '../character/portraitController.js';
 import { audioEngine, LOFI_CHANNELS, normalizeLofiChannel } from '../audio/voiceAndLofiAudio.js';
-import { GRAPHICS_QUALITY_PRESETS, normalizeGraphicsQuality } from '../engine/watchdog.js';
+import { GRAPHICS_QUALITY_PRESETS, normalizeGraphicsQuality, resolveGraphicsQualitySettings, isMobileRuntime } from '../engine/watchdog.js';
 import {
   getSceneHandles,
   setRadioLightVisuals,
@@ -63,7 +63,6 @@ import {
   scheduleExpressionUIRender,
   renderAllExpressionUIs,
   renderCharacterSwitcherUI,
-  renderCharacterSettingsPanel,
   updateCharacterIdentityUI,
   updateReferenceUI,
   updateOutfitUI,
@@ -89,7 +88,6 @@ export {
   scheduleExpressionUIRender,
   renderAllExpressionUIs,
   renderCharacterSwitcherUI,
-  renderCharacterSettingsPanel,
   updateCharacterIdentityUI,
   updateReferenceUI,
   updateOutfitUI,
@@ -101,15 +99,6 @@ export {
 };
 
 let lastTimeStationTapMs = 0;
-
-function updateRoomAvSummary() {
-  if (typeof document === 'undefined') return;
-  const el = document.getElementById('room-av-summary');
-  if (!el) return;
-  const qLabel = GRAPHICS_QUALITY_PRESETS[normalizeGraphicsQuality(state.graphicsQuality, 'auto')]?.label || 'Auto';
-  const musicPct = Math.round((Number.isFinite(Number(state.musicVolume)) ? Number(state.musicVolume) : 0.5) * 100);
-  el.textContent = state.musicEnabled ? `${qLabel} · 🎵${musicPct}%` : `${qLabel} · Muted`;
-}
 
 export function syncAudioMixerUI() {
   if (typeof document === 'undefined') return;
@@ -142,7 +131,7 @@ export function syncAudioMixerUI() {
     if (el) el.value = v.toFixed(2);
     if (vEl) vEl.textContent = `${Math.round(v * 100)}%`;
   };
-  setSlider('slider-music-vol', 'val-music-vol', state.musicVolume, 0.50);
+  setSlider('slider-music-vol', 'val-music-vol', state.musicVolume, 0.85);
   setSlider('slider-rain-vol', 'val-rain-vol', state.rainVolume, 0.70);
   setSlider('slider-foley-vol', 'val-foley-vol', state.foleyVolume, 0.75);
 
@@ -157,7 +146,12 @@ export function syncAudioMixerUI() {
   if (rainLbl) rainLbl.textContent = (state.rainMode || 'auto').toUpperCase();
 
   updateVoiceControlsUI();
-  updateRoomAvSummary();
+}
+
+function resolveAutoTierLabel(survivalInfo = {}) {
+  if (survivalInfo.lowRamMode || survivalInfo.bypassHDR || survivalInfo.qualityTier === 2) return 'lite';
+  if (survivalInfo.qualityTier === 0) return 'ultra';
+  return 'balanced';
 }
 
 export function updateEngineControlsUI() {
@@ -175,17 +169,52 @@ export function updateEngineControlsUI() {
   if (mixRainLbl) mixRainLbl.textContent = rainMode.toUpperCase();
 
   const activePreset = normalizeGraphicsQuality(state.graphicsQuality, state.lowRamMode ? 'lite' : 'auto');
-  document.querySelectorAll('.quality-preset-card').forEach((card) => {
-    const on = card.dataset.qualityPreset === activePreset;
-    card.classList.toggle('active', on);
-    card.setAttribute('aria-checked', String(on));
+  const isAuto = activePreset === 'auto';
+  if (!isAuto && ['lite', 'balanced', 'ultra'].includes(activePreset)) {
+    state.lastManualQuality = activePreset;
+  }
+
+  const autoBtn = document.getElementById('btn-toggle-quality-auto');
+  const autoTrack = document.getElementById('quality-auto-track');
+  if (autoBtn) autoBtn.setAttribute('aria-checked', String(isAuto));
+  if (autoTrack) autoTrack.classList.toggle('on', isAuto);
+
+  const handles = getSceneHandles?.() || {};
+  const autoResolvedInfo = isAuto
+    ? resolveGraphicsQualitySettings('auto', {
+      isMobile: handles.survival ? handles.survival.isMobile : isMobileRuntime(),
+      hdrSupported: handles.composer ? handles.composer.hdrSupported : !state.bypassHDR,
+      oomTier: handles.survival ? handles.survival.qualityTier : null,
+    })
+    : null;
+  const autoResolvedTier = isAuto ? resolveAutoTierLabel({
+    lowRamMode: state.lowRamMode,
+    bypassHDR: state.bypassHDR,
+    qualityTier: handles.survival?.qualityTier ?? autoResolvedInfo?.qualityTier,
+  }) : '';
+
+  document.querySelectorAll('.quality-tier-btn').forEach((btn) => {
+    const tier = btn.dataset.qualityTier;
+    const activeManual = !isAuto && tier === activePreset;
+    const isResolved = isAuto && tier === autoResolvedTier;
+    btn.classList.toggle('active', activeManual);
+    btn.classList.toggle('is-auto-resolved', isResolved);
+    btn.classList.toggle('quality-disabled', isAuto);
+    btn.setAttribute('aria-checked', String(activeManual));
+    btn.setAttribute('aria-disabled', String(isAuto));
+    btn.disabled = isAuto;
   });
 
   const capNote = document.getElementById('quality-capability-note');
   if (capNote) {
-    const pInfo = GRAPHICS_QUALITY_PRESETS[activePreset] || GRAPHICS_QUALITY_PRESETS.auto;
-    const renderMode = state.bypassHDR ? 'Direct' : 'Filmic HDR';
-    capNote.textContent = `${pInfo.label} · ${renderMode}`;
+    const renderMode = state.bypassHDR ? 'Fast Direct' : 'Filmic HDR';
+    if (isAuto) {
+      const resolvedLabel = GRAPHICS_QUALITY_PRESETS[autoResolvedTier]?.label || 'Balanced';
+      capNote.textContent = `Auto → ${resolvedLabel} · ${renderMode}`;
+    } else {
+      const pInfo = GRAPHICS_QUALITY_PRESETS[activePreset] || GRAPHICS_QUALITY_PRESETS.balanced;
+      capNote.textContent = `${pInfo.label} · ${pInfo.shortDesc} · ${renderMode}`;
+    }
   }
 
   const teleOn = Boolean(state.telemetryVisible);
@@ -193,8 +222,6 @@ export function updateEngineControlsUI() {
   const teleTrack = document.getElementById('telemetry-toggle-track');
   if (teleBtn) teleBtn.setAttribute('aria-checked', String(teleOn));
   if (teleTrack) teleTrack.classList.toggle('on', teleOn);
-
-  updateRoomAvSummary();
 }
 
 export function setLofiChannelSelection(channelId = 'auto', { announce = true } = {}) {
@@ -213,7 +240,9 @@ export function setLofiChannelSelection(channelId = 'auto', { announce = true } 
 
 export function applyGraphicsQualityPreset(preset = 'auto', { announce = true } = {}) {
   markActiveInteraction();
-  const res = setGraphicsQuality(preset);
+  const norm = normalizeGraphicsQuality(preset, 'auto');
+  if (norm !== 'auto') state.lastManualQuality = norm;
+  const res = setGraphicsQuality(norm);
   updateEngineControlsUI();
   saveSessionState();
   if (announce) {
@@ -223,6 +252,14 @@ export function applyGraphicsQualityPreset(preset = 'auto', { announce = true } 
     );
   }
   return res;
+}
+
+export function toggleQualityAuto({ announce = true } = {}) {
+  const isCurrentlyAuto = normalizeGraphicsQuality(state.graphicsQuality, 'auto') === 'auto';
+  const nextPreset = isCurrentlyAuto
+    ? (['lite', 'balanced', 'ultra'].includes(state.lastManualQuality) ? state.lastManualQuality : 'balanced')
+    : 'auto';
+  return applyGraphicsQualityPreset(nextPreset, { announce });
 }
 
 export function toggleTelemetryHud(forceVisible = null, { announce = true } = {}) {
@@ -615,11 +652,11 @@ export function capture916Selfie() {
 }
 
 // =========================================================================
-// UNIFIED 4-CATEGORY SETTINGS HUB
+// UNIFIED 3-CATEGORY SETTINGS HUB (Audio & GFX | AI & API | Memory & Data)
 // =========================================================================
-export function setSettingsTab(tab = 'ai') {
-  const validTabs = ['character', 'ai', 'av', 'memory'];
-  const nextTab = validTabs.includes(tab) ? tab : 'ai';
+export function setSettingsTab(tab = 'av') {
+  const validTabs = ['av', 'ai', 'memory'];
+  const nextTab = validTabs.includes(tab) ? tab : 'av';
   state.settingsTab = nextTab;
 
   document.querySelectorAll('.settings-tab-btn').forEach((btn) => {
@@ -633,8 +670,7 @@ export function setSettingsTab(tab = 'ai') {
     if (panel) panel.classList.toggle('hidden', t !== nextTab);
   });
 
-  if (nextTab === 'character') renderCharacterSettingsPanel();
-  else if (nextTab === 'ai') appHooks.renderAiSettingsModal?.();
+  if (nextTab === 'ai') appHooks.renderAiSettingsModal?.();
   else if (nextTab === 'av') {
     syncAudioMixerUI();
     updateEngineControlsUI();
@@ -643,7 +679,7 @@ export function setSettingsTab(tab = 'ai') {
   }
 }
 
-export function openSettingsModal(tab = state.settingsTab || 'ai', { guardMs = 450 } = {}) {
+export function openSettingsModal(tab = state.settingsTab || 'av', { guardMs = 450 } = {}) {
   mountSecondaryModals();
   armModalGhostClickGuard(guardMs);
   const modal = document.getElementById('settings-modal');

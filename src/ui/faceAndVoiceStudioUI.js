@@ -448,41 +448,6 @@ export function renderCharacterSwitcherUI() {
   if (delBtn) delBtn.classList.toggle('hidden', !isCustom);
 }
 
-export function renderCharacterSettingsPanel() {
-  if (typeof document === 'undefined') return;
-  const prof = getActiveCharacterProfile();
-  const name = prof?.name || 'Alice';
-  const ref = state.referencePhoto;
-  const outfitInfo = OUTFIT_META[state.outfit] || OUTFIT_META.red;
-
-  const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
-  setTxt('settings-char-name', name);
-  setTxt('settings-char-outfit-pill', outfitInfo.short || outfitInfo.label || state.outfit);
-  setTxt(
-    'settings-char-meta',
-    `${prof?.id === 'alice' ? 'Built-in Companion' : 'Custom Slot'} • ${ref ? 'Face Locked' : 'Default Cutout'}`,
-  );
-  setTxt(
-    'settings-char-persona-preview',
-    prof?.personaPrompt || 'Warm, attentive study partner with 37 expressions and custom photo & voice pack support.',
-  );
-  setTxt('settings-schedule-summary', state.autoSchedule ? 'Auto' : 'Manual');
-
-  const thumb = document.getElementById('settings-char-thumb');
-  const emoji = document.getElementById('settings-char-emoji');
-  if (thumb && emoji) {
-    if (ref?.dataUrl) {
-      thumb.src = ref.dataUrl;
-      thumb.classList.remove('hidden');
-      emoji.classList.add('hidden');
-    } else {
-      thumb.classList.add('hidden');
-      emoji.classList.remove('hidden');
-      emoji.textContent = prof?.id === 'alice' ? '👩🏻' : '✨';
-    }
-  }
-}
-
 export function updateCharacterIdentityUI() {
   const prof = getActiveCharacterProfile();
   const name = prof?.name || 'Alice';
@@ -498,7 +463,6 @@ export function updateCharacterIdentityUI() {
   if (memHeading) memHeading.textContent = `What ${name} Remembers`;
   if (chatInp) chatInp.placeholder = `Message ${name}... (*italic*, **bold**)`;
   renderCharacterSwitcherUI();
-  renderCharacterSettingsPanel();
 }
 
 export function updateReferenceUI() {
@@ -567,7 +531,6 @@ export function updateOutfitUI(key) {
     b.classList.toggle('border-white/35', !active);
     b.classList.toggle('scale-110', active);
   });
-  renderCharacterSettingsPanel();
   renderAllExpressionUIs();
 }
 
@@ -594,7 +557,7 @@ export function setStudioTab(tab = 'face') {
 
 export function updateVoiceControlsUI() {
   const enabled = Boolean(state.voiceEnabled);
-  const volPct = Math.round(Math.max(0.1, Math.min(1.0, Number(state.voiceVolume ?? 0.85))) * 100);
+  const volPct = Math.round(Math.max(0.1, Math.min(1.0, Number(state.voiceVolume ?? 0.50))) * 100);
 
   const chatBtn = document.getElementById('btn-toggle-voice-chat');
   if (chatBtn) {
@@ -612,11 +575,6 @@ export function updateVoiceControlsUI() {
   const studioTrack = document.getElementById('voice-toggle-track');
   if (studioToggle) studioToggle.setAttribute('aria-checked', String(enabled));
   if (studioTrack) studioTrack.classList.toggle('on', enabled);
-
-  const volSlider = document.getElementById('slider-voice-vol');
-  const volVal = document.getElementById('val-voice-vol');
-  if (volSlider) volSlider.value = String((volPct / 100).toFixed(2));
-  if (volVal) volVal.textContent = `${volPct}%`;
 
   const mixerToggle = document.getElementById('btn-toggle-voice-mixer');
   const mixerLbl = document.getElementById('voice-mixer-label');

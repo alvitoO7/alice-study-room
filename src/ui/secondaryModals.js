@@ -61,74 +61,33 @@ export function buildSecondaryModalsMarkup() {
     </div>
   </div>
 
-  <!-- UNIFIED 4-CATEGORY SETTINGS HUB (Character | AI / APIs | Audio / Visual | Memory) -->
+  <!-- UNIFIED 3-CATEGORY SETTINGS HUB (Audio & GFX | AI & API | Memory & Data) -->
   <div id="settings-modal" role="dialog" aria-modal="true" aria-labelledby="settings-modal-title" class="fixed inset-0 settings-backdrop hidden items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
     <div class="glass-surface settings-modal-shell rounded-3xl w-full max-w-md flex flex-col overflow-hidden border border-rose-300/25">
       <div class="px-4 pt-3.5 pb-3 border-b border-white/10 space-y-2.5 shrink-0">
         <div class="flex items-center justify-between gap-2">
           <div class="min-w-0">
-            <h2 id="settings-modal-title" class="text-sm font-semibold text-amber-50 flex items-center gap-1.5 truncate">⚙️ Settings &amp; Studio Hub</h2>
-            <p id="settings-modal-subtitle" class="text-xs text-amber-100/65 mt-0.5 truncate">Character, AI providers, Audio/Graphics &amp; Backup</p>
+            <h2 id="settings-modal-title" class="text-sm font-semibold text-amber-50 flex items-center gap-1.5 truncate">⚙️ Settings</h2>
+            <p id="settings-modal-subtitle" class="text-xs text-amber-100/65 mt-0.5 truncate">Audio, graphics, AI providers &amp; session backup</p>
           </div>
-          <button id="btn-close-settings" type="button" aria-label="Close settings hub" class="tap-btn w-8 h-8 rounded-full bg-white/10 text-xs text-white flex items-center justify-center shrink-0">✕</button>
+          <button id="btn-close-settings" type="button" aria-label="Close settings" class="tap-btn w-8 h-8 rounded-full bg-white/10 text-xs text-white flex items-center justify-center shrink-0">✕</button>
         </div>
 
         <div class="settings-tabs-grid" role="tablist" aria-label="Settings categories">
-          <button type="button" role="tab" aria-selected="false" data-settings-tab="character" class="settings-tab-btn tap-btn">
-            <span aria-hidden="true">👩🏻</span><span>Character</span>
+          <button type="button" role="tab" aria-selected="true" data-settings-tab="av" class="settings-tab-btn tap-btn active">
+            <span aria-hidden="true">🎛️</span><span>Audio &amp; GFX</span>
           </button>
-          <button type="button" role="tab" aria-selected="true" data-settings-tab="ai" class="settings-tab-btn tap-btn active">
-            <span aria-hidden="true">🤖</span><span>AI / APIs</span>
-          </button>
-          <button type="button" role="tab" aria-selected="false" data-settings-tab="av" class="settings-tab-btn tap-btn">
-            <span aria-hidden="true">🎛️</span><span>Audio / GFX</span>
+          <button type="button" role="tab" aria-selected="false" data-settings-tab="ai" class="settings-tab-btn tap-btn">
+            <span aria-hidden="true">🤖</span><span>AI &amp; API</span>
           </button>
           <button type="button" role="tab" aria-selected="false" data-settings-tab="memory" class="settings-tab-btn tap-btn">
-            <span aria-hidden="true">🧠</span><span>Memory</span>
+            <span aria-hidden="true">🧠</span><span>Memory &amp; Data</span>
           </button>
         </div>
       </div>
 
-      <!-- TAB 1: CHARACTER & COMPANION OVERVIEW -->
-      <div id="settings-panel-character" role="tabpanel" class="hidden p-4 overflow-y-auto custom-scroll space-y-3.5 text-xs flex-1">
-        <div class="rounded-2xl border border-rose-300/25 bg-white/[0.04] p-3.5 space-y-2.5">
-          <div class="flex items-center gap-3">
-            <div class="w-12 h-12 rounded-2xl bg-gradient-to-br from-rose-600/80 to-rose-900 border border-rose-200/35 flex items-center justify-center text-xl overflow-hidden shrink-0">
-              <img id="settings-char-thumb" src="" alt="" class="hidden w-full h-full object-cover" />
-              <span id="settings-char-emoji">👩🏻</span>
-            </div>
-            <div class="min-w-0 flex-1">
-              <div class="flex items-center gap-1.5">
-                <span id="settings-char-name" class="text-sm font-semibold text-amber-50 truncate">Alice</span>
-                <span id="settings-char-outfit-pill" class="px-2 py-0.5 rounded-full bg-white/10 text-xs text-rose-200 shrink-0">Red Turtleneck</span>
-              </div>
-              <div id="settings-char-meta" class="text-xs text-amber-100/70 mt-0.5 truncate">Built-in Companion • Face Locked</div>
-            </div>
-          </div>
-          <p id="settings-char-persona-preview" class="text-xs text-amber-100/75 leading-relaxed bg-black/20 rounded-xl px-3 py-2">
-            Warm, attentive study partner with 37 expressions and custom photo &amp; voice pack support.
-          </p>
-        </div>
-
-        <div class="space-y-2">
-          <span class="text-xs font-semibold uppercase tracking-wider text-amber-100/70 block">Companion Studios &amp; Schedule</span>
-          <button id="btn-settings-open-face" type="button" class="tap-btn w-full py-2.5 px-3.5 rounded-2xl bg-rose-500/18 border border-rose-300/35 flex items-center justify-between text-xs font-semibold text-amber-50">
-            <span>🔒 Open Face Lock &amp; 37-Pose Studio</span>
-            <span class="text-rose-200">→</span>
-          </button>
-          <button id="btn-settings-open-voice" type="button" class="tap-btn w-full py-2.5 px-3.5 rounded-2xl bg-white/[0.06] border border-white/15 flex items-center justify-between text-xs font-semibold text-amber-50">
-            <span>🎙️ Open Voice Pack &amp; 37 Emotion Clips</span>
-            <span class="text-amber-200">→</span>
-          </button>
-          <button id="btn-settings-open-schedule" type="button" class="tap-btn w-full py-2.5 px-3.5 rounded-2xl bg-white/[0.06] border border-amber-200/20 flex items-center justify-between text-xs font-semibold text-amber-50">
-            <span>📓 Manage 3-Part Weekly Schedule</span>
-            <span id="settings-schedule-summary" class="text-xs font-mono text-emerald-200">Auto</span>
-          </button>
-        </div>
-      </div>
-
-      <!-- TAB 2: AI / APIs SETTINGS -->
-      <div id="settings-panel-ai" role="tabpanel" class="flex-1 min-h-0 flex flex-col overflow-hidden">
+      <!-- TAB 1: AI & API SETTINGS -->
+      <div id="settings-panel-ai" role="tabpanel" class="hidden flex-1 min-h-0 flex flex-col overflow-hidden">
         <div class="p-4 overflow-y-auto custom-scroll space-y-3.5 text-xs flex-1">
           <div id="ai-canvas-runtime-banner" class="hidden rounded-2xl border border-emerald-300/25 bg-emerald-500/10 p-3 flex items-center justify-between gap-2">
             <div>
@@ -240,8 +199,8 @@ export function buildSecondaryModalsMarkup() {
         </div>
       </div>
 
-      <!-- TAB 3: AUDIO / GRAPHICS / TELEMETRY HUB -->
-      <div id="settings-panel-av" role="tabpanel" class="hidden p-4 overflow-y-auto custom-scroll space-y-3.5 text-xs flex-1">
+      <!-- TAB 2: AUDIO, GRAPHICS & TELEMETRY -->
+      <div id="settings-panel-av" role="tabpanel" class="p-4 overflow-y-auto custom-scroll space-y-3.5 text-xs flex-1">
         <!-- 4-Bus Unified Audio Mixer -->
         <div class="rounded-2xl border border-white/15 bg-white/[0.04] p-3 space-y-3">
           <div class="flex items-center justify-between gap-2">
@@ -255,9 +214,9 @@ export function buildSecondaryModalsMarkup() {
           <div class="space-y-1">
             <div class="flex justify-between text-xs text-amber-100/80">
               <label for="slider-music-vol">Music Volume</label>
-              <span id="val-music-vol" class="font-mono text-rose-200">50%</span>
+              <span id="val-music-vol" class="font-mono text-rose-200">85%</span>
             </div>
-            <input id="slider-music-vol" type="range" min="0" max="1" step="0.05" value="0.50" class="w-full" />
+            <input id="slider-music-vol" type="range" min="0" max="1" step="0.05" value="0.85" class="w-full" />
           </div>
 
           <div class="space-y-1.5">
@@ -287,10 +246,10 @@ export function buildSecondaryModalsMarkup() {
               <label for="slider-mixer-voice-vol">Companion Voice</label>
               <div class="flex items-center gap-2">
                 <button id="btn-toggle-voice-mixer" type="button" role="switch" aria-checked="true" class="tap-btn px-2 py-0.5 rounded-full bg-white/10 border border-white/15 text-xs font-medium text-amber-100"><span id="voice-mixer-label">ON</span></button>
-                <span id="val-mixer-voice-vol" class="font-mono text-rose-200">85%</span>
+                <span id="val-mixer-voice-vol" class="font-mono text-rose-200">50%</span>
               </div>
             </div>
-            <input id="slider-mixer-voice-vol" type="range" min="0.1" max="1" step="0.05" value="0.85" class="w-full" />
+            <input id="slider-mixer-voice-vol" type="range" min="0.1" max="1" step="0.05" value="0.50" class="w-full" />
           </div>
 
           <div class="space-y-1 pt-2 border-t border-white/10">
@@ -302,30 +261,25 @@ export function buildSecondaryModalsMarkup() {
           </div>
         </div>
 
-        <!-- Intent-Based Graphics Quality Preset -->
+        <!-- Intent-Based Graphics Quality: Auto Switch + 3-Tier Segmented Bar + Status Readout -->
         <div class="rounded-2xl border border-white/15 bg-white/[0.04] p-3 space-y-2.5">
-          <div class="flex items-center justify-between gap-2">
-            <span class="text-xs font-semibold uppercase tracking-wider text-amber-100/75">✨ Graphics Quality</span>
-            <span id="quality-capability-note" class="text-xs font-mono text-emerald-200 truncate">Auto · Adaptive HDR</span>
+          <span class="text-xs font-semibold uppercase tracking-wider text-amber-100/75 block">✨ Graphics Quality</span>
+
+          <button id="btn-toggle-quality-auto" type="button" role="switch" aria-checked="true" class="quality-auto-row tap-btn w-full flex items-center justify-between gap-2 text-left">
+            <div class="min-w-0">
+              <div class="text-xs font-semibold text-amber-50">Auto-Optimize Quality (60 FPS)</div>
+              <div class="text-xs text-amber-100/60 mt-0.5">Tunes HDR, bloom, DPR &amp; portrait cache dynamically</div>
+            </div>
+            <span id="quality-auto-track" class="toggle-track on shrink-0" aria-hidden="true"><span class="toggle-thumb"></span></span>
+          </button>
+
+          <div id="quality-segment-bar" class="quality-segment-bar" role="radiogroup" aria-label="Manual graphics quality tier">
+            <button type="button" role="radio" aria-checked="false" aria-disabled="true" disabled data-quality-tier="lite" class="quality-tier-btn tap-btn quality-disabled">Lite</button>
+            <button type="button" role="radio" aria-checked="false" aria-disabled="true" disabled data-quality-tier="balanced" class="quality-tier-btn tap-btn quality-disabled is-auto-resolved">Balanced</button>
+            <button type="button" role="radio" aria-checked="false" aria-disabled="true" disabled data-quality-tier="ultra" class="quality-tier-btn tap-btn quality-disabled">Ultra</button>
           </div>
-          <div class="quality-preset-grid" role="radiogroup" aria-label="Graphics quality preset">
-            <button type="button" role="radio" aria-checked="true" data-quality-preset="auto" class="quality-preset-card tap-btn active">
-              <div class="text-xs font-semibold text-amber-50">Auto (Recommended)</div>
-              <div class="text-xs text-amber-100/65 mt-0.5">60 FPS adaptive HDR &amp; cache</div>
-            </button>
-            <button type="button" role="radio" aria-checked="false" data-quality-preset="lite" class="quality-preset-card tap-btn">
-              <div class="text-xs font-semibold text-amber-50">Lite (Low-RAM)</div>
-              <div class="text-xs text-amber-100/65 mt-0.5">Fast Direct • 6 VRAM slots</div>
-            </button>
-            <button type="button" role="radio" aria-checked="false" data-quality-preset="balanced" class="quality-preset-card tap-btn">
-              <div class="text-xs font-semibold text-amber-50">Balanced HDR</div>
-              <div class="text-xs text-amber-100/65 mt-0.5">2× MSAA • 10 VRAM slots</div>
-            </button>
-            <button type="button" role="radio" aria-checked="false" data-quality-preset="ultra" class="quality-preset-card tap-btn">
-              <div class="text-xs font-semibold text-amber-50">Ultra HDR</div>
-              <div class="text-xs text-amber-100/65 mt-0.5">4× MSAA Bloom • 18 slots</div>
-            </button>
-          </div>
+
+          <div id="quality-capability-note" class="text-xs font-mono text-emerald-200 truncate">Auto → Balanced · Filmic HDR</div>
         </div>
 
         <!-- Telemetry HUD Switch & Desktop Keyboard Shortcuts -->

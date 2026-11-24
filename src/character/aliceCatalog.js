@@ -445,10 +445,10 @@ export function formatChatRichText(rawText) {
   safe = safe.replace(/\*\*([^*\n]+?)\*\*/g, '<strong class="font-semibold">$1</strong>');
   safe = safe.replace(/(^|[\s(])__([^_\n]+?)__(?=$|[\s).,!?:;])/g, '$1<strong class="font-semibold">$2</strong>');
   // Strikethrough (~~text~~)
-  safe = safe.replace(/~~([^~\n]+?)~~/g, '<del class="line-through opacity-75">$1</del>');
+  safe = safe.replace(/~~([^~\n]+?)~~/g, '<del class="line-through text-amber-100/75">$1</del>');
   // Italic (*text* or _text_) — great for emphasis & roleplay actions like *smiles*
-  safe = safe.replace(/\*([^*\n]+?)\*/g, '<em class="italic opacity-90">$1</em>');
-  safe = safe.replace(/(^|[\s(])_([^_\n]+?)_(?=$|[\s).,!?:;])/g, '$1<em class="italic opacity-90">$2</em>');
+  safe = safe.replace(/\*([^*\n]+?)\*/g, '<em class="italic text-amber-50/90">$1</em>');
+  safe = safe.replace(/(^|[\s(])_([^_\n]+?)_(?=$|[\s).,!?:;])/g, '$1<em class="italic text-amber-50/90">$2</em>');
   // Preserve explicit line breaks
   safe = safe.replace(/\n/g, '<br />');
 

@@ -27,20 +27,14 @@ import {
 } from '../engine/watchdog.js';
 import { normalizeLofiChannel } from '../audio/lofiChannels.js';
 import {
-  CHAT_DETENTS,
-  normalizeChatDetent,
-  resolvePortraitDetentHeights,
-  resolveClosestChatDetent,
-  resolveNextChatDetent,
-  calculatePortraitChatSheetLayout,
+  CHAT_DETENTS, normalizeChatDetent, normalizeLandscapePreset, resolvePortraitDetentHeights,
+  resolveClosestChatDetent, resolveNextChatDetent, calculatePortraitChatSheetLayout,
+  calculateLandscapeChatSheetLayout,
 } from '../ui/chatSheetLayout.js';
 
 export {
-  CHAT_DETENTS,
-  normalizeChatDetent,
-  resolvePortraitDetentHeights,
-  resolveClosestChatDetent,
-  resolveNextChatDetent,
+  CHAT_DETENTS, normalizeChatDetent, resolvePortraitDetentHeights,
+  resolveClosestChatDetent, resolveNextChatDetent,
 };
 
 // Runtime UI/scene hook registry wired by src/main.js to keep module dependencies strictly acyclic
@@ -61,42 +55,20 @@ export const MAX_MEMORY_LEN = 140;
 
 export function createDefaultSessionSlice() {
   return {
-    version: 2,
-    savedAt: null,
-    mode: 'evening',
-    outfit: 'red',
-    expression: 'warm',
-    expandedEmotions: true,
-    wheelFilter: 'primary',
-    cameraPreset: 'desk',
-    lampOn: true,
-    fairyOn: true,
-    userToggledLamp: false,
-    userToggledFairy: false,
-    rainMode: 'auto',
-    graphicsQuality: 'auto',
-    bypassHDR: false,
-    lowRamMode: false,
-    trackingMode: 'follow',
-    cutoutAlgo: 'chroma',
-    tolerance: 48,
-    feather: 2,
-    portraitScale: 1.0,
-    verticalOffset: 0.0,
-    curveDepth: 0.08,
-    chatDetent: 'half',
-    chatExpanded: false,
-    autoSchedule: true,
-    lastAutoSlotId: '',
-    musicEnabled: true,
-    musicVolume: 0.50,
-    rainVolume: 0.70,
-    voiceEnabled: true,
-    voiceVolume: 0.85,
-    foleyVolume: 0.75,
-    lofiChannel: 'auto',
-    chatLog: [],
-    chatHistory: [],
+    version: 2, savedAt: null, mode: 'evening', outfit: 'red', expression: 'warm',
+    expandedEmotions: true, wheelFilter: 'primary', cameraPreset: 'desk',
+    lampOn: true, fairyOn: true, userToggledLamp: false, userToggledFairy: false,
+    rainMode: 'auto', graphicsQuality: 'auto', lastManualQuality: 'balanced',
+    bypassHDR: false, lowRamMode: false,
+    trackingMode: 'follow', cutoutAlgo: 'chroma',
+    tolerance: 48, feather: 2, portraitScale: 1.0, verticalOffset: 0.0, curveDepth: 0.08,
+    chatDetent: 'half', chatExpanded: false,
+    chatHeightPx: null, chatHeightRatio: null,
+    chatWidthPx: null, chatWidthRatio: null, chatLandscapePreset: 'standard',
+    autoSchedule: true, lastAutoSlotId: '',
+    musicEnabled: true, musicVolume: 0.85, rainVolume: 0.70,
+    voiceEnabled: true, voiceVolume: 0.50, foleyVolume: 0.75, lofiChannel: 'auto',
+    chatLog: [], chatHistory: [],
   };
 }
 
@@ -129,21 +101,27 @@ export const state = {
   preSelfieCameraPreset: 'desk', // Restored cleanly when exiting selfie mode
   activeSheet: null,             // null | 'chat' | 'face' | 'room'
   studioTab: 'face',             // 'face' | 'voice'
-  settingsTab: 'av',             // 'character' | 'ai' | 'av' | 'memory'
+  settingsTab: 'av',             // 'av' | 'ai' | 'memory'
   voiceSlotFilter: 'all',        // 'all' | 'core' | 'plutchik' | 'custom'
   chatDetent: 'half',            // 'compact' | 'half' | 'expanded'
   chatExpanded: false,           // Derived / synced expanded flag (landscape wide or portrait expanded detent)
+  chatHeightPx: null,            // Custom free-drag portrait height (px), cleared on tap-cycle
+  chatHeightRatio: null,         // Custom free-drag portrait height ratio vs visualViewport height
+  chatWidthPx: null,             // Custom free-drag landscape width (px), cleared on tap-cycle
+  chatWidthRatio: null,          // Custom free-drag landscape width ratio vs window.innerWidth
+  chatLandscapePreset: 'standard', // 'narrow' | 'standard' | 'wide'
   autoSchedule: true,            // Clock-driven weekly schedule automation
   lastAutoSlotId: '',            // Tracks last auto-applied `${tab}:${dayIdx}` slot
   musicEnabled: true,            // Unified mixer Music switch (default ON on fresh boot, fades in on first gesture)
-  musicVolume: 0.50,             // 0.0..1.0 Lo-Fi Music volume (50% default)
+  musicVolume: 0.85,             // 0.0..1.0 Lo-Fi Music volume (85% default)
   rainVolume: 0.70,              // 0.0..1.0 Rain & atmosphere volume
   voiceEnabled: true,            // Short emotion voice cue reactions
-  voiceVolume: 0.85,             // 0.1..1.0 voice cue loudness
+  voiceVolume: 0.50,             // 0.1..1.0 voice cue loudness (50% default)
   foleyVolume: 0.75,             // 0.0..1.0 prop foley & click loudness
   lofiChannel: 'auto',           // 'auto' | 'rainy_jazz' | 'sunny_campus' | 'golden_chill' | 'midnight_focus'
   rainMode: 'auto',              // 'auto' | 'on' | 'off' (controls GLSL Window Rain + Lo-Fi Rain wash)
   graphicsQuality: 'auto',       // 'auto' | 'lite' | 'balanced' | 'ultra'
+  lastManualQuality: 'balanced', // Last non-auto tier ('lite' | 'balanced' | 'ultra')
   bypassHDR: false,              // Direct ACES+sRGB rendering (disposes offscreen HDR FBOs)
   lowRamMode: false,             // Local-LLM / low-RAM mode (implies bypassHDR + 6-slot portrait LRU)
   telemetryVisible: false,       // Engine Telemetry HUD (Key H, strictly OFF by default)
@@ -301,11 +279,16 @@ function sanitizeMemoriesArray(rawItems) {
 
 export function buildSessionPayload() {
   const quality = normalizeGraphicsQuality(state.graphicsQuality, state.lowRamMode || state.bypassHDR ? 'lite' : 'auto');
+  const lastManualQuality = ['lite', 'balanced', 'ultra'].includes(state.lastManualQuality)
+    ? state.lastManualQuality
+    : 'balanced';
   let detent = CHAT_DETENTS.includes(state.chatDetent)
     ? state.chatDetent
     : (state.chatExpanded ? 'expanded' : 'half');
   if (state.chatExpanded === true && detent !== 'expanded') detent = 'expanded';
   else if (state.chatExpanded === false && detent === 'expanded') detent = 'half';
+  const toOptInt = (v) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Math.round(Number(v)) : null);
+  const toOptRatio = (v) => (Number.isFinite(Number(v)) && Number(v) > 0 && Number(v) <= 1 ? Number(v) : null);
   return {
     version: 2,
     savedAt: new Date().toISOString(),
@@ -321,6 +304,7 @@ export function buildSessionPayload() {
     userToggledFairy: Boolean(state.userToggledFairy),
     rainMode: ['auto', 'on', 'off'].includes(state.rainMode) ? state.rainMode : 'auto',
     graphicsQuality: quality,
+    lastManualQuality,
     bypassHDR: Boolean(state.bypassHDR),
     lowRamMode: Boolean(state.lowRamMode),
     trackingMode: state.trackingMode,
@@ -332,6 +316,11 @@ export function buildSessionPayload() {
     curveDepth: Number(state.curveDepth),
     chatDetent: detent,
     chatExpanded: detent === 'expanded',
+    chatHeightPx: toOptInt(state.chatHeightPx),
+    chatHeightRatio: toOptRatio(state.chatHeightRatio),
+    chatWidthPx: toOptInt(state.chatWidthPx),
+    chatWidthRatio: toOptRatio(state.chatWidthRatio),
+    chatLandscapePreset: normalizeLandscapePreset(state.chatLandscapePreset, detent === 'expanded'),
     autoSchedule: Boolean(state.autoSchedule),
     lastAutoSlotId: String(state.lastAutoSlotId || ''),
     musicEnabled: Boolean(state.musicEnabled),
@@ -568,17 +557,28 @@ export function migrateSessionPayload(rawSess = {}) {
     lowRamMode: s.lowRamMode,
   });
   const resolvedGfx = resolveGraphicsQualitySettings(graphicsQuality, { isMobile: false, hdrSupported: true });
+  const lastManualQuality = (graphicsQuality !== 'auto' && ['lite', 'balanced', 'ultra'].includes(graphicsQuality))
+    ? graphicsQuality
+    : (['lite', 'balanced', 'ultra'].includes(s.lastManualQuality) ? s.lastManualQuality : defaults.lastManualQuality);
   const chatDetent = CHAT_DETENTS.includes(s.chatDetent)
     ? s.chatDetent
     : (s.chatExpanded === true ? 'expanded' : 'half');
+  const toOptInt = (v) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Math.round(Number(v)) : null);
+  const toOptRatio = (v) => (Number.isFinite(Number(v)) && Number(v) > 0 && Number(v) <= 1 ? Number(v) : null);
   return {
     ...defaults,
     ...s,
     graphicsQuality,
+    lastManualQuality,
     lowRamMode: graphicsQuality === 'auto' ? false : resolvedGfx.lowRamMode,
     bypassHDR: graphicsQuality === 'auto' ? false : resolvedGfx.bypassHDR,
     chatDetent,
     chatExpanded: chatDetent === 'expanded',
+    chatHeightPx: toOptInt(s.chatHeightPx),
+    chatHeightRatio: toOptRatio(s.chatHeightRatio),
+    chatWidthPx: toOptInt(s.chatWidthPx),
+    chatWidthRatio: toOptRatio(s.chatWidthRatio),
+    chatLandscapePreset: normalizeLandscapePreset(s.chatLandscapePreset, s.chatExpanded === true),
     musicEnabled: typeof s.musicEnabled === 'boolean' ? s.musicEnabled : defaults.musicEnabled,
     musicVolume: Number.isFinite(Number(s.musicVolume)) ? Math.min(1.0, Math.max(0.0, Number(s.musicVolume))) : defaults.musicVolume,
     rainVolume: Number.isFinite(Number(s.rainVolume)) ? Math.min(1.0, Math.max(0.0, Number(s.rainVolume))) : defaults.rainVolume,
@@ -603,6 +603,11 @@ export function applySessionData(sess) {
   state.expandedEmotions = true;
   state.chatDetent = migrated.chatDetent;
   state.chatExpanded = migrated.chatExpanded;
+  state.chatHeightPx = migrated.chatHeightPx;
+  state.chatHeightRatio = migrated.chatHeightRatio;
+  state.chatWidthPx = migrated.chatWidthPx;
+  state.chatWidthRatio = migrated.chatWidthRatio;
+  state.chatLandscapePreset = migrated.chatLandscapePreset;
   if (typeof migrated.autoSchedule === 'boolean') state.autoSchedule = migrated.autoSchedule;
   if (typeof migrated.lastAutoSlotId === 'string') state.lastAutoSlotId = migrated.lastAutoSlotId;
   state.musicEnabled = migrated.musicEnabled;
@@ -630,6 +635,7 @@ export function applySessionData(sess) {
   if (typeof migrated.userToggledFairy === 'boolean') state.userToggledFairy = migrated.userToggledFairy;
   if (['auto', 'on', 'off'].includes(migrated.rainMode)) state.rainMode = migrated.rainMode;
   state.graphicsQuality = migrated.graphicsQuality;
+  state.lastManualQuality = migrated.lastManualQuality;
   state.bypassHDR = Boolean(migrated.bypassHDR);
   state.lowRamMode = Boolean(migrated.lowRamMode);
   if (migrated.trackingMode === 'follow' || migrated.trackingMode === 'parallax') state.trackingMode = migrated.trackingMode;
@@ -1145,21 +1151,28 @@ export function isCompactLandscape() {
 }
 
 export function getLandscapeSheetWidthPx() {
-  const w = Math.max(1, window.innerWidth);
-  const compact = isCompactLandscape();
-  const expandedChat = state.activeSheet === 'chat' && state.chatExpanded;
-  if (compact) {
-    return expandedChat ? Math.min(w * 0.62, 540) : Math.min(w * 0.50, 440);
-  }
-  return expandedChat ? Math.min(w * 0.54, 600) : Math.min(w * 0.44, 460);
+  const isChat = state.activeSheet === 'chat';
+  return calculateLandscapeChatSheetLayout({
+    windowWidth: window.innerWidth,
+    chatLandscapePreset: isChat ? state.chatLandscapePreset : 'standard',
+    chatExpanded: isChat ? Boolean(state.chatExpanded) : false,
+    chatWidthPx: isChat ? state.chatWidthPx : null,
+    chatWidthRatio: isChat ? state.chatWidthRatio : null,
+  }).widthPx;
 }
 
 export function computePortraitChatSheetLayout(opts = {}) {
-  const hasExplicitDetent = opts && ('chatDetent' in opts || 'chatExpanded' in opts);
+  const hasExplicit = opts && ('chatDetent' in opts || 'chatExpanded' in opts || 'chatHeightPx' in opts || 'chatHeightRatio' in opts);
   return calculatePortraitChatSheetLayout(
-    hasExplicitDetent
+    hasExplicit
       ? opts
-      : { chatDetent: state.chatDetent, chatExpanded: Boolean(state.chatExpanded), ...opts },
+      : {
+        chatDetent: state.chatDetent,
+        chatExpanded: Boolean(state.chatExpanded),
+        chatHeightPx: state.chatHeightPx,
+        chatHeightRatio: state.chatHeightRatio,
+        ...opts,
+      },
   );
 }
 

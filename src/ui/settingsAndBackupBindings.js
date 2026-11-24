@@ -59,6 +59,7 @@ import {
   syncAudioMixerUI,
   setLofiChannelSelection,
   applyGraphicsQualityPreset,
+  toggleQualityAuto,
   toggleTelemetryHud,
   setActiveSheet,
   setStudioTab,
@@ -101,35 +102,12 @@ export function bindSettingsAndBackupEvents() {
   document.getElementById('btn-top-settings')?.addEventListener('click', (e) => {
     e.stopPropagation();
     audioEngine.playClick(700);
-    openSettingsModal(state.settingsTab || 'ai');
-  });
-  document.getElementById('btn-room-open-av')?.addEventListener('click', (e) => {
-    e.stopPropagation();
-    if (state.activeSheet !== 'room') return;
-    audioEngine.playClick(700);
-    openSettingsModal('av');
-  });
-  document.getElementById('btn-open-memory')?.addEventListener('click', (e) => {
-    e.stopPropagation();
-    if (state.activeSheet !== 'room') return;
-    audioEngine.playClick(700);
-    openSettingsModal('memory');
+    openSettingsModal(state.settingsTab || 'av');
   });
   document.getElementById('btn-open-memory-chat')?.addEventListener('click', (e) => {
     e.stopPropagation();
     audioEngine.playClick(700);
     openSettingsModal('memory');
-  });
-  document.getElementById('btn-open-ai-settings')?.addEventListener('click', (e) => {
-    e.stopPropagation();
-    if (state.activeSheet !== 'room') return;
-    audioEngine.playClick(700);
-    openSettingsModal('ai');
-  });
-  document.getElementById('btn-open-ai-chat')?.addEventListener('click', (e) => {
-    e.stopPropagation();
-    audioEngine.playClick(700);
-    openSettingsModal('ai');
   });
 
   const settingsModalEl = document.getElementById('settings-modal');
@@ -142,25 +120,6 @@ export function bindSettingsAndBackupEvents() {
       audioEngine.playClick(680);
       setSettingsTab(btn.dataset.settingsTab);
     });
-  });
-
-  // Character Settings Tab Shortcuts
-  document.getElementById('btn-settings-open-face')?.addEventListener('click', () => {
-    audioEngine.playClick(700);
-    closeSettingsModal();
-    setStudioTab('face');
-    setActiveSheet('face');
-  });
-  document.getElementById('btn-settings-open-voice')?.addEventListener('click', () => {
-    audioEngine.playClick(700);
-    closeSettingsModal();
-    setStudioTab('voice');
-    setActiveSheet('face');
-  });
-  document.getElementById('btn-settings-open-schedule')?.addEventListener('click', () => {
-    audioEngine.playClick(700);
-    closeSettingsModal();
-    openScheduleModal();
   });
 
   // 4-Bus Audio Mixer & Lo-Fi Channel Controls
@@ -202,7 +161,7 @@ export function bindSettingsAndBackupEvents() {
   const mixerVoiceVolSlider = document.getElementById('slider-mixer-voice-vol');
   if (mixerVoiceVolSlider) {
     mixerVoiceVolSlider.addEventListener('input', (e) => {
-      const v = Math.max(0.1, Math.min(1.0, parseFloat(e.target.value) || 0.85));
+      const v = Math.max(0.1, Math.min(1.0, parseFloat(e.target.value) || 0.50));
       state.voiceVolume = v;
       audioEngine.setVoiceVolume(v);
       updateVoiceControlsUI();
@@ -229,11 +188,16 @@ export function bindSettingsAndBackupEvents() {
     });
   }
 
-  // Graphics Quality Presets & Telemetry HUD
-  document.querySelectorAll('.quality-preset-card').forEach((card) => {
-    card.addEventListener('click', () => {
+  // Graphics Quality Auto Switch + 3-Tier Segmented Bar & Telemetry HUD
+  document.getElementById('btn-toggle-quality-auto')?.addEventListener('click', () => {
+    audioEngine.playClick(720);
+    toggleQualityAuto({ announce: true });
+  });
+  document.querySelectorAll('.quality-tier-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (btn.disabled || btn.getAttribute('aria-disabled') === 'true' || state.graphicsQuality === 'auto') return;
       audioEngine.playClick(740);
-      applyGraphicsQualityPreset(card.dataset.qualityPreset, { announce: true });
+      applyGraphicsQualityPreset(btn.dataset.qualityTier, { announce: true });
     });
   });
   document.getElementById('btn-toggle-telemetry')?.addEventListener('click', () => {
@@ -487,6 +451,12 @@ export function bindSettingsAndBackupEvents() {
       state.userToggledFairy = false;
       state.chatDetent = 'half';
       state.chatExpanded = false;
+      state.chatHeightPx = null;
+      state.chatHeightRatio = null;
+      state.chatWidthPx = null;
+      state.chatWidthRatio = null;
+      state.chatLandscapePreset = 'standard';
+      state.settingsTab = 'av';
       state.autoSchedule = true;
       state.lastAutoSlotId = '';
       state.outfit = 'red';
@@ -498,15 +468,16 @@ export function bindSettingsAndBackupEvents() {
       state.cutoutAlgo = 'chroma';
       state.tolerance = 48; state.feather = 2; state.portraitScale = 1.0; state.verticalOffset = 0.0; state.curveDepth = 0.08;
       state.voiceEnabled = true;
-      state.voiceVolume = 0.85;
+      state.voiceVolume = 0.50;
       state.musicEnabled = true;
-      state.musicVolume = 0.50;
+      state.musicVolume = 0.85;
       state.rainVolume = 0.70;
       state.foleyVolume = 0.75;
       state.lofiChannel = 'auto';
       state.graphicsQuality = 'auto';
+      state.lastManualQuality = 'balanced';
       state.telemetryVisible = false;
-      audioEngine.setVolumes({ musicVolume: 0.50, rainVolume: 0.70, voiceVolume: 0.85, foleyVolume: 0.75 });
+      audioEngine.setVolumes({ musicVolume: 0.85, rainVolume: 0.70, voiceVolume: 0.50, foleyVolume: 0.75 });
       audioEngine.setLofiChannel('auto');
       resetActiveCharacterMoodToBaseline();
       await switchActiveCharacterAndHydrate('alice');

@@ -34,6 +34,12 @@ import { createCurvedPortraitGeometry, createAlice25DMaterial } from '../shaders
 import { createGpuMugSteam, createGpuDustMotes, EmotionParticlePool } from '../shaders/atmosphereShaders.js';
 import { buildStudyRoomArchitecture } from './studyRoomArchitecture.js';
 import { MODE_PRESETS, KINETICS_PRESETS, KINETICS_BY_EXPR } from './roomPresets.js';
+import {
+  createKeyboardOrbitState,
+  setOrbitActionPressed,
+  clearOrbitActionKeys,
+  stepKeyboardOrbitState,
+} from './keyboardOrbit.js';
 
 export { MODE_PRESETS, KINETICS_PRESETS, KINETICS_BY_EXPR, capture916SelfieFromComposer };
 
@@ -48,6 +54,14 @@ let gpuDust = null;
 let emotionPool = null;
 let steamBoost = 0;
 let pendingDprResize = null;
+const keyboardOrbit = createKeyboardOrbitState();
+
+export function setOrbitKeyState(action, pressed) {
+  return setOrbitActionPressed(keyboardOrbit, action, pressed);
+}
+export function clearOrbitKeyStates() {
+  clearOrbitActionKeys(keyboardOrbit);
+}
 
 // 2.5D Single-Mesh Alice Portrait handles
 let alicePivotGroup, aliceMotionGroup;
@@ -133,14 +147,21 @@ export function updateWallCalendarTexture(now = new Date(), force = false) {
 export function syncLayoutOrientationClass() {
   const sideBySide = isSideBySideLandscape();
   const compactLandscape = isCompactLandscape();
+  const isChatOpen = sideBySide && state.activeSheet === 'chat';
   if (document.body && document.body.classList) {
     document.body.classList.toggle('landscape-side', sideBySide);
     document.body.classList.toggle('landscape-mobile', compactLandscape);
     document.body.classList.toggle('sheet-open', Boolean(state.activeSheet));
+    document.body.classList.toggle('chat-sheet-open', isChatOpen);
+    document.body.classList.toggle('chat-preset-narrow', isChatOpen && state.chatLandscapePreset === 'narrow');
+    document.body.classList.toggle('chat-preset-wide', isChatOpen && state.chatLandscapePreset === 'wide');
     document.body.classList.toggle(
       'chat-expanded-open',
-      sideBySide && state.activeSheet === 'chat' && Boolean(state.chatExpanded),
+      isChatOpen && (state.chatLandscapePreset === 'wide' || Boolean(state.chatExpanded)),
     );
+    if (!sideBySide && document.body.style) {
+      document.body.style.removeProperty('--chat-side-width');
+    }
   }
   return sideBySide;
 }
@@ -841,14 +862,7 @@ export function setGraphicsQuality(preset = 'auto') {
   markActiveInteraction();
 
   if (survival.hudVisible) {
-    survival.renderTelemetryHud({
-      sceneDrawCalls: composer.lastSceneDrawCalls,
-      msaaSamples: composer.isBypassingHDR() ? 0 : composer.msaaSamples,
-      cacheSize: portraitCacheManager.getVramCount(),
-      cacheMax: portraitCacheManager.getCapacity(),
-      generatedCount: portraitCacheManager.getGeneratedCount(),
-      bypassHDR: composer.isBypassingHDR(),
-    });
+    survival.renderTelemetryHud(_collectTelemetryMetrics());
   }
 
   return {
@@ -864,18 +878,29 @@ export function setGraphicsQuality(preset = 'auto') {
   };
 }
 
+function _collectTelemetryMetrics() {
+  const dw = renderer?.domElement?.width || Math.round((window.innerWidth || 1) * (renderer?.getPixelRatio?.() || 1));
+  const dh = renderer?.domElement?.height || Math.round((window.innerHeight || 1) * (renderer?.getPixelRatio?.() || 1));
+  const mem = renderer?.info?.memory || {};
+  return {
+    sceneDrawCalls: composer?.lastSceneDrawCalls || 0,
+    msaaSamples: composer ? (composer.isBypassingHDR() ? 0 : composer.msaaSamples) : 0,
+    cacheSize: portraitCacheManager.getVramCount(),
+    cacheMax: portraitCacheManager.getCapacity(),
+    generatedCount: portraitCacheManager.getGeneratedCount(),
+    bypassHDR: composer ? composer.isBypassingHDR() : Boolean(state.bypassHDR),
+    renderWidth: dw,
+    renderHeight: dh,
+    gpuTextures: Number(mem.textures) || 0,
+    gpuGeometries: Number(mem.geometries) || 0,
+  };
+}
+
 export function setTelemetryHudVisible(visible) {
   const next = Boolean(visible);
   state.telemetryVisible = next;
   if (survival?.setHudVisible) {
-    survival.setHudVisible(next, {
-      sceneDrawCalls: composer?.lastSceneDrawCalls || 0,
-      msaaSamples: composer ? (composer.isBypassingHDR() ? 0 : composer.msaaSamples) : 0,
-      cacheSize: portraitCacheManager.getVramCount(),
-      cacheMax: portraitCacheManager.getCapacity(),
-      generatedCount: portraitCacheManager.getGeneratedCount(),
-      bypassHDR: composer ? composer.isBypassingHDR() : Boolean(state.bypassHDR),
-    });
+    survival.setHudVisible(next, _collectTelemetryMetrics());
   } else if (typeof document !== 'undefined') {
     document.getElementById('telemetry-hud')?.classList.toggle('hidden', !next);
   }
@@ -999,6 +1024,10 @@ export function animate(nowMs = performance.now()) {
   rafId = requestAnimationFrame(animate);
 
   const isActive = camAnim.active
+    || keyboardOrbit.heldKeys.size > 0
+    || keyboardOrbit.velAzimuth !== 0
+    || keyboardOrbit.velPolar !== 0
+    || keyboardOrbit.velZoom !== 0
     || state.aliceAnim.crossfade < 1.0
     || state.aliceAnim.bounceTime > 0
     || state.aliceAnim.shakeTime > 0
@@ -1013,7 +1042,7 @@ export function animate(nowMs = performance.now()) {
   const dt = Math.min(clock.getDelta(), 0.05);
   const t = clock.getElapsedTime();
 
-  // 1. Camera Preset Lerp
+  // 1. Camera Preset Lerp & Smooth Held-Key Desktop Orbit
   if (camAnim.active) {
     camAnim.progress = Math.min(1, camAnim.progress + dt * 2.5);
     const ease = 1 - Math.pow(1 - camAnim.progress, 3);
@@ -1023,7 +1052,16 @@ export function animate(nowMs = performance.now()) {
     camera.updateProjectionMatrix();
     if (camAnim.progress >= 1) camAnim.active = false;
   }
-  controls.update();
+  const kbOrbitStep = stepKeyboardOrbitState(keyboardOrbit, dt);
+  if (kbOrbitStep.active) {
+    nudgeOrbitCamera({
+      dAzimuth: kbOrbitStep.dAzimuth,
+      dPolar: kbOrbitStep.dPolar,
+      dZoom: kbOrbitStep.dZoom,
+    });
+  } else {
+    controls.update();
+  }
 
   // Update stereo audio panning gently as user orbits around the room
   if (audioEngine?.playing || audioEngine?.rainPlaying) {
@@ -1132,14 +1170,7 @@ export function animate(nowMs = performance.now()) {
 
   // 8. Single-MSAA Filmic HDR Composite (or Direct bypassHDR) + 60 FPS Watchdog Tick
   composer.render(scene, camera);
-  survival?.tick(frameDeltaMs / 1000, {
-    sceneDrawCalls: composer.lastSceneDrawCalls,
-    msaaSamples: composer.isBypassingHDR() ? 0 : composer.msaaSamples,
-    cacheSize: portraitCacheManager.getVramCount(),
-    cacheMax: portraitCacheManager.getCapacity(),
-    generatedCount: portraitCacheManager.getGeneratedCount(),
-    bypassHDR: composer.isBypassingHDR(),
-  });
+  survival?.tick(frameDeltaMs / 1000, _collectTelemetryMetrics());
 }
 
 export function getSceneHandles() {
