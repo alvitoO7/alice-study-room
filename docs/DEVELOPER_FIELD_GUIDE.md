@@ -160,6 +160,10 @@
   1. **Move, don't duplicate:** Every setting belongs in **one canonical home**—keep bottom sheets purely for in-scene play (`Chat`, `Studio`, `Room` props/lighting/camera), and put setup controls (`Audio & Graphics`, `AI & API`, `Memory & Data`) inside `⚙️ Settings` with zero hollow redirect tabs.
   2. **Separate "Who chooses?" from "What level?":** `Auto` is a controller, not a quality tier—model it as an **`Auto` toggle** above a clean 3-segment `[Lite | Balanced | Ultra]` bar (dimming manual tiers while highlighting whichever tier `Auto` picked).
 
+### 3.10 Never Splice Raw Database Strings Verbatim Into Conversational Prose
+- **How you hit it:** In `v2.9.1-beta`, the offline chat composer (`buildContextBridge`) injected stored memory entries straight into a sentence template (`"Remembering [memory word for word], we can weave that right into today's pace"`). Because memories are stored as **third-person database notes** (`"User's name is Alex"`, `"User likes matcha"`, `"Studying thermodynamics"`), pasting them verbatim into second-person dialogue sounded like broken mad-libs.
+- **The Rule:** Data schemas and human dialogue use different grammar. Before referencing stored facts in deterministic/template replies, **parse and grammaticalize** third-person notes into natural second-person phrasing (`"User likes X"` → `"you enjoy X"`, skipping redundant `"User's name is ..."` facts when `userName` is already known)—or fall back to clean context-free phrasing whenever a note doesn't map cleanly.
+
 ---
 
 ## 4. Mobile, Android & Quality Assurance
@@ -209,6 +213,17 @@
   1. For continuous keyboard movement/orbiting, track held keys in a `Set` (`keydown` / `keyup` / `blur`) and integrate smooth `dt`-scaled velocity inside `requestAnimationFrame`.
   2. Throttle pointer-drag layout resizes with `requestAnimationFrame`, and style dimmed text inside blurred glass panels using **RGBA text color** (`color: rgba(...)`) rather than `opacity < 1`.
 
-### 4.11 Sandboxed Iframes Block `<a download>` (Measure Real Sizes & Use a Single Character Card `.png`)
-- **How you hit it:** Realizing right before Milestone `4b` that `⬇ Export JSON` silently did nothing inside Gemini Canvas—because Google's `<iframe sandbox>` omits `allow-downloads`, blocking `<a download>`, `window.open(blob)`, and `showSaveFilePicker()`. At first we almost over-engineered multi-part clipboard chunking—until measuring `public/assets/portraits/*.webp` showed chroma-keyed transparent WebPs are only **`11–14 KB` each** (`~85 KB` Quick-5, `~570 KB` Full-37)!
-- **The Rule:** JavaScript inside an iframe can never override the parent's `sandbox` attribute—only **native `<img>` context-menu saves** and **clipboard text** cross the wall. Measure actual payload sizes first, then keep UX to **one clean step**: **(a) a SillyTavern-style Character Card `.png`** (`<img src="data:image/png;base64,...">` carrying the `.zip` in an ancillary PNG chunk so Right-Click / Long-Press *"Save Image"* exports everything in 1 image, just like Selfie mode) plus **(b) a single 1-tap `Copy / Paste`** button!
+### 4.11 Sandboxed Iframes Block `<a download>` (Desktop Browser Canvas vs. Native In-App Mobile WebViews)
+- **How you hit it:** Discovering that `⬇ Export JSON` and `.zip` downloads silently did nothing inside Gemini Canvas (`<iframe sandbox>` omits `allow-downloads` and `a.click()` never throws—it just silently drops the download). Then testing `v2.9.1-beta` on the **native Android Gemini mobile app** revealed an even stricter layer: unlike desktop/mobile Chrome, Google's custom in-app WebView **also omits long-press `<img>` *"Save image"* context menus**, leaving **safe-sized clipboard copy** (plus `navigator.share` / clean fullscreen framing for screenshots) as the universal bridge.
+- **The Rule:** Never assume `a.click()` succeeded just because it didn't throw—detect sandboxed iframes explicitly, label Canvas buttons honestly (`📋 Copy Backup` instead of `⬇ Export JSON`), keep Character Card `.png` for desktop/browser Canvas, and always pair it with a rock-solid clipboard / share / clean-frame path for native mobile host apps.
+
+### 4.12 Three Silent Traps in Mobile WebViews: `display: none` `execCommand('copy')`, UTF-16 Binder Caps & `<a href="data:...">`
+- **How you hit it:** Testing `v2.9.1-beta` on the Android Gemini app surfaced three classic mobile WebView traps at once:
+  1. **`Copy Pack` showed `"Copied!"` yet left the clipboard empty** while `Copy JSON` worked—because `copyTextWithFallback` fell back to `.select()` + `document.execCommand('copy')` on `#memory-transfer-textarea` inside a **closed (`display: none`) `#settings-modal`**! Selecting text inside `display: none` selects **0 characters**, yet Blink's `execCommand('copy')` still returns `true`!
+  2. **Android Binder clipboard strings are UTF-16 (`2 bytes/char`):** A `400 KB` Base64 string becomes `800 KB` on Android's shared `1 MB` Binder buffer (and Gboard drops entries above `~120–200 KB` chars), even if JS thinks copy succeeded.
+  3. **Selfie `<a href="data:image/png;base64,..." download>` failed in Gemini AI:** Without `e.preventDefault()`, sandboxed iframes ignore `download` and treat the click as a forbidden top/frame navigation to a `data:` URL!
+- **The Rule:**
+  1. For `execCommand('copy')` fallbacks, **never** select inside a `display: none` or `visibility: hidden` ancestor—use a visible textarea in the active modal (or a temporary `position: fixed; left: -9999px; opacity: 0` element on `document.body`) synchronously inside the user tap, and verify `getSelection().toString().length > 0`.
+  2. Keep individual Android clipboard payloads strictly **`≤ 100–120 KB` characters** (re-encoding transparent cutouts compactly and auto-splitting into `Part 1..N` *only* when a giant pack exceeds that ceiling).
+  3. **Always `e.preventDefault()`** on download links and handle saving programmatically (`AndroidBridge` → `navigator.share({ files })` → `ClipboardItem` / Blob `<a download>` → Clean Fullscreen Frame).
+

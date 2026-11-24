@@ -153,6 +153,14 @@
   2. Enter **Selfie** mode in `Auto`/`Balanced` (HDR) AND in `Lite` (Direct), snap a 9:16 photo, and tap **Save to Gallery**.
 - **Pass Criteria:** Backup saves cleanly to `Downloads/AliceStudyRoom/` and imports cleanly via clipboard paste; 9:16 selfie captures sharply (zero blank/black image) in both HDR and Lite modes and saves to `Pictures/AliceStudyRoom/`.
 
+#### `HT-17` — Gemini Mobile App / Canvas Bridge, Off-Center Pack Progress, Landmark Lock & Offline Memory Phrasing
+- **Originating Bug Report (`v2.9.1-beta`):** On Android Gemini mobile app, `Copy Pack` toasted `"Copied"` yet left clipboard empty, JSON export label misled when downloads were blocked, Selfie failed inside Gemini AI, custom character Reference capsules overlapped, center loader blocked Alice during pack generation, generated expressions drifted in position, and offline replies pasted third-person memories verbatim.
+- **How to Test:**
+  1. **Custom Character + Pack Progress:** Upload 1 photo in `Character → Face & Pack` (check zero capsule overlap around `Face Lock Active`). Start `Quick Starter (5)`, close the sheet, and watch Alice as poses arrive.
+  2. **Gemini Mobile App ↔ APK Bridge:** On the **Android Gemini mobile app**, tap **Export Pack** → **`📋 Copy Pack`** (or `Copy Part 1..N` for huge packs), verify the `ALICEPACK1` string actually appears on Gboard / Android clipboard, and **`📥 Paste Pack`** into the Android APK. Check `⚙️ Settings → Memory & Data` **`📋 Copy Backup`** and **`📸 Selfie`** (`Share` / `Copy Image` / `✨ Clean Frame`).
+  3. **Offline Chat Memory Grammar:** Add a memory (`"My name is Alex"`, `"Studying thermodynamics"`), go offline, and send `"I feel overwhelmed tonight"`.
+- **Pass Criteria:** Zero overlapping reference capsules; generation pill stays off-center (top-left) leaving Alice unobstructed; generated poses keep steady head size, eye height, and X-center; `Copy Pack` reliably lands on the real Android clipboard and imports into APK; Selfie never blanks/breaks the Canvas iframe; offline replies weave memories naturally in second-person grammar (never robotic word-for-word database notes).
+
 ---
 
 ## 3. Coding Session Pre-Handoff Standard (Layers 1 & 2)
