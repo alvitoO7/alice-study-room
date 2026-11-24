@@ -110,6 +110,10 @@
   - **GitHub + Antigravity** owns code, `tests/`, `AGENTS.md`, `CONTEXT.md`, `BACKLOG.md`, `docs/`, and Release binaries.
   - **Gemini App + Google Drive Project** owns private secrets (`AliceStudyRoom-Signing/` keystore), raw character art, moodboards, QA screenshots, personal `.zip`/JSON backups, and creative non-code brainstorming—with superseded Drive media moved into an `_ARCHIVE/` subfolder so Drive AI retrieval never gets polluted by stale files.
 
+### 2.14 Respect the "Autonomy Horizon" (Automate One Bounded Branch, Never Chain Unverified Milestones)
+- **How you hit it:** Wondering before a week-long break whether an AI agent could autonomously ship Milestones `4a` through `8` end-to-end while you're away—and rightly worrying about real-device testing.
+- **The Rule:** Automated tests and headless browsers verify *code logic*, not *human feel, visual/audio taste, or real-phone hardware quirks* (like Samsung squircle crops, soft-keyboard bounce, speaker EQ, or `450 MB` WebView RAM pressure). Chaining 6 unverified Milestones together compounds early UX or schema mistakes under thousands of lines of code. Keep unattended AI runs strictly inside **one bounded Milestone on an isolated feature branch** (`main` untouched), so a real human tests on a real phone before the next foundation layer is built on top.
+
 ---
 
 ## 3. Software Architecture & Data Design
