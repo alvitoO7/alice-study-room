@@ -82,7 +82,8 @@
 | **Milestone 2** (`v2.7.0`–`v2.7.1-beta`) | 37-Mood Affective Core, 1-Photo Custom Characters & Mobile UX | ✅ Merged on `main`, tagged `v2.7.0` & `v2.7.1-beta` |
 | **Milestone 3** (`v2.8.0` + Hotfix `v2.8.1`) | Abyssal 3D Room, Shaders, Audio Engine & Landscape Resize Fix | ✅ Merged on `main`, tagged `v2.8.0` & `v2.8.1` (`vc21`) |
 | **Milestone 4a** (`v2.9.0`) | UI Modularization, Settings IA, Quality Presets, Volume Mixer & Controls (`refactor/settings-ia`) | ✅ Merged on `main`, tagged `v2.9.0` (`vc24`) |
-| **Milestone 4b** (`v2.9.1`) | Memory/Reset UX, `.zip` Portrait Pack Bridge & Daily Feel Polish (`feat/memory-reset-zip-polish`) | 🔜 Next Up *(Pre-Milestone Review Required · split `4b`/`4c` if needed)* |
+| **Milestone 4b** (`v2.9.1`) | Memory Accuracy, Offline Opt-In, Granular Reset, `love` Tuning & `.zip` Portrait Pack Bridge (`feat/memory-reset-zip-bridge`) | 🔜 Next Up *(Pre-Milestone Review Completed)* |
+| **Milestone 4c** (`v2.9.2`) | Universal Draggable Sheets, Shortcuts/Quick Guide, Desk Tuck, Fluffy Steam, Adaptive Icon & 2-Tap Props (`feat/room-sheet-icon-polish`) | ⏳ Queued |
 | **Milestone 5a** (`v2.10.0`) | Character Studio v2: Multi-Provider Image Gen, `outfits[]` CRUD & Bio Card (`feat/character-studio-v2`) | ⏳ Queued |
 | **Milestone 5b** (`v2.10.1`) | Golden Hour / Robust Time System, Generic Schedule & Photo Mode (`feat/time-schedule-photo-mode`) | ⏳ Queued |
 | **Milestone 6** (`v2.11.0`) | Voice Library/TTS, Living Companion, Pomodoro & Guided Check-Ins (`feat/voice-living-pomodoro`) | ⏳ Queued |

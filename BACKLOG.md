@@ -72,26 +72,35 @@
 
 ---
 
-## Milestone 4b (`v2.9.1`) — `feat/memory-reset-zip-polish` *(Next Up · Pre-Milestone Review Required — split into `4b` & `4c` if > 4–5 cohesive items)*
+## Milestone 4b (`v2.9.1`) — `feat/memory-reset-zip-bridge` *(Next Up · Pre-Milestone Review Completed)*
 
 - [ ] **[P1 - Memory Accuracy] Auto-Memory Explicit Facts & Bilingual Self-Intro Safety Net**
-  - Tighten the `MEMORY RULE` prompt in `src/affective/chatMoodEngine.js` & `src/ui/modalsAndChatUI.js` to prioritize concrete enduring facts (name, nickname, preferences, studies/work, goals, pets) over fleeting meta-notes (`"user issued a challenge"`).
-  - Add a lightweight local bilingual EN/ID safety-net detector for explicit self-introductions (`"my name is ..."`, `"call me ..."`, `"nama aku ..."`, `"panggil aku ..."`).
+  - Tighten the `MEMORY RULE` prompt in `src/affective/chatMoodEngine.js` & filter fleeting behavioral meta-notes (`"user issued a challenge"`, `"user greeted..."`) so memories prioritize concrete enduring facts (name, nickname, preferences, studies/work, goals, pets).
+  - Run the local bilingual EN/ID safety-net detector (`"my name is ..."`, `"call me ..."`, `"nama aku ..."`, `"namaku ..."`, `"nama saya ..."`, `"panggil aku ..."`) in **both** full JSON and compact `[tag]` modes (updating prior name entries cleanly rather than duplicating).
 - [ ] **[P2 - Offline Memory] Optional Toggle to Save Offline Chats to History & Memory**
-  - Add an opt-in toggle **"Allow offline chats to save to chat history & memory"** (disabled by default to preserve `v2.4.0`'s safe default).
+  - Add an opt-in toggle **"Allow offline chats to save to chat history & memory"** inside `⚙️ Settings → Memory & Data` (OFF by default to preserve `v2.4.0`'s safe default; when ON, offline turns persist to `chatLog`/`chatHistory` and run `extractOfflineMemories`).
 - [ ] **[P2 - Reset UX] Granular Customizable Reset Checklist**
-  - Replace all-or-nothing reset inside the new **Memory / Backup** settings tab with a customizable checklist: **Chat History**, **Long-Term Memories**, **Mood/Affective State**, **Room/Schedule State**, **Custom Portraits/Voices**, or **All Data**, scoped to **Current Character** vs. **All Characters / Everything**.
+  - Replace all-or-nothing reset inside `⚙️ Settings → Memory & Data` with a customizable checklist: **Chat History**, **Long-Term Memories**, **Mood/Affective State**, **Room/Schedule State**, **Custom Portraits/Voices**, or **All Data**, scoped to **Current Companion** vs. **All Companions / Everything**.
 - [ ] **[P2 - Affective Tuning] Tone Down Plutchik `love` Threshold**
-  - Adjust Plutchik `love` activation threshold so polite chat does not escalate to `love` prematurely.
+  - Raise the `love` (`joy + trust`) dyad floor in `src/affective/affectiveEngine.js` (`moodToExpressionKey` & prompt guidance) above Alice's baseline (`joy >= 0.68 && trust >= 0.72`) so polite `"thanks!"` stays `warm`/`happy`/`serenity` instead of jumping prematurely to `love`.
 - [ ] **[P0 Bridge - Packaging] `.zip` Generated Portrait Pack Export & Import *(80/20 Bridge)***
-  - Export/import generated expression portraits in an uncompressed `STORE`-mode `.zip` pack (zero wasted CPU/RAM since WebP is already compressed), routing APK saves through `AndroidBridge` to `Downloads/AliceStudyRoom/`.
-  - *Strategic Value:* Immediately unblocks generating custom character expressions free in Gemini Canvas and dropping them straight into the Android APK while full multi-provider Image Gen APIs wait cleanly for Milestone 5a.
-- [ ] **[P2 - Daily Feel, Icon & Prop Polish]** *(Candidate for Milestone `4c` split during Pre-Milestone Review)*
-  - **Waist/Abdomen Desk Tuck + Chair & Orbit Polish:** Soft bottom-edge portrait feathering + desk chair clearance + 3D Alice orbit camera polish (verify portrait Y-anchor tuck in **both** portrait and universal side-by-side landscape modes).
-  - **Pre-Abyssal Fluffy Coffee Steam:** Restore the soft fluffy radial-cloud mug steam look & billowing tap-puff using a zero-GC pre-allocated cloud texture/pool.
-  - **Android Adaptive Icon:** Fix Samsung One UI squircle crop and move the app icon off Alice's face to a neutral cozy brand emblem.
-  - **2-Tap Laptop & Book Prop Interaction Framework:** Replace simple voice stubs with a clean 2-tap framework ready for Milestone 6 Pomodoro wiring.
-  - **End-User Quick Guide:** First-run dismissible tips / static Quick Guide card covering controls & hidden prop interactions.
+  - Build a zero-dependency uncompressed `STORE`-mode `.zip` packer/unpacker (`src/character/portraitPackZip.js`, CRC32, zero wasted CPU/RAM on pre-compressed WebP) exposed in the `👩🏻 Character` sheet & `Memory & Data` tab, plus native `AndroidBridge.saveZipToDownloads()` + `.zip` chooser support in `MainActivity.java` (`Downloads/AliceStudyRoom/`).
+  - *Strategic Value:* Immediately unblocks generating custom character expressions free in Gemini Canvas (`.html`), exporting `.zip`, and importing straight onto a companion in the Android APK with `"Generated ✓"` status and zero API calls.
+
+---
+
+## Milestone 4c (`v2.9.2`) — `feat/room-sheet-icon-polish` *(Queued · Pre-Milestone Review Required)*
+
+- [ ] **[P2 - Sheet UX] Universal Draggable Bottom/Side Sheets**
+  - Extract `#chat-drag-handle`'s `rAF` free-drag + tap-to-cycle resize behavior into a shared `bindResizableSheet()` helper so **all** non-modal sheets (`Chat`, `Character`, and `Room`) resize dynamically in portrait & landscape.
+- [ ] **[P2 - Desktop & Onboarding UX] Expanded Desktop Keyboard Shortcuts + End-User Quick Guide**
+  - Add non-conflicting shortcuts (`P` Selfie + `Space` shutter, `C` Chat / `/` focus input, `K` Character, `O` Room, `,` Settings, `L` Lamp, `F` Fairy Lights, `N` Rain, `V` Voice mute, `?` Quick Guide) paired with a dismissible first-run / `?` **End-User Quick Guide** card covering controls & hidden prop interactions.
+- [ ] **[P2 - Staging Polish] Waist/Abdomen Desk Tuck + Chair & Close-Up/Orbit Camera Framing**
+  - Soft bottom-edge portrait feathering + desk tuck + desk chair clearance + `Close-Up`/orbit camera framing polish (verified in **both** portrait and universal side-by-side landscape modes).
+- [ ] **[P2 - Visual Polish] Pre-Abyssal Fluffy Coffee Steam**
+  - Restore the soft fluffy radial-cloud mug steam look & billowing tap-puff using a zero-GC pre-allocated cloud texture/pool.
+- [ ] **[P2 - Mobile Polish & Study Prep] Android Adaptive Icon + 2-Tap Laptop & Book Framework**
+  - Fix Samsung One UI squircle crop with a neutral cozy study-room Adaptive Icon emblem, and replace simple Laptop/Book voice stubs with a clean 2-tap interaction framework ready for Milestone 6 Pomodoro wiring.
 
 ---
 
@@ -175,8 +184,6 @@
 > *Note: Earlier `v2.8.0` Idea Pool entries were triaged and promoted into Milestones `4a`–`7` per [`docs/audits/v2.8.0-audit.md`](./docs/audits/v2.8.0-audit.md).*
 
 - [ ] **[Major - Strategic]** Optional `"Sim Mode"` (more realistic person pacing/dynamics vs. study partner — parked for deep strategic reassessment).
-- [ ] **[Minor - Candidate for 4b/4c]** Universal Draggable Bottom/Side Sheets: extract `#chat-drag-handle`'s reusable `rAF` free-drag + tap-to-cycle resize behavior into a shared `bindResizableSheet()` helper so **all** non-modal sheets (`Chat`, `Character`, and `Room`) resize dynamically in portrait & landscape.
-- [ ] **[Minor - Candidate for 4b/5b]** Expanded Desktop Keyboard Shortcut Map (non-conflicting with `WASD`/`1-3`/`R`/`M`/`H`/`Esc`): `P` Selfie/Photo Mode (`Space` shutter), `C` Chat (`/` quick-focus input), `K` Character, `O` Room, `,` Settings, `L` Lamp, `F` Fairy Lights, `N` Rain cycle, `V` Voice mute, `?` Quick Guide — plus future slots reserved for `T` Pomodoro (M6) and `Q`/`E` Spot/Location cycle (M7/M8).
 - [ ] **[Minor - Candidate for 5a]** Add-Character Onboarding Guide + Exportable Starter Template & Alice Example Pack (pop-up setup guide when clicking **+ Add Companion**, plus 1-click export of a blank expression/voice prompt & filename template or Alice's pack as a working reference example for offline/manual creators).
 - [ ] **[Minor]** Custom ambient audio track file loading into the Lo-Fi player (deferred from Milestone 4a).
 - [ ] **[Minor]** Revisit Music vs. Voice volume contrast once the Unified Volume Mixer (Milestone 4a) & expanded Voice Library (Milestone 6) are live.
