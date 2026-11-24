@@ -97,6 +97,19 @@
 - **How you hit it:** Realizing you could delay full multi-provider Image Generation APIs on the APK if you first add **`.zip` Generated Portrait Pack Export/Import**—letting you generate expressions free in Gemini Canvas and drop them straight into your APK.
 - **The Rule:** When a big architectural feature is far away or complex, look for a small **bridge feature** (20% of the code that unlocks 80% of the daily user workflow immediately) and pull that bridge forward first.
 
+### 2.12 Multi-AI Governance: `AGENTS.md`, Single-Writer Lanes & Never Trust `exit 0` Summaries
+- **How you hit it:** Running parallel AI sessions across `alice-study-room` (Advisor vs. Coding session on `v2.8.1`) and your separate `Neo KP` manuscript project revealed two recurring multi-agent failure modes: agents drifting across file boundaries or branching off stale state, and plausible *"all checks passed (`exit 0`)"* reports hiding real defects (`v2.8.1`'s stale-branch Test 35 mismatch; `Neo KP`'s 5 citation/logic flaws).
+- **The Rule:**
+  1. Put a tiny ~30-line [`AGENTS.md`](../AGENTS.md) at the repo root assigning **Single-Writer Lanes** (one writer per file class, read-only auditors, Single-Responsibility doc ownership) so every AI session is disposable.
+  2. **Never trust self-reported `exit 0` summaries alone**—inspect actual `git diff`, branch ancestry (`git log --graph` vs. fresh `origin/main`), and live `npm test` output before merging.
+  3. Watch out for **"governance gravity"**: once your control contract is crisp, stop polishing process docs and ship real engineering work!
+
+### 2.13 Two-Bucket & Quota-Aware Tool Split (GitHub for Code, Drive Project for Private Assets)
+- **How you hit it:** Weighing how to use Google Drive's new **Projects** tab alongside GitHub without causing doc drift or burning Antigravity's tighter agentic quota on non-code creative prep.
+- **The Rule:** Split tools along a strict boundary with **zero overlap**:
+  - **GitHub + Antigravity** owns code, `tests/`, `AGENTS.md`, `CONTEXT.md`, `BACKLOG.md`, `docs/`, and Release binaries.
+  - **Gemini App + Google Drive Project** owns private secrets (`AliceStudyRoom-Signing/` keystore), raw character art, moodboards, QA screenshots, personal `.zip`/JSON backups, and creative non-code brainstorming—with superseded Drive media moved into an `_ARCHIVE/` subfolder so Drive AI retrieval never gets polluted by stale files.
+
 ---
 
 ## 3. Software Architecture & Data Design

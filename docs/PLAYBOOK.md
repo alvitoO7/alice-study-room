@@ -49,7 +49,8 @@ flowchart LR
 3. Run a 15-minute **`spike/`** if anything is visually or technically unproven.
 4. Write explicit **Exit Criteria (Definition of Done)** before coding starts.
 
-### Beat 1 — Branch & Your 4-Line Spec
+### Beat 1 — Sync `main`, Branch & Write Your 4-Line Spec
+*(Always sync first so parallel sessions never branch off stale history: `git fetch origin && git checkout main && git pull --ff-only origin main`.)*
 *(Growth habit: try drafting the 4-Line Spec yourself first, then have an advisor review it!)*
 - **Goal:** *(1 sentence — what should the user see or feel?)*
 - **Saved Data:** *(what stays compatible/saved under `characterId`?)*
@@ -57,18 +58,18 @@ flowchart LR
 - **Done Check:** *(automated tests + PC & phone checks = Exit Criteria)*
 
 ### Beat 2 & 3 — Build, Real-Device Test, Triage & Stabilize
-- Check `npm test` + `git diff --stat`, then test the versioned `.html` (PC Chrome `F12`) and `.apk` (Android phone).
+- Check `npm test` + real `git diff --stat` + branch ancestry (`git log --graph` — never rely solely on an agent's summary!), then test the versioned `.html` (PC Chrome `F12`) and `.apk` (Android phone).
 - **Triage strictly:**
   - **Release Blocker** (breaks existing functionality, loses data, or regresses the current branch) → fix in a **Stabilization Pass** on the current branch.
   - **Anything else** (new feature, cosmetic idea, pre-existing wish) → park in **`BACKLOG.md` → `Idea Pool`** tagged **Minor** or **Major**.
 - Stop stabilizing the instant every **Exit Criterion** is checked off!
 
-### Beat 4 — Merge, Tag, Publish Release & Push
+### Beat 4 — Sync `main`, Merge, Tag, Publish Release & Push
 ```text
 Looks good! All Exit Criteria are met. Please:
-1. Confirm `npm test` is 100% green and final versioned artifacts (`vX.Y.Z` / `vcN`) are built.
-2. Merge this branch into `main`, create & push the release tag (`git push --tags`), publish a GitHub Release attaching the `.apk` and `.html` as permanent download archives, and delete the finished branch.
-3. Update `CONTEXT.md` and `BACKLOG.md` (including any new Idea Pool entries) and push to GitHub.
+1. Sync with latest `origin/main` first (`git fetch origin && git checkout main && git pull --ff-only origin main`), merge this branch into `main`, and confirm `npm test` is 100% green on the merged `main` with final versioned artifacts (`vX.Y.Z` / `vcN`) built.
+2. Create & push the annotated release tag (`git push origin main --tags`), publish a GitHub Release attaching the `.apk` and `.html` as permanent download archives, and delete the finished branch (locally and on `origin`).
+3. Update `CONTEXT.md` (Active Build & index status) and `BACKLOG.md` (checkboxes + any new Idea Pool entries) and push to GitHub.
 ```
 > *Release Upload Tip:* If `gh release create` hits an `HTTP 401` proxy error on `uploads.github.com` inside the VM, drag-and-drop the `.apk` and `.html` onto the GitHub web Release page manually (15 seconds).
 
@@ -79,12 +80,15 @@ Looks good! All Exit Criteria are met. Please:
 
 ---
 
-## 3. Current Milestone Status Snapshot
-
-- **Milestone 1 (`v2.6.2`)** — Modular Foundation ✅ *Merged on `main`, tagged `v2.6.2-checkpoint-a`*
-- **Milestone 2 (`v2.7.1-beta`)** — Affective Core, 1-Photo Custom Characters & Mobile UX Fixes ✅ *Merged on `main`, tagged `v2.7.0` & `v2.7.1-beta`*
-- **Milestone 3 (`v2.8.0` / `vc20`, `38/38` tests) + Hotfix `v2.8.1` (`vc21`, `39/39` tests)** — Abyssal 3D Room, Shaders, Audio Engine & Landscape Resize Fix ✅ *Merged on `main`, tagged `v2.8.0` & `v2.8.1` with `.apk` + `.html` archived on GitHub Releases*
-- **Next Up — Milestone 4a (`v2.9.0` · `refactor/settings-ia`):** Step 1: split `public/index.html` (`1,462 / 1,500`), `src/ui/roomAndStudioUI.js` (`1,366 / 1,500`), and `src/ui/eventBindings.js` (`1,330 / 1,500`), then ship 4-category Settings IA, Graphics Quality presets, Volume Mixer, Draggable Chat Handle & Desktop Keyboard Controls.
+## 3. Where Live State & Assets Live (Two-Bucket, Quota-Aware Split)
 
 > [!TIP]
-> **Single Source of Truth:** All granular Milestone task lists and the unassigned `## Idea Pool` live strictly in your GitHub repo's **[`BACKLOG.md`](../BACKLOG.md)**—never duplicated here.
+> **Zero Duplicate State:** This Playbook never duplicates live version numbers or task lists.
+> - **Current Active Build & Guardrails:** [`CONTEXT.md`](../CONTEXT.md)
+> - **Live Milestone Queue & `## Idea Pool`:** [`BACKLOG.md`](../BACKLOG.md)
+> - **Multi-AI Single-Writer Lanes:** [`AGENTS.md`](../AGENTS.md)
+
+| Bucket / Platform | Use It For (Quota-Smart Split) | Never Put Here |
+| :--- | :--- | :--- |
+| **GitHub + Antigravity** *(Code & Engineering Hub)* | Source code, `tests/`, APK/HTML builds, `AGENTS.md`, `CONTEXT.md`, `BACKLOG.md`, `docs/`, and GitHub Release binaries | Private signing keystores, API keys, raw photo dumps |
+| **Gemini App + Google Drive Project** *(Private Vault & Creative Prep)* | `AliceStudyRoom-Signing/` keystore, custom character reference photos, `.zip` portrait/voice packs, Adaptive Icon & Room v2 moodboards, QA screenshots, creative dialogue/bio drafting *(keep superseded media inside an `_ARCHIVE/` subfolder so Drive Gemini search stays clean)* | Copies of `CONTEXT.md`, `BACKLOG.md`, `docs/`, or app source code |

@@ -34,14 +34,14 @@ Every thorough audit checks these 6 pillars—never skip a pillar just because t
 - [ ] **Combinatorial Math Check:** For any upcoming asset/content feature, multiply the dimensions (`outfits × expressions × angles × spots`). If the number explodes, redesign before coding.
 
 ### Pillar D — Release & Repository Hygiene
-- [ ] **Branch Cleanliness:** Is `main` clean with zero lingering merged branches?
+- [ ] **Branch Cleanliness & Real Diff Verification:** Is `main` clean with zero lingering merged branches? Before merging any feature branch, did we verify actual `git diff`, branch ancestry (`git log --graph` against fresh `origin/main`), and live `npm test` rather than trusting a self-reported `exit 0` summary?
 - [ ] **Version & Archive Parity:** Do `package.json`, `AndroidManifest.xml` (`versionCode`), Git tags (`git tag -l`), and **GitHub Releases** (attached `.apk` + `.html`) all match?
 - [ ] **Signing Keystore:** Is the persistent Android keystore verified and safely backed up privately outside Git?
 
-### Pillar E — Single Source of Truth (Documentation Drift)
-- [ ] **Zero Split-Brain Docs:** Are [`CONTEXT.md`](../CONTEXT.md) and [`BACKLOG.md`](../BACKLOG.md) inside the GitHub repo 100% synchronized with recent decisions and test findings?
+### Pillar E — Single Source of Truth & Multi-AI Lane Hygiene
+- [ ] **Zero Split-Brain Docs:** Do [`AGENTS.md`](../AGENTS.md), [`CONTEXT.md`](../CONTEXT.md), [`BACKLOG.md`](../BACKLOG.md), and `docs/` respect Single-Responsibility ownership with zero duplicate task lists and zero repo doc copies drifting in Google Drive?
 - [ ] **No Dropped Items:** Were any previously agreed items accidentally overwritten or omitted during doc edits?
-- [ ] **Vocabulary Consistency:** Do all docs use the harmonized glossary in [`PLAYBOOK.md`](./PLAYBOOK.md) (**Milestone**, **Idea Pool**, **Release Blocker**, **Stabilization Pass**, **Exit Criteria**, **Spike**)?
+- [ ] **Vocabulary Consistency:** Do all docs use the harmonized glossary in [`PLAYBOOK.md`](./PLAYBOOK.md) (**Milestone**, **Idea Pool**, **Release Blocker**, **Stabilization Pass**, **Exit Criteria**, **Pre-Milestone Review**, **Post-Milestone Assessment**, **Spike**)?
 
 ### Pillar F — Roadmap & Dependency Sequencing
 - [ ] **Scope Ceiling:** Does the next Milestone contain **≤ 4–5 cohesive items**? (If `> 5`, split into `Xa` / `Xb`!)

@@ -1,15 +1,15 @@
 # Project Context & Standing Engineering Rules (`CONTEXT.md`)
 
 > **Instructions for any AI assistant opening this repository:**
-> Read this file first before proposing plans or writing code. Enforce every rule in **Sections 2 & 3** automatically, and update **Section 1 & Section 4** at the end of each completed milestone so the user never has to track state manually.
+> Start with [`AGENTS.md`](./AGENTS.md) (Single-Writer Lanes & mandatory `git pull` sync), then read this file before proposing plans or writing code. Enforce every rule in **Sections 2 & 3** automatically, and update **Section 1** + the **Section 4** status column at the end of each completed milestone.
 
 ---
 
 ## 1. Current Baseline & Canonical Repository
 
 - **Canonical Repo:** `alice-study-room` (`main` branch is the single source of truth; Milestones 1–3 + Hotfix `v2.8.1` completed, merged, and tagged on `main` through `v2.8.1`)
-- **Active Build:** `v2.8.1` (`Android versionCode 21` on `main`, `39/39` automated tests passing) · **Automated Tests:** `tests/evaluation.test.mjs` · **Full Backlog & Milestones 1–8 + Idea Pool:** [`BACKLOG.md`](./BACKLOG.md)
-- **Process, Learning & Audit Guides:** [`docs/PLAYBOOK.md`](./docs/PLAYBOOK.md) (workflow, glossary & Pre/Post-Milestone checklists) · [`docs/DEVELOPER_FIELD_GUIDE.md`](./docs/DEVELOPER_FIELD_GUIDE.md) (living engineering notebook — automatically append new real-world lessons!) · [`docs/AUDIT_GUIDE.md`](./docs/AUDIT_GUIDE.md) (read-only audit checklist & prompts) · Latest Audit: [`docs/audits/v2.8.0-audit.md`](./docs/audits/v2.8.0-audit.md)
+- **Active Build:** `v2.8.1` (`Android versionCode 21` on `main`, `39/39` automated tests passing) · **Automated Tests:** `tests/evaluation.test.mjs` · **Sole Live Task Queue & Idea Pool:** [`BACKLOG.md`](./BACKLOG.md)
+- **Governance, Process & Learning Guides:** [`AGENTS.md`](./AGENTS.md) (Single-Writer Lanes & doc ownership) · [`docs/PLAYBOOK.md`](./docs/PLAYBOOK.md) (workflow & glossary) · [`docs/DEVELOPER_FIELD_GUIDE.md`](./docs/DEVELOPER_FIELD_GUIDE.md) (living engineering notebook — auto-append new lessons!) · [`docs/AUDIT_GUIDE.md`](./docs/AUDIT_GUIDE.md) (read-only audit checklist & prompts) · Latest Audit: [`docs/audits/v2.8.0-audit.md`](./docs/audits/v2.8.0-audit.md)
 - **Deliverables (Versioned Outputs):**
   - Native Android APK: `dist/AliceStudyRoom-v<versionName>-vc<versionCode>.apk` (zero-CDN local bundle including `assets/www/src/**/*.js` + `AndroidBridge` for `SharedPreferences`, CORS-free `httpPostJsonAsync`, `MediaStore` selfie saving, `saveBackupJson` to `Downloads/AliceStudyRoom/`, multi-file image/audio/JSON picker; signed via persistent user-space keystore `~/.android/alice-study-room-debug.keystore` or `ANDROID_KEYSTORE_PATH`)
   - Portable Gemini Canvas / Web Single-File HTML: `dist/alice_study_room_v<versionName>.html` (`scripts/build-singlefile.mjs` + `scripts/bundle-modules.mjs`, `data-canvas-only="true"`)
@@ -70,18 +70,20 @@
 
 ---
 
-## 4. Harmonized Roadmap — Milestones 1–8
+## 4. Harmonized Roadmap Index — Milestones 1–8
 
-> See [`BACKLOG.md`](./BACKLOG.md) for detailed issue breakdowns and acceptance notes for every milestone, and [`docs/PLAYBOOK.md`](./docs/PLAYBOOK.md) / [`docs/AUDIT_GUIDE.md`](./docs/AUDIT_GUIDE.md) for Pre/Post-Milestone checklists.
-> **Standing Gate:** Every queued milestone (**Milestones 4a–8**) requires a **Pre-Milestone Review** (4-Line Spec, headroom check, and Exit Criteria) before implementation begins.
+> **Single Source of Truth:** All granular Milestone checklists, guardrails, and the unassigned `## Idea Pool` live exclusively in [`BACKLOG.md`](./BACKLOG.md)—never duplicated here.
+> **Standing Gate:** Every queued milestone (**Milestones 4a–8**) requires a **Pre-Milestone Review** ([`docs/PLAYBOOK.md`](./docs/PLAYBOOK.md) · [`docs/AUDIT_GUIDE.md`](./docs/AUDIT_GUIDE.md)) before branching.
 
-1. **Milestone 1 — Modularize `v2.6.2` (Checkpoint A · Completed & merged to `main`, tagged `v2.6.2-checkpoint-a`):** Split `public/index.html` into strictly acyclic `< 1,500`-line ES modules under `src/`, added zero-dep flat bundler `scripts/bundle-modules.mjs`, and established Drive-backed persistent APK signing.
-2. **Milestone 2 — Unified 37-Mood Affective Core & Mobile UX Polish (Checkpoint B + `v2.7.1-beta` · Completed & merged to `main`, tagged `v2.7.0` & `v2.7.1-beta`):** Always-on 37-expression pool + 13 voice clips, `characterId`-namespaced VAD/GEW + 8-axis Plutchik engine, bilingual EN+ID offline composer, custom 1-photo upload & isolation, native `Downloads/AliceStudyRoom/` JSON backup + compact clipboard JSON, keyboard-safe mobile chat scroll, and tolerant third-party API emotion-tag fallback.
-3. **Milestone 3 — Abyssal `v3` Engine Integration & Stabilization Pass (Checkpoint C · Completed & merged to `main`, tagged `v2.8.0` / `vc20`):** Enclosed 3D PBR room + GLSL Window Sky/Rain shader, Zero-Warp Single-Mesh 2.5D portrait shader, resizable `PortraitCacheManager` LRU with decoupled `generatedMap` source-of-truth & zero-API re-hydration, Canvas proxy model/429 resilience, 60 FPS fill-rate + Filmic HDR / `bypassHDR` / `Low-RAM` modes, Rhodes/Reverb/Foley audio, plus Stabilization Pass fixing mobile RAM, atomic swaps & outfit lag, cozy `0.85s` dorm reverb, rim-safe spread mug steam, curtain clearance & inward desk lamp, decoupled Rain vs Music audio + rainy overcast mood, alpha-aware 2.5D Alice hitbox, and mobile schedule ghost-click guard (`38/38` tests passing).
-4. **Milestone 4a (`v2.9.0`) — `refactor/settings-ia` *(Next Up · Pre-Milestone Review Required)*:** Step 1: split `public/index.html` (`1,461 → ~600` lines), `src/ui/roomAndStudioUI.js` (`1,366` lines), and watch/split `src/ui/eventBindings.js` (`1,330` lines); reorganize settings into 4 logical categories (Character, AI/APIs, Audio/Graphics, Memory/Backup); unify `HDR` + `Low-RAM` into Graphics Quality presets (`Auto / Lite / Balanced / Ultra`) + Telemetry HUD (`Key H`); Unified Volume Mixer (Music ON at 50% + Lo-Fi mood/channel selection); Draggable Chat Top Capsule Handle; Desktop Keyboard Controls.
-5. **Milestone 4b (`v2.9.1`) — `feat/memory-reset-zip-polish` *(Queued · Pre-Milestone Review Required — split `4b`/`4c` if needed)*:** Auto-memory explicit fact accuracy + bilingual EN/ID self-intro detector, optional offline-chat persistence toggle, granular customizable Reset checklist, Plutchik `love` threshold tuning, `.zip` Generated Portrait Pack Export/Import 80/20 bridge (Canvas → APK), plus daily feel/visual/icon/prop polish (waist/abdomen desk tuck + orbit polish, pre-Abyssal fluffy mug steam, Android Adaptive Icon, 2-tap Laptop & Book framework, End-User Quick Guide).
-6. **Milestone 5a (`v2.10.0`) — `feat/character-studio-v2` *(Queued · Pre-Milestone Review Required)*:** Decouple Image Generation provider/key from active Chat provider + manual multi-file expression pack uploads, per-character `outfits[]` schema (with `palette`, mirroring `Saved API Profiles` CRUD UX) → procedural SVG Outfit Picker icons + optional vision auto-describe (headgear + default Outfit 1), Grounded Character Bio Card / Fact Sheet, and full-character `.zip` bundle export/import.
-7. **Milestone 5b (`v2.10.1`) — `feat/time-schedule-photo-mode` *(Queued · Pre-Milestone Review Required)*:** Rename `"Weekend"` → `"Golden Hour"`, Robust Time System (4–5 lighting presets + Auto Real Clock vs. Lock Time reusing the single static shadow map), character-agnostic Weekly Schedule, and Photo Mode (`1× / 2× / 3×` quality tiers & framing controls, capped to `2×` on `Lite` / Low-RAM).
-8. **Milestone 6 (`v2.11.0`) — `feat/voice-living-pomodoro` *(Queued · Pre-Milestone Review Required)*:** Reusable Voice Preset Library (*Alice Female* + *Default Male*) + 37 vocal cues + optional non-blocking Full TTS, autonomous zero-API idle reactions + tiered Time-Away greetings + `0 ms` local Pass-1 Boot/Return Condition Awareness, and Offline Pomodoro + One-Tap Guided Check-Ins + exportable VAD mood log + live laptop study notes.
-9. **Milestone 7 (`v3.0.0`) — `feat/room-v2-multispot-affinity` *(Queued · Pre-Milestone Review Required)*:** Room v2 (Door + Balcony + layered 2.5D parallax exterior), Multi-Spot anchors (Desk / Window / Bed / Balcony — spike-first + 5–8 core expression cap), Affinity/Intimacy progression, and multi-angle/full-body camera framing spike.
-10. **Milestone 8 (`v3.1+`) — `feat/offline-pwa-worlds-litert` *(Queued · Pre-Milestone Review Required)*:** Offline-First PWA (Service Worker + Chrome Nano / WebLLM in `Lite` / Low-RAM), Connected-Node Multi-Location Worlds via `locationConfig` (Cozy Café + Sunlit Park/Courtyard with per-world acoustic reverb IR/ambient bed & clean `.dispose()` VRAM unloading), and native Android LiteRT-LM on-device LLM bridge.
+| Milestone | Scope Theme / Branch | Status |
+| :--- | :--- | :--- |
+| **Milestone 1** (`v2.6.2`) | Modular Foundation (`Checkpoint A`) | ✅ Merged on `main`, tagged `v2.6.2-checkpoint-a` |
+| **Milestone 2** (`v2.7.0`–`v2.7.1-beta`) | 37-Mood Affective Core, 1-Photo Custom Characters & Mobile UX | ✅ Merged on `main`, tagged `v2.7.0` & `v2.7.1-beta` |
+| **Milestone 3** (`v2.8.0` + Hotfix `v2.8.1`) | Abyssal 3D Room, Shaders, Audio Engine & Landscape Resize Fix | ✅ Merged on `main`, tagged `v2.8.0` & `v2.8.1` (`vc21`) |
+| **Milestone 4a** (`v2.9.0`) | UI Modularization, Settings IA, Quality Presets, Volume Mixer & Controls (`refactor/settings-ia`) | 🔜 Next Up *(Pre-Milestone Review Required)* |
+| **Milestone 4b** (`v2.9.1`) | Memory/Reset UX, `.zip` Portrait Pack Bridge & Daily Feel Polish (`feat/memory-reset-zip-polish`) | ⏳ Queued *(split `4b`/`4c` if needed)* |
+| **Milestone 5a** (`v2.10.0`) | Character Studio v2: Multi-Provider Image Gen, `outfits[]` CRUD & Bio Card (`feat/character-studio-v2`) | ⏳ Queued |
+| **Milestone 5b** (`v2.10.1`) | Golden Hour / Robust Time System, Generic Schedule & Photo Mode (`feat/time-schedule-photo-mode`) | ⏳ Queued |
+| **Milestone 6** (`v2.11.0`) | Voice Library/TTS, Living Companion, Pomodoro & Guided Check-Ins (`feat/voice-living-pomodoro`) | ⏳ Queued |
+| **Milestone 7** (`v3.0.0`) | Room v2 (Door/Balcony), Multi-Spot Anchors & Affinity (`feat/room-v2-multispot-affinity`) | ⏳ Queued |
+| **Milestone 8** (`v3.1+`) | Offline PWA/WebLLM, Connected-Node Multi-Worlds & Android LiteRT-LM (`feat/offline-pwa-worlds-litert`) | ⏳ Queued |
