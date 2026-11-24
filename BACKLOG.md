@@ -53,26 +53,26 @@
 
 ---
 
-## Milestone 4a (`v2.9.0`) — `refactor/settings-ia` *(Next Up · Pre-Milestone Review Required)*
+## Milestone 4a (`v2.9.0` / `vc24`) — `refactor/settings-ia` *(Completed & merged to `main`, tagged `v2.9.0`)*
 
-- [ ] **[P0 - Guardrail Prep (Step 1)] Modularize `public/index.html` & Oversized UI Modules**
-  - Split `public/index.html` (`1,461` → `~600` lines) and `src/ui/roomAndStudioUI.js` (`1,366` → 2 focused modules), and review/split `src/ui/eventBindings.js` (`1,330` lines) **first** so every UI file has safe headroom under the `< 1,500`-line guardrail before adding new controls.
-- [ ] **[P2 - UX] De-Duplicated Settings IA (3-Tab `⚙️ Settings` + `Character` Bottom Tab)**
-  - Rename `#bottom-nav` `"🔒 Face & Pack"` → **`"👩🏻 Character"`** (housing Companions, Outfits, 37-Pose Studio & Voice Pack, removing duplicate Voice Volume slider).
-  - Make top-right **`⚙️ Settings`** a clean **3-tab modal** (**`Audio & Graphics`**, **`AI & API`**, **`Memory & Data`** — zero hollow redirect tabs), strip redundant settings redirect buttons from `#sheet-room` and `#sheet-chat` (`🤖`), while keeping the quick `🧠` Memory pill in the Chat header.
-- [ ] **[P2 - Graphics UX] `Auto` Toggle + 3-Segment Quality Bar (`Auto / Lite / Balanced / Ultra`) & Upgraded Telemetry HUD**
-  - Model Graphics Quality (`Auto / Lite / Balanced / Ultra`) as a master **`Auto-Optimize (60 FPS)`** toggle above a 3-segment **`[ Lite | Balanced | Ultra ]`** bar (dimmed when `Auto` is ON while highlighting the active resolved tier).
-  - Add optional **Engine Telemetry HUD** (`Key H` / Settings toggle, OFF by default) showing FPS, avg + worst-spike `ms`, render resolution + DPR/MSAA, draw calls, live GPU `Tex/Geo` count, portrait LRU, and generated cache count.
-- [ ] **[P2 - Audio UX] Unified 4-Bus Volume Mixer (`Lo-Fi 85%` / `Voice 50%` Defaults) & Lo-Fi Channels**
-  - Add per-bus volume controls (**Lo-Fi Music** default ON at **`85%`**, **Rain / Atmosphere** `70%`, **Companion Voice** **`50%`**, **Prop Foley** `75%`) + **Lo-Fi mood/channel selection**.
-- [ ] **[P2 - Mobile & Landscape UX] Dynamic Draggable Chat Capsule Handle**
-  - Replace `⤢` with a clean text-free capsule handle (`#chat-drag-handle`): continuous free-height drag in portrait & free-width drag in landscape (throttled via `rAF`, RGBA italic text color with zero `opacity < 1` `backdrop-filter` flicker), plus tap-to-cycle presets (`Compact / Half / Full` in portrait; **`Narrow / Standard / Wide`** in landscape).
-- [ ] **[P2 - Desktop UX] Smooth `rAF`/`dt` Desktop Keyboard Controls**
-  - Continuous `dt`-damped `WASD` / Arrow orbit & `+/-` zoom via held-key `Set` inside `animate(dt)` (never choppy OS `keydown` repeat), cached `canvasRect` mouse orbit, plus `1`/`2`/`3` presets, `R` reset, `M` audio, `H` telemetry — strictly disabled while typing or inside open modals.
+- [x] **[P0 - Guardrail Prep (Step 1)] Modularize `public/index.html` & Oversized UI Modules**
+  - Split `public/index.html` (`1,461` → `649` lines), extracted `public/styles/app.css` (`656` lines) & `src/ui/secondaryModals.js` (`418` lines), split `src/ui/roomAndStudioUI.js` (`toastAndOverlaysUI.js`, `faceAndVoiceStudioUI.js`, `roomAndStudioUI.js`), `src/ui/eventBindings.js` (`settingsAndBackupBindings.js`, `eventBindings.js`), `src/ui/chatSheetLayout.js`, `src/audio/lofiChannels.js`, `src/scene/roomPresets.js`, and `src/scene/keyboardOrbit.js` so all 34 ES modules stay strictly acyclic and `< 1,200` lines each.
+- [x] **[P2 - UX] De-Duplicated Settings IA (3-Tab `⚙️ Settings` + `Character` Bottom Tab)**
+  - Renamed `#bottom-nav` `"🔒 Face & Pack"` → **`"👩🏻 Character"`** (housing Companions, Outfits, 37-Pose Studio & Voice Pack, removing duplicate Voice Volume slider).
+  - Made top-right **`⚙️ Settings`** a clean **3-tab modal** (**`Audio & GFX`** default, **`AI & API`**, **`Memory & Data`** — zero hollow redirect tabs), stripped redundant settings redirect buttons from `#sheet-room` and `#sheet-chat` (`🤖`), while keeping the quick `🧠` Memory pill in the Chat header.
+- [x] **[P2 - Graphics UX] `Auto` Toggle + 3-Segment Quality Bar (`Auto / Lite / Balanced / Ultra`) & Upgraded Telemetry HUD**
+  - Modeled Graphics Quality (`Auto / Lite / Balanced / Ultra`) as a master **`Auto-Optimize Quality (60 FPS)`** toggle above a 3-segment **`[ Lite | Balanced | Ultra ]`** bar (dimmed & disabled when `Auto` is ON while highlighting the active resolved tier).
+  - Added optional **Engine Telemetry HUD** (`Key H` / Settings toggle, OFF by default) showing FPS, avg + rolling 2s worst-spike `ms`, effective render resolution + DPR/MSAA, draw calls, live GPU `Tex/Geo` count, portrait LRU, and generated cache count.
+- [x] **[P2 - Audio UX] Unified 4-Bus Volume Mixer (`Lo-Fi 85%` / `Voice 50%` Defaults) & Lo-Fi Channels**
+  - Added per-bus volume controls (**Lo-Fi Music** default ON at **`85%`** with first-gesture autoplay safety, **Rain / Atmosphere** `70%`, **Companion Voice** **`50%`**, **Prop Foley** `75%`) + 5 procedural **Lo-Fi mood/channel selections**.
+- [x] **[P2 - Mobile & Landscape UX] Dynamic Draggable Chat Capsule Handle**
+  - Replaced `⤢` with a clean text-free capsule handle (`#chat-drag-handle`): continuous free-height drag in portrait & free-width drag in landscape (throttled via `rAF`, RGBA italic text color with zero `opacity < 1` `backdrop-filter` flicker, `contain: layout paint` on `#chat-messages`), plus tap-to-cycle presets (`Compact / Half / Full` in portrait; **`Narrow / Standard / Wide`** in landscape) and non-clipping flex compact mobile-landscape `#bottom-nav`.
+- [x] **[P2 - Desktop UX] Smooth `rAF`/`dt` Desktop Keyboard Controls**
+  - Continuous `dt`-damped `WASD` / Arrow orbit & `+/-` zoom via held-key `Set` inside `animate(dt)` (`src/scene/keyboardOrbit.js`) with `blur`/`visibilitychange` clearing, cached `canvasRect` mouse orbit, plus `1`/`2`/`3` presets, `R` reset, `M` audio, `H` telemetry — strictly disabled while typing or inside open modals.
 
 ---
 
-## Milestone 4b (`v2.9.1`) — `feat/memory-reset-zip-polish` *(Queued · Pre-Milestone Review Required — split into `4b` & `4c` if > 4–5 cohesive items)*
+## Milestone 4b (`v2.9.1`) — `feat/memory-reset-zip-polish` *(Next Up · Pre-Milestone Review Required — split into `4b` & `4c` if > 4–5 cohesive items)*
 
 - [ ] **[P1 - Memory Accuracy] Auto-Memory Explicit Facts & Bilingual Self-Intro Safety Net**
   - Tighten the `MEMORY RULE` prompt in `src/affective/chatMoodEngine.js` & `src/ui/modalsAndChatUI.js` to prioritize concrete enduring facts (name, nickname, preferences, studies/work, goals, pets) over fleeting meta-notes (`"user issued a challenge"`).

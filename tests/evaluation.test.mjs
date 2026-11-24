@@ -2744,10 +2744,10 @@ test('AbyssalLoFiAudioEngine uses cozy 0.7-1.0s dorm reverb, 5-8% voice wet, dec
   if (audio.rainStopTimer) clearTimeout(audio.rainStopTimer);
 });
 
-test('Milestone 4a pre-merge outputs (v2.9.0-beta.2 / vc23), extracted app.css, Milestones 1-8 docs & <1,200-line acyclic module graph', () => {
+test('Milestone 4a release outputs (v2.9.0 / vc24), extracted app.css, Milestones 1-8 docs & <1,200-line acyclic module graph', () => {
   // 1. Exact versioned build files exist
-  assert.equal(path.basename(distHtmlPath), 'alice_study_room_v2.9.0-beta.2.html');
-  assert.equal(path.basename(distApkPath), 'AliceStudyRoom-v2.9.0-beta.2-vc23.apk');
+  assert.equal(path.basename(distHtmlPath), 'alice_study_room_v2.9.0.html');
+  assert.equal(path.basename(distApkPath), 'AliceStudyRoom-v2.9.0-vc24.apk');
   assert.ok(fs.existsSync(distHtmlPath), 'versioned single-file HTML must exist');
   assert.ok(fs.existsSync(distApkPath), 'versioned signed APK must exist');
 
