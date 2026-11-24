@@ -462,17 +462,32 @@ export async function sendChatMessage(text) {
 
   appendChatMessage('model', parsed.reply, exprKey, isAICached ? null : exprKey, { isOffline: parsed.isFallback });
 
-  // Never save offline fallback replies (or their unanswered turn) into memory, chatHistory, or persisted chatLog
+  // Never save offline fallback replies unless opt-in allowOfflinePersistence is enabled
   if (!parsed.isFallback) {
-    const memCandidates = compactMode
-      ? extractOfflineMemories(trimmed)
-      : (parsed.newMemories || []);
+    const deterministicMems = extractOfflineMemories(trimmed);
+    const memCandidates = !compactMode
+      ? [...(parsed.newMemories || []), ...deterministicMems]
+      : deterministicMems;
     const savedNewMems = addMemories(memCandidates);
     if (savedNewMems.length > 0) {
       showToast(`🧠 Remembered: ${savedNewMems[0].text}`);
     }
     state.chatLog.push({ role: 'user', text: trimmed, exprKey: null, isOffline: false, ts: userTs });
     state.chatLog.push({ role: 'model', text: parsed.reply, exprKey, isOffline: false, ts: Date.now() });
+    if (state.chatLog.length > MAX_CHAT_LOG) state.chatLog = state.chatLog.slice(-MAX_CHAT_LOG);
+    state.chatHistory.push({ role: 'user', parts: [{ text: trimmed }] });
+    state.chatHistory.push({ role: 'model', parts: [{ text: parsed.reply }] });
+    state.chatHistory = getSanitizedChatHistory(state.chatHistory, MAX_CHAT_HISTORY);
+    state.lastVisitAt = new Date().toISOString();
+    saveSessionState();
+    updateMemoryBadgeUI();
+  } else if (state.allowOfflinePersistence) {
+    const savedNewMems = addMemories(extractOfflineMemories(trimmed));
+    if (savedNewMems.length > 0) {
+      showToast(`🧠 Remembered: ${savedNewMems[0].text}`);
+    }
+    state.chatLog.push({ role: 'user', text: trimmed, exprKey: null, isOffline: false, ts: userTs });
+    state.chatLog.push({ role: 'model', text: parsed.reply, exprKey, isOffline: true, ts: Date.now() });
     if (state.chatLog.length > MAX_CHAT_LOG) state.chatLog = state.chatLog.slice(-MAX_CHAT_LOG);
     state.chatHistory.push({ role: 'user', parts: [{ text: trimmed }] });
     state.chatHistory.push({ role: 'model', parts: [{ text: parsed.reply }] });
@@ -917,6 +932,15 @@ export function renderMemoryModal() {
   const track = document.getElementById('memory-toggle-track');
   if (toggleBtn) toggleBtn.setAttribute('aria-checked', String(state.memoryEnabled));
   if (track) track.classList.toggle('on', state.memoryEnabled);
+
+  const offlineBtn = document.getElementById('btn-toggle-offline-persist');
+  const offlineTrack = document.getElementById('offline-persist-track');
+  const offlineOn = Boolean(state.allowOfflinePersistence);
+  if (offlineBtn) offlineBtn.setAttribute('aria-checked', String(offlineOn));
+  if (offlineTrack) offlineTrack.classList.toggle('on', offlineOn);
+
+  const scopeNameEl = document.getElementById('reset-scope-current-name');
+  if (scopeNameEl) scopeNameEl.textContent = `Current Companion (${charName})`;
 
   const headingEl = document.getElementById('memory-list-heading');
   if (headingEl) headingEl.textContent = `What ${charName} Remembers`;

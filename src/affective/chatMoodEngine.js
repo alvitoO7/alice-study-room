@@ -14,6 +14,7 @@ import {
   selectRelevantMemories,
   formatTimeAway,
 } from '../character/statePersistence.js';
+import { filterEnduringMemories } from '../character/memoryAndResetUtils.js';
 import { analyzeUserAffect } from './vadLexicon.js';
 import {
   createInitialAffectiveState,
@@ -370,11 +371,11 @@ export function buildFullSystemPrompt({
   const memorySection = memoryBlock ? `\n${memoryBlock}\n` : '';
   const customSection = customNote ? `\nUSER CUSTOM INSTRUCTIONS: ${customNote}\n` : '';
   const memoryRule = memoryEnabled
-    ? `MEMORY RULE: Include "new_memories" as an array of 0-2 concise third-person facts ONLY if the user just shared a lasting personal detail (name, major/job, exams/goals, hobbies, favorites, pets, or meaningful life event) not already in your long-term memories. Return [] for casual banter.`
+    ? `MEMORY RULE: Include "new_memories" as an array of 0-2 concise enduring third-person facts ONLY if the user just shared a lasting personal detail (name, major/job, exams/goals, hobbies, favorites, pets, or meaningful life event) not already in your long-term memories. NEVER log fleeting turn meta-notes (e.g. "user greeted Alice", "user issued a challenge", "user asked a question"). Return [] for casual banter.`
     : `MEMORY RULE: Return "new_memories": [].`;
 
   return `You are ${name}, ${persona}.${timeLine}${roomLine}${moodGuidance}${memorySection}${customSection}
-IMPORTANT EMOTIONAL RANGE RULE: Do NOT hover on "warm" or "serenity" or stay flatly polite. React authentically across all 37 expressions (5 Signature Desk Poses: warm, happy, cozy, thinking, excited + 32 Plutchik emotions).
+IMPORTANT EMOTIONAL RANGE RULE: Do NOT hover on "warm" or "serenity" or stay flatly polite. React authentically across all 37 expressions (5 Signature Desk Poses: warm, happy, cozy, thinking, excited + 32 Plutchik emotions). Reserve "love" ONLY for genuinely heartfelt, deeply affectionate, or tender romantic moments—use "warm", "happy", or "trust" for ordinary kindness or thanks.
 ${memoryRule}
 Output ONLY a single valid JSON object starting with { and ending with } (no markdown fences, no text before {). Optionally include "user_vad":{"valence":-1..1,"arousal":-1..1,"control":-1..1,"gew_tag":"word"} if the user used sarcasm or subtle subtext:
 { "expression": one of (${allowedExprKeys.join(' | ')}), "reply": "2-3 concise, expressive natural sentences matching the chosen emotion.", "new_memories": [] }`;
@@ -412,7 +413,7 @@ export function buildCompactSystemPrompt({
   if (customNote) {
     lines.push(`Note: ${String(customNote).trim().slice(0, 72)}.`);
   }
-  lines.push('Start reply with [emotion] (e.g. [joy], [cozy], [thinking], [annoyance], [sadness], [surprise], [trust], [optimism], [love], [fear], [disgust]), then 1-2 natural sentences.');
+  lines.push('Start reply with [emotion] (e.g. [joy], [cozy], [thinking], [annoyance], [sadness], [surprise], [trust], [optimism], [fear], [disgust]; reserve [love] for truly heartfelt/affectionate moments), then 1-2 natural sentences.');
   return lines.join('\n');
 }
 
@@ -471,7 +472,7 @@ export function parseChatReply(raw, userText, apiFailed = false, options = {}) {
         const obj = JSON.parse(clean);
         if (obj?.reply && String(obj.reply).trim()) {
           const newMemories = Array.isArray(obj.new_memories)
-            ? obj.new_memories.map((m) => sanitizeMemoryText(m)).filter((m) => m.length >= 3).slice(0, 2)
+            ? filterEnduringMemories(obj.new_memories).slice(0, 2)
             : [];
           // Strip any stray [emotion] tag the model also put inside obj.reply
           const strippedReply = extractAndStripEmotionTag(String(obj.reply).trim(), valid);

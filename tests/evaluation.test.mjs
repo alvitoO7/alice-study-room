@@ -37,6 +37,8 @@ const PURE_LOGIC_MODULES = [
   path.join(rootDir, 'src', 'character', 'aliceCatalog.js'),
   path.join(rootDir, 'src', 'ui', 'chatSheetLayout.js'),
   path.join(rootDir, 'src', 'scene', 'keyboardOrbit.js'),
+  path.join(rootDir, 'src', 'character', 'memoryAndResetUtils.js'),
+  path.join(rootDir, 'src', 'character', 'portraitPackZip.js'),
   path.join(rootDir, 'src', 'character', 'statePersistence.js'),
   path.join(rootDir, 'src', 'character', 'portraitPipeline.js'),
   path.join(rootDir, 'src', 'character', 'portraitStore.js'),
@@ -162,6 +164,9 @@ function loadRealAppHelpers({
       querySelectorAll: () => [],
     },
     console,
+    TextEncoder,
+    TextDecoder,
+    Buffer,
     __appliedTextures: [],
   };
 
@@ -285,6 +290,21 @@ function loadRealAppHelpers({
       CHARACTERS_STORAGE_KEY,
       SESSION_STORAGE_KEY,
       MEMORY_STORAGE_KEY,
+      createDefaultSessionSlice,
+      buildSessionPayload,
+      migrateSessionPayload,
+      filterEnduringMemories,
+      applyEnduringMemories,
+      buildResetScopePlan,
+      executeGranularResetState,
+      encodeStoreZip,
+      decodeZipEntries,
+      embedZipInPngCard,
+      extractZipFromPngCard,
+      encodePackClipboardText,
+      decodePackClipboardText,
+      detectAndUnpackPortraitContainer,
+      sanitizeZipEntryName,
       SAFE_CLIPBOARD_BACKUP_BYTES,
       storageGet,
       storageSet,
@@ -2744,10 +2764,10 @@ test('AbyssalLoFiAudioEngine uses cozy 0.7-1.0s dorm reverb, 5-8% voice wet, dec
   if (audio.rainStopTimer) clearTimeout(audio.rainStopTimer);
 });
 
-test('Milestone 4a release outputs (v2.9.0 / vc24), extracted app.css, Milestones 1-8 docs & <1,200-line acyclic module graph', () => {
+test('Milestone 4b beta outputs (v2.9.1-beta / vc25), extracted app.css, Milestones 1-8 docs & <1,200-line acyclic module graph', () => {
   // 1. Exact versioned build files exist
-  assert.equal(path.basename(distHtmlPath), 'alice_study_room_v2.9.0.html');
-  assert.equal(path.basename(distApkPath), 'AliceStudyRoom-v2.9.0-vc24.apk');
+  assert.equal(path.basename(distHtmlPath), 'alice_study_room_v2.9.1-beta.html');
+  assert.equal(path.basename(distApkPath), 'AliceStudyRoom-v2.9.1-beta-vc25.apk');
   assert.ok(fs.existsSync(distHtmlPath), 'versioned single-file HTML must exist');
   assert.ok(fs.existsSync(distApkPath), 'versioned signed APK must exist');
 
@@ -2768,6 +2788,10 @@ test('Milestone 4a release outputs (v2.9.0 / vc24), extracted app.css, Milestone
   const apkAscii = fs.readFileSync(distApkPath).toString('latin1');
   assert.ok(apkAscii.includes('assets/www/styles/app.css'), 'APK bundles assets/www/styles/app.css');
   for (const rel of [
+    'src/character/memoryAndResetUtils.js',
+    'src/character/portraitPackZip.js',
+    'src/character/portraitPackBridge.js',
+    'src/character/statePersistence.js',
     'src/engine/portraitCacheManager.js',
     'src/engine/postProcessing.js',
     'src/engine/proceduralGeometry.js',
@@ -3775,6 +3799,168 @@ test('Milestone 4a Stabilization (v2.9.0-beta.2): Continuous free-drag chat, 3 l
     'shortcuts disabled while a dialog modal is open',
   );
 });
+
+test('Milestone 4b: bilingual EN/ID self-intro memories, in-place name update, and fleeting meta-note filtering', () => {
+  const { exports: ex } = loadRealAppHelpers();
+
+  // 1. Bilingual EN & ID self-intro extraction
+  assert.deepEqual(Array.from(ex.extractOfflineMemories('Hi Alice, my name is Alvito and I am studying Computer Science.')), [
+    "User's name is Alvito",
+    'User is studying Computer Science',
+  ]);
+  assert.deepEqual(Array.from(ex.extractOfflineMemories('Halo, nama aku Rina ya')), ["User's name is Rina"]);
+  assert.deepEqual(Array.from(ex.extractOfflineMemories('Namaku Budi, panggil aku Budi aja')), ["User's name is Budi"]);
+  assert.deepEqual(Array.from(ex.extractOfflineMemories('Nama saya Sari')), ["User's name is Sari"]);
+  assert.deepEqual(Array.from(ex.extractOfflineMemories('Panggil aku Alex')), ["User's name is Alex"]);
+
+  // 2. Fleeting turn meta-notes are filtered out
+  const filtered = Array.from(ex.filterEnduringMemories([
+    'User greeted Alice politely',
+    'User issued a challenge to Alice',
+    "User's name is Alvito",
+    'Alice replied warmly in this turn',
+    'User has a calculus exam on Friday',
+  ]));
+  assert.deepEqual(filtered, ["User's name is Alvito", 'User has a calculus exam on Friday']);
+
+  // 3. In-place name replacement rather than duplicating
+  let list = ex.applyEnduringMemories([], ["User's name is Alvito"]).memories;
+  assert.equal(list.length, 1);
+  assert.equal(list[0].text, "User's name is Alvito");
+  const updatedRes = ex.applyEnduringMemories(list, ["User's name is Alex"]);
+  assert.equal(updatedRes.memories.length, 1, 'updating name must replace in-place, not duplicate');
+  assert.equal(updatedRes.memories[0].text, "User's name is Alex");
+  assert.equal(updatedRes.updated.length, 1);
+
+  // 4. chatMoodEngine prompt rules forbid meta-notes and reserve [love]
+  const fullPrompt = ex.buildFullSystemPrompt({
+    profile: ex.createCharacterProfile({ id: 'alice', name: 'Alice' }),
+    affective: ex.createInitialAffectiveState(),
+    modeDesc: 'evening',
+    outfitDesc: 'red turtleneck',
+    memoryEnabled: true,
+  });
+  assert.ok(fullPrompt.includes('NEVER log fleeting turn meta-notes'), 'MEMORY RULE forbids fleeting meta-notes');
+  assert.ok(fullPrompt.includes('Reserve "love" ONLY for genuinely heartfelt'), 'prompt reserves love for heartfelt moments');
+});
+
+test('Milestone 4b: opt-in offline persistence defaults to false and gates offline chatLog/memory saving', () => {
+  const { exports: ex } = loadRealAppHelpers();
+
+  assert.equal(ex.state.allowOfflinePersistence, false, 'allowOfflinePersistence defaults to false');
+  const defSlice = ex.createDefaultSessionSlice();
+  assert.equal(defSlice.allowOfflinePersistence, false);
+
+  // When false, buildSessionPayload strips isOffline messages
+  ex.state.chatLog = [
+    { role: 'user', text: 'hi', exprKey: null, isOffline: false, ts: 1 },
+    { role: 'model', text: 'offline reply', exprKey: 'warm', isOffline: true, ts: 2 },
+  ];
+  ex.state.allowOfflinePersistence = false;
+  assert.equal(ex.buildSessionPayload().chatLog.length, 1);
+
+  // When true, buildSessionPayload keeps isOffline messages and persists the toggle
+  ex.state.allowOfflinePersistence = true;
+  const payload = ex.buildSessionPayload();
+  assert.equal(payload.allowOfflinePersistence, true);
+  assert.equal(payload.chatLog.length, 2);
+
+  const migrated = ex.migrateSessionPayload({ allowOfflinePersistence: true });
+  assert.equal(migrated.allowOfflinePersistence, true);
+
+  // modalsAndChatUI.js wires deterministic safety net in both online modes & respects allowOfflinePersistence
+  const chatUiSrc = fs.readFileSync(path.join(rootDir, 'src', 'ui', 'modalsAndChatUI.js'), 'utf8');
+  assert.ok(chatUiSrc.includes('state.allowOfflinePersistence'), 'modalsAndChatUI checks allowOfflinePersistence');
+  assert.ok(chatUiSrc.includes('deterministicMems = extractOfflineMemories(trimmed)'), 'safety net runs in online modes');
+});
+
+test('Milestone 4b: granular per-companion vs global Reset and tuned Plutchik love threshold', () => {
+  const { exports: ex } = loadRealAppHelpers();
+
+  // 1. Tuned Plutchik love threshold: resting/mild warmth (joy=0.60, trust=0.65) must NOT trigger love
+  const mildWarmth = { ai_internal_mood: { joy: 0.60, trust: 0.65, fear: 0.05, surprise: 0.05, sadness: 0.05, disgust: 0.02, anger: 0.02, anticipation: 0.25 } };
+  assert.notEqual(ex.moodToExpressionKey(mildWarmth), 'love', 'ordinary kindness/thanks must not trigger love');
+
+  // Deep heartfelt affection (joy=0.72, trust=0.76) triggers love
+  const heartfelt = { ai_internal_mood: { joy: 0.72, trust: 0.76, fear: 0.05, surprise: 0.05, sadness: 0.05, disgust: 0.02, anger: 0.02, anticipation: 0.20 } };
+  assert.equal(ex.moodToExpressionKey(heartfelt), 'love', 'genuinely high joy+trust triggers love');
+
+  // 2. Granular Reset: current companion only leaves other companions intact
+  const custom = ex.createCustomCharacterSlot({ name: 'Maya', archetype: 'calm_counselor' });
+  ex.switchCharacter('alice');
+  ex.addMemories(["User's name is Alvito"], { respectToggle: false });
+  ex.state.chatLog = [{ role: 'user', text: 'hello alice', exprKey: null, isOffline: false, ts: 1 }];
+  ex.switchCharacter(custom.profile.id);
+  ex.addMemories(["Maya's favorite tea is matcha"], { respectToggle: false });
+  ex.state.chatLog = [{ role: 'user', text: 'hello maya', exprKey: null, isOffline: false, ts: 2 }];
+
+  const resCurrent = ex.executeGranularResetState({
+    scope: 'current',
+    targets: { chat: true, memories: false, mood: false, room: false, assets: false },
+  });
+  assert.equal(resCurrent.plan.scope, 'current');
+  assert.equal(ex.state.chatLog.length, 0, 'Maya chat cleared');
+  assert.equal(ex.state.memories.length, 1, 'Maya memories preserved when memories unchecked');
+  ex.switchCharacter('alice');
+  assert.equal(ex.state.chatLog.length, 1, 'Alice chat untouched by current-companion reset');
+
+  // Global full reset removes custom companions and restores Alice
+  const resAll = ex.executeGranularResetState({
+    scope: 'all',
+    targets: { chat: true, memories: true, mood: true, room: true, assets: true },
+  });
+  assert.equal(resAll.plan.isFullGlobalReset, true);
+  assert.equal(ex.listCharacterProfiles().length, 1);
+  assert.equal(ex.getActiveCharacterId(), 'alice');
+  assert.equal(ex.state.memories.length, 0);
+});
+
+test('Milestone 4b: zero-dep ZIP STORE, PNG alPk Card, ALICEPACK1 clipboard bridge & MainActivity.saveZipToDownloads', async () => {
+  const { exports: ex } = loadRealAppHelpers();
+
+  const manifestObj = { format: 'alice-portrait-pack-v1', characterName: 'Alice', poseCount: 1 };
+  const sampleImgBytes = new Uint8Array([0x52, 0x49, 0x46, 0x46, 1, 2, 3, 4]);
+  const zipBytes = ex.encodeStoreZip([
+    { name: 'manifest.json', data: JSON.stringify(manifestObj) },
+    { name: 'portraits/red/warm.webp', data: sampleImgBytes },
+  ]);
+
+  // 1. Direct .zip unpack round-trip
+  const unpackedZip = await ex.detectAndUnpackPortraitContainer(zipBytes);
+  assert.equal(JSON.parse(new TextDecoder().decode(unpackedZip.get('manifest.json'))).characterName, 'Alice');
+  assert.deepEqual(Array.from(unpackedZip.get('portraits/red/warm.webp')), Array.from(sampleImgBytes));
+
+  // 2. PNG alPk Card round-trip (minimal valid PNG signature + IHDR + IEND)
+  const minimalPng = new Uint8Array([
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+    0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+    0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00,
+    0x1f, 0x15, 0xc4, 0x89,
+    0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+  ]);
+  const cardPng = ex.embedZipInPngCard(minimalPng, zipBytes);
+  const unpackedPng = await ex.detectAndUnpackPortraitContainer(cardPng);
+  assert.deepEqual(Array.from(unpackedPng.get('portraits/red/warm.webp')), Array.from(sampleImgBytes));
+
+  // 3. ALICEPACK1 clipboard round-trip
+  const clipText = ex.encodePackClipboardText(zipBytes);
+  assert.ok(clipText.startsWith('ALICEPACK1:'));
+  const unpackedClip = await ex.detectAndUnpackPortraitContainer(clipText);
+  assert.equal(unpackedClip.size, 2);
+
+  // 4. Path-traversal rejection
+  assert.throws(() => ex.sanitizeZipEntryName('../etc/passwd'), /Unsafe ZIP/);
+  assert.throws(() => ex.sanitizeZipEntryName('/abs/path.webp'), /Unsafe ZIP/);
+
+  // 5. AndroidBridge.saveZipToDownloads, Canvas Export JSON fallback, and Pack Card modal wiring
+  const mainActivityJava = fs.readFileSync(path.join(rootDir, 'android', 'java', 'com', 'alicestudyroom', 'app', 'MainActivity.java'), 'utf8');
+  assert.ok(mainActivityJava.includes('saveZipToDownloads(String base64Zip, String filename)'), 'MainActivity exposes saveZipToDownloads');
+  assert.ok(mainActivityJava.includes('Choose Portrait Pack (.zip / .png)'), 'MainActivity file chooser supports .zip/.png packs');
+  const settingsBindingsSrc = fs.readFileSync(path.join(rootDir, 'src', 'ui', 'settingsAndBackupBindings.js'), 'utf8');
+  assert.ok(settingsBindingsSrc.includes('if (isCanvasOnlyMode())'), 'Canvas Export JSON avoids dead <a download>');
+  assert.ok(publicAppSource.includes('id="pack-card-modal"'), 'Pack Card modal is bundled in app');
+});
+
 
 
 

@@ -302,13 +302,15 @@ export function moodToExpressionKey(aff, context = {}) {
     }
   }
 
-  // 2. Primary Dyad Check: adjacent Plutchik petals both >= 0.48 and within 0.16
+  // 2. Primary Dyad Check: adjacent Plutchik petals both >= 0.48 (love requires >= 0.68 joy & >= 0.70 trust) and within 0.16
   let bestDyad = null;
   let bestDyadScore = 0;
   for (const d of PLUTCHIK_DYADS) {
     const va = clamp01(mood[d.a] ?? 0);
     const vb = clamp01(mood[d.b] ?? 0);
-    if (va >= 0.48 && vb >= 0.48 && Math.abs(va - vb) <= 0.16) {
+    const minA = d.key === 'love' ? 0.68 : 0.48;
+    const minB = d.key === 'love' ? 0.70 : 0.48;
+    if (va >= minA && vb >= minB && Math.abs(va - vb) <= 0.16) {
       const pairAvg = (va + vb) * 0.5;
       if (top.val <= Math.max(va, vb) + 0.12 && pairAvg > bestDyadScore) {
         bestDyadScore = pairAvg;
@@ -366,7 +368,7 @@ export function translateAffectToDirectives(aff, profile = null, { maxDirectives
     directives.push('Speak tenderly with gentle empathy and unhurried listening.');
   }
 
-  if ((mood.trust ?? 0) >= 0.65 && (mood.joy ?? 0) >= 0.48) {
+  if ((mood.trust ?? 0) >= 0.72 && (mood.joy ?? 0) >= 0.68) {
     directives.push('Express genuine fondness, emotional closeness, and encouraging warmth.');
   } else if ((mood.anticipation ?? 0) >= 0.50) {
     directives.push('Keep forward momentum with curious, focused next-step energy.');

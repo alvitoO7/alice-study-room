@@ -578,6 +578,11 @@ export function bindEvents() {
 
   // Unified Back Handler (Keyboard Escape + Android Back) & Desktop Keyboard Controls
   const handleBackAction = () => {
+    const packCardModal = document.getElementById('pack-card-modal');
+    if (packCardModal && !packCardModal.classList.contains('hidden')) {
+      packCardModal.classList.add('hidden');
+      return true;
+    }
     const previewModal = document.getElementById('selfie-preview-modal');
     if (previewModal && !previewModal.classList.contains('hidden')) {
       closePreview();
