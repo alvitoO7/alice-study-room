@@ -29,3 +29,4 @@ Never branch off a stale local `main`. Never trust another agent's self-reported
 | [`docs/PLAYBOOK.md`](./docs/PLAYBOOK.md) | Harmonized vocabulary & Beat 0–5 workflow checklists | Live version numbers or duplicate task lists |
 | [`docs/DEVELOPER_FIELD_GUIDE.md`](./docs/DEVELOPER_FIELD_GUIDE.md) | Living engineering lessons (auto-append real-world lessons & push) | Active task queue |
 | [`docs/AUDIT_GUIDE.md`](./docs/AUDIT_GUIDE.md) | Read-only 6-Pillar audit checklist & prompts (`docs/audits/` archives) | Live task queue |
+| [`docs/QA_TESTING_GUIDE.md`](./docs/QA_TESTING_GUIDE.md) | 3-Layer Testing Pyramid, retraced bug→test ledger & 5-minute pre-merge real-device QA checklist | Live task queue or workflow glossary |
