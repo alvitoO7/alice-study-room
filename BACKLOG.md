@@ -175,6 +175,8 @@
 > *Note: Earlier `v2.8.0` Idea Pool entries were triaged and promoted into Milestones `4a`–`7` per [`docs/audits/v2.8.0-audit.md`](./docs/audits/v2.8.0-audit.md).*
 
 - [ ] **[Major - Strategic]** Optional `"Sim Mode"` (more realistic person pacing/dynamics vs. study partner — parked for deep strategic reassessment).
+- [ ] **[Minor - Candidate for 4b/4c]** Universal Draggable Bottom/Side Sheets: extract `#chat-drag-handle`'s reusable `rAF` free-drag + tap-to-cycle resize behavior into a shared `bindResizableSheet()` helper so **all** non-modal sheets (`Chat`, `Character`, and `Room`) resize dynamically in portrait & landscape.
+- [ ] **[Minor - Candidate for 4b/5b]** Expanded Desktop Keyboard Shortcut Map (non-conflicting with `WASD`/`1-3`/`R`/`M`/`H`/`Esc`): `P` Selfie/Photo Mode (`Space` shutter), `C` Chat (`/` quick-focus input), `K` Character, `O` Room, `,` Settings, `L` Lamp, `F` Fairy Lights, `N` Rain cycle, `V` Voice mute, `?` Quick Guide — plus future slots reserved for `T` Pomodoro (M6) and `Q`/`E` Spot/Location cycle (M7/M8).
 - [ ] **[Minor - Candidate for 5a]** Add-Character Onboarding Guide + Exportable Starter Template & Alice Example Pack (pop-up setup guide when clicking **+ Add Companion**, plus 1-click export of a blank expression/voice prompt & filename template or Alice's pack as a working reference example for offline/manual creators).
 - [ ] **[Minor]** Custom ambient audio track file loading into the Lo-Fi player (deferred from Milestone 4a).
 - [ ] **[Minor]** Revisit Music vs. Voice volume contrast once the Unified Volume Mixer (Milestone 4a) & expanded Voice Library (Milestone 6) are live.
