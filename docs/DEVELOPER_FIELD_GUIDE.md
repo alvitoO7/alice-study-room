@@ -232,7 +232,7 @@
   3. **Selfie download on Android Gemini mobile app:** Because the host Android WebView lacks a `DownloadListener`, `<a href="data:..." download>` works on Desktop Canvas yet fails on the mobile app.
 - **The Rule:**
   1. For `execCommand('copy')` fallbacks, **never** select inside a `display: none` or `visibility: hidden` ancestor—use a visible textarea in the active modal (or a temporary `position: fixed; left: -9999px; opacity: 0` element on `document.body`) synchronously inside the user tap, and verify non-empty selection.
-  2. Keep individual Android clipboard payloads strictly **`≤ 90–100 KB` characters** (re-encoding transparent cutouts compactly and auto-splitting into `Part 1..N` *only* when a giant pack exceeds that ceiling).
+  2. Keep individual mobile clipboard chunks **`≤ 48 KB` characters** (below Gboard/Samsung Keyboard's `64 KB` single-clip truncation limit). When auto-splitting large packs (`ALICEPACK1P`), use a **deterministic hash `packId`** (never `Math.random()` across separate buttons!), split headers before Base64 matching so concatenated pastes never swallow the next header, and **accumulate parts in memory** on every paste rather than overwriting the textarea.
   3. Keep `data:` `<a download>` active on desktop while routing mobile WebView selfies through `AndroidBridge` → `navigator.share({ files })` → **`✨ Clean Frame`** (1-tap UI-free fullscreen framing for native screenshots).
 
 
