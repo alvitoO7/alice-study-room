@@ -83,11 +83,15 @@
   - Replace all-or-nothing reset inside `⚙️ Settings → Memory & Data` with a customizable checklist: **Chat History**, **Long-Term Memories**, **Mood/Affective State**, **Room/Schedule State**, **Custom Portraits/Voices**, or **All Data**, scoped to **Current Companion** vs. **All Companions / Everything**.
 - [ ] **[P2 - Affective Tuning] Tone Down Plutchik `love` Threshold**
   - Raise the `love` (`joy + trust`) dyad floor in `src/affective/affectiveEngine.js` (`moodToExpressionKey` & prompt guidance) above Alice's baseline (`joy >= 0.68 && trust >= 0.72`) so polite `"thanks!"` stays `warm`/`happy`/`serenity` instead of jumping prematurely to `love`.
-- [ ] **[P0 Bridge - Packaging] `.zip` Portrait Pack Bridge + Clean Gemini Canvas Export Card *(80/20 Bridge)***
+- [ ] **[P0 Bridge - Packaging] `.zip` Portrait Pack Bridge, `data:` Desktop Canvas Downloads & Mobile Clipboard Bridge**
   - Build a zero-dependency uncompressed `STORE`-mode `.zip` packer/unpacker (`src/character/portraitPackZip.js`, CRC32) + native `AndroidBridge.saveZipToDownloads()` + `.zip`/`.png` chooser support in `MainActivity.java` (`Downloads/AliceStudyRoom/`).
-  - **Clean Gemini Canvas `<iframe sandbox>` Bridge** *(since Google omits `allow-downloads` on Canvas iframes, blocking `<a download>` for `.json` & `.zip`; measured cutout WebPs are only `11–14 KB` each = `~85 KB` Quick-5 / `~570 KB` Full-37!)*:
-    1. **JSON Backup in Canvas (`isCanvasOnlyMode()`):** Clicking `⬇ Export JSON` copies compact JSON to clipboard in **1 tap** and opens the paste drawer with a clear toast.
-    2. **Clean 1-Modal Canvas Pack Export (SillyTavern-style Character Card `.png` + 1-Tap Copy):** In Canvas mode, `Export Pack` opens a clean preview card (matching Selfie Preview UX): **Right-Click / Long-Press → "Save Image"** saves **one `.png` Character Card** (`alPk` PNG chunk holding the `.zip` bytes, accepted directly by `⬆ Import Pack`), **or 1-tap `📋 Copy Pack` → 1-tap `📥 Paste Pack`** (no multi-part splitting needed!).
+  - **Desktop Canvas (`data:` `<a download>`) + Mobile Gemini WebView Bridge:**
+    1. Trigger **`data:application/json;base64,...`** and **`data:application/zip;base64,...`** `<a download>` (avoiding `blob:null/...` opaque-origin drops so Desktop Gemini Canvas downloads immediately just like Selfie!) **and** simultaneously copy/populate clipboard fallback for mobile in-app WebViews lacking `DownloadListener`.
+    2. Fix `copyTextWithFallback` (never select hidden `display: none` inputs) + compact `≤ 90 KB` WebP clipboard pack (`ALICEPACK1` / auto-split `ALICEPACK1P` only above `90 KB`) + Pack Card `.png` (`alPk` chunk) + **`✨ Clean Frame`** Selfie mode for mobile Gemini WebView.
+- [ ] **[P0 - AI & Character Unification] Unified HTML/APK AI Settings (With Canvas Fallback), Decoupled Chat vs. Image Provider & Slot-First Companion Creation**
+  - Unify standalone `.html` and `.apk` `AI & API` Settings (removing `data-canvas-only` UI lockouts so `.html` supports full API Profiles, OpenAI/OpenRouter/Groq/Claude/Ollama, and custom keys, while automatically falling back to Gemini Canvas runtime when Gemini key is blank).
+  - **Decouple Chat (Text) Provider from Portrait Image Provider** (`Gemini` multimodal Face Lock, `OpenAI / OpenRouter / Custom Image API` via `/images/generations` & multimodal `/chat/completions`, or `Off`) so users can chat on any text provider while generating portraits via Gemini API, Gemini Canvas fallback, or an OpenAI/OpenRouter image model.
+  - Allow creating **Companion Slots first without requiring a photo upfront** (`+ New Companion`), attaching/updating a reference photo or generating from Appearance Prompt afterward.
 
 ---
 
@@ -108,9 +112,8 @@
 
 ## Milestone 5a (`v2.10.0`) — `feat/character-studio-v2` *(Queued · Pre-Milestone Review Required)*
 
-- [ ] **[P0 - Architecture] Decouple Image Generation Provider/Key From Active Chat Provider + Manual Expression Pack Uploads**
-  - Allow chatting via any OpenAI-compatible/Claude/Ollama/OpenRouter provider while generating portraits with a separately configured Gemini/image-capable key.
-  - Add manual multi-file expression pack uploads in Face Studio (filename-matched by emotion key, mirroring Voice Studio's bulk uploader) for 100% offline custom packs.
+- [ ] **[P1 - Character Assets] Manual Multi-File Expression Pack Uploads**
+  - Add manual multi-file expression pack uploads in Face Studio (filename-matched by emotion key, mirroring Voice Studio's bulk uploader) for 100% offline pre-drawn or externally generated custom packs.
 - [ ] **[P1 - Quality] Custom Outfit Profiles (`outfits[]` Schema With `palette`) & Vision Auto-Describe**
   - Define per-character `outfits[]` schema (including swatch `palette` colors) inside `characterProfile` instead of globally applying Alice's 4 outfits to custom companions, mirroring **`Saved API Profiles` CRUD UX** (add / save / switch / delete named outfit profiles per character).
   - **Dependency Rule:** Define and stabilize the `outfits[]` schema (with `palette`) *before* building procedural SVG Outfit Picker icons!
