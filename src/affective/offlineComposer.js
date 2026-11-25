@@ -219,21 +219,56 @@ function findRelevantMemory(userText, memories = []) {
   return '';
 }
 
+export function humanizeMemoryForDialogue(rawMem, userName = '') {
+  const s = String(rawMem || '').trim().replace(/[.!?]+$/, '');
+  if (!s) return '';
+  // Skip pure name declarations since userName is already extracted
+  if (/^(?:user(?:'s)?\s+name\s+is|my\s+name\s+is|nama\s+(?:aku|saya)|namaku)\s+/i.test(s)) {
+    return '';
+  }
+
+  let m = s.match(/^(?:user\s+(?:is\s+)?studying|studying)\s+(.+)$/i);
+  if (m && m[1]) return `you're studying ${m[1].trim()}`;
+
+  m = s.match(/^user\s+(?:likes?|loves?|enjoys?)\s+(.+)$/i);
+  if (m && m[1]) return `you enjoy ${m[1].trim()}`;
+
+  m = s.match(/^user(?:'s)?\s+favorite\s+([a-z\s]{2,24})\s+is\s+(.+)$/i);
+  if (m && m[1] && m[2]) return `your favorite ${m[1].trim()} is ${m[2].trim()}`;
+
+  m = s.match(/^user\s+has\s+(.+)$/i);
+  if (m && m[1]) return `you have ${m[1].trim()}`;
+
+  m = s.match(/^user\s+(?:wants?\s+to|plans?\s+to|is\s+preparing\s+for)\s+(.+)$/i);
+  if (m && m[1]) return `you're working toward ${m[1].trim()}`;
+
+  m = s.match(/^user\s+is\s+(.+)$/i);
+  if (m && m[1]) return `you're ${m[1].trim()}`;
+
+  // Clean first-person notes if any slipped in
+  m = s.match(/^i\s+(?:am|'m)\s+(.+)$/i);
+  if (m && m[1]) return `you're ${m[1].trim()}`;
+
+  if (userName && s.toLowerCase().includes(userName.toLowerCase())) return '';
+  // Reject unmapped third-person/meta notes instead of splicing raw DB strings verbatim
+  return '';
+}
+
 function buildContextBridge({ userText, vad, intent, memories, roomState, clockInfo, scheduleItem, timeAwayText }) {
   const parts = [];
   const userName = extractUserNameFromMemories(memories);
   const relMem = findRelevantMemory(userText, memories);
+  const humanized = relMem ? humanizeMemoryForDialogue(relMem, userName) : '';
 
   if (timeAwayText && intent === 'greeting') {
     parts.push(`Good to have you back after ${timeAwayText}.`);
   }
 
-  if (relMem && (intent === 'study_stuck' || intent === 'exam_prep' || intent === 'overwhelmed' || intent === 'general_chat' || intent === 'greeting')) {
-    const cleanMem = relMem.replace(/\.$/, '');
+  if (humanized && (intent === 'study_stuck' || intent === 'exam_prep' || intent === 'overwhelmed' || intent === 'general_chat' || intent === 'greeting')) {
     if (userName && parts.length === 0) {
-      parts.push(`Remembering ${cleanMem} (${userName}), we can weave that right into today's pace.`);
+      parts.push(`Since ${humanized}, ${userName}, we can weave that right into today's pace.`);
     } else {
-      parts.push(`Keeping in mind "${cleanMem}", we've got context on our side.`);
+      parts.push(`Since ${humanized}, we've got good context on our side.`);
     }
   } else if (userName && (intent === 'affection' || intent === 'celebration' || intent === 'sad_support' || intent === 'greeting')) {
     parts.push(`I'm really glad you told me, ${userName}.`);

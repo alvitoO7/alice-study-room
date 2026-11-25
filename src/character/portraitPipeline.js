@@ -1,6 +1,12 @@
 import * as THREE from 'three';
 import { EXPRESSION_MAP, OUTFIT_META } from './aliceCatalog.js';
 import { state, expressionCache, starterCache, getCacheKey } from './statePersistence.js';
+import {
+  measurePortraitLandmarks,
+  computeNormalizedPortraitTransform,
+} from './portraitLandmarks.js';
+
+export { measurePortraitLandmarks, computeNormalizedPortraitTransform };
 
 // =========================================================================
 // 3. HIGH-CRAFT ILLUSTRATED ALICE STARTER PORTRAIT (NEVER BLANK/BROKEN)
@@ -478,176 +484,6 @@ export function finalizeCutoutOutputs(
   return { texture: tex, aspect: w / h, thumbUrl, webpDataUrl };
 }
 
-/**
- * Measures Alice's anatomical landmarks (crown top, upper-head width/center,
- * and bilateral shoulder line) directly from the chroma-keyed alpha mask.
- * Normalized to source height `h` so 3:4, 1:1, and 4:3 portraits share identical scale!
- */
-export function measurePortraitLandmarks(alphaMask, w, h) {
-  const thresh = 0.45;
-  const xMin = Math.floor(w * 0.25);
-  const xMax = Math.ceil(w * 0.75);
-  const minCrownPx = Math.max(6, Math.floor(h * 0.035));
-
-  let crownY = -1;
-  for (let y = 0; y < Math.floor(h * 0.58); y++) {
-    let cnt = 0;
-    const rowOff = y * w;
-    for (let x = xMin; x < xMax; x++) {
-      if (alphaMask[rowOff + x] > thresh) cnt++;
-    }
-    if (cnt >= minCrownPx) {
-      crownY = y;
-      break;
-    }
-  }
-  if (crownY < 0) return null;
-
-  function getCenterSegment(y, targetCx) {
-    const rowOff = Math.max(0, Math.min(h - 1, y)) * w;
-    const segs = [];
-    let inSeg = false;
-    let s0 = 0;
-    for (let x = 0; x < w; x++) {
-      const fg = alphaMask[rowOff + x] > thresh;
-      if (fg && !inSeg) { s0 = x; inSeg = true; }
-      else if (!fg && inSeg) { segs.push([s0, x - 1]); inSeg = false; }
-    }
-    if (inSeg) segs.push([s0, w - 1]);
-    if (segs.length === 0) return null;
-    for (const s of segs) {
-      if (s[0] <= targetCx && targetCx <= s[1]) return s;
-    }
-    let best = segs[0];
-    let bestDist = Math.abs((best[0] + best[1]) * 0.5 - targetCx);
-    for (let i = 1; i < segs.length; i++) {
-      const d = Math.abs((segs[i][0] + segs[i][1]) * 0.5 - targetCx);
-      if (d < bestDist) { best = segs[i]; bestDist = d; }
-    }
-    return best;
-  }
-
-  // Measure upper-head width/center (above raised hands near cheeks)
-  const headWs = [];
-  const headCxs = [];
-  let cxEst = w * 0.5;
-  for (const dyFrac of [0.06, 0.09, 0.12, 0.15]) {
-    const y = Math.min(h - 1, crownY + Math.round(h * dyFrac));
-    const seg = getCenterSegment(y, cxEst);
-    if (seg) {
-      const sw = seg[1] - seg[0];
-      const scx = (seg[0] + seg[1]) * 0.5;
-      if (sw > h * 0.08) {
-        headWs.push(sw);
-        headCxs.push(scx);
-        cxEst = scx;
-      }
-    }
-  }
-  headWs.sort((a, b) => a - b);
-  headCxs.sort((a, b) => a - b);
-  const headW = headWs.length ? headWs[Math.min(headWs.length - 1, Math.floor(headWs.length * 0.6))] : h * 0.276;
-  const headCX = headCxs.length ? headCxs[Math.floor(headCxs.length / 2)] : w * 0.5;
-
-  // Bilateral shoulder detection: requires foreground expanding on BOTH sides of headCX
-  let shoulderY = Math.min(h - 1, Math.round(crownY + headW * 1.45));
-  const yStart = Math.min(h - 1, Math.round(crownY + headW * 1.05));
-  const yEnd = Math.min(h - 1, Math.round(crownY + headW * 2.05));
-  for (let y = yStart; y <= yEnd; y += 2) {
-    const seg = getCenterSegment(y, headCX);
-    if (seg) {
-      const leftSpan = headCX - seg[0];
-      const rightSpan = seg[1] - headCX;
-      if (leftSpan >= headW * 0.62 && rightSpan >= headW * 0.62) {
-        shoulderY = y;
-        break;
-      }
-    }
-  }
-
-  // Detect whether foreground is clipped against outer left/right borders (above bottom desk fade)
-  let leftEdgeHits = 0;
-  let rightEdgeHits = 0;
-  const edgeCheckEnd = Math.floor(h * 0.88);
-  for (let y = 0; y < edgeCheckEnd; y++) {
-    if (alphaMask[y * w + 1] > thresh) leftEdgeHits++;
-    if (alphaMask[y * w + (w - 2)] > thresh) rightEdgeHits++;
-  }
-
-  return {
-    crownY: crownY / h,
-    headW: headW / h,
-    headCX: headCX / w,
-    shoulderY: shoulderY / h,
-    clippedLeft: leftEdgeHits > Math.max(12, Math.floor(h * 0.04)),
-    clippedRight: rightEdgeHits > Math.max(12, Math.floor(h * 0.04)),
-  };
-}
-
-/**
- * Computes consistent scale and (dx, dy) placement onto a wide canonical 1:1
- * output canvas so Alice's shoulders, head size, and center stay steady across
- * all 37 expressions while guaranteeing her torso never floats above the desk.
- */
-export function computeNormalizedPortraitTransform(landmarks, srcW, srcH, outW = 640, outH = 640) {
-  const targetHeadW = 0.276;
-  const targetShoulderY = 0.545;
-  const targetCrownY = 0.145;
-  const targetAnchor = 0.65 * targetShoulderY + 0.35 * targetCrownY; // 0.405
-
-  if (!landmarks) {
-    const drawH = outH;
-    const drawW = Math.round(drawH * (srcW / Math.max(1, srcH)));
-    return {
-      scale: 1,
-      drawW,
-      drawH,
-      dx: Math.round((outW - drawW) * 0.5),
-      dy: 0,
-      normCrownY: targetCrownY,
-      normShoulderY: targetShoulderY,
-    };
-  }
-
-  let scale = Math.max(0.84, Math.min(1.26, targetHeadW / Math.max(0.16, landmarks.headW)));
-  const srcAnchor = 0.65 * landmarks.shoulderY + 0.35 * landmarks.crownY;
-  let dyNorm = targetAnchor - srcAnchor * scale;
-
-  // Guarantee torso extends behind the 3D desk top (never floats above 0.95)
-  if (dyNorm + scale < 0.95) {
-    const neededScale = (0.95 - targetAnchor) / Math.max(0.15, 1.0 - srcAnchor);
-    if (neededScale <= 1.32 && neededScale > scale) {
-      scale = neededScale;
-      dyNorm = targetAnchor - srcAnchor * scale;
-    } else {
-      dyNorm = 0.95 - scale;
-    }
-  }
-  // Guarantee head crown never clips top edge
-  if (dyNorm + landmarks.crownY * scale < 0.04) {
-    dyNorm = 0.04 - landmarks.crownY * scale;
-  }
-
-  const drawH = Math.round(outH * scale);
-  const drawW = Math.round(drawH * (srcW / Math.max(1, srcH)));
-  const desiredDx = outW * 0.5 - landmarks.headCX * drawW;
-  // Keep horizontal alignment centered while keeping full body inside wide 1:1 canvas
-  const minDx = Math.min(0, outW - drawW);
-  const maxDx = Math.max(0, outW - drawW);
-  const dx = Math.round(Math.max(minDx - outW * 0.08, Math.min(maxDx + outW * 0.08, desiredDx)));
-  const dy = Math.round(dyNorm * outH);
-
-  return {
-    scale,
-    drawW,
-    drawH,
-    dx,
-    dy,
-    normCrownY: dyNorm + landmarks.crownY * scale,
-    normShoulderY: dyNorm + landmarks.shoulderY * scale,
-  };
-}
-
 export function processPortraitCutout(
   img,
   algo = 'chroma',
@@ -860,6 +696,17 @@ export function processPortraitCutout(
   nCtx.imageSmoothingQuality = 'high';
   nCtx.drawImage(canvas, tf.dx, tf.dy, tf.drawW, tf.drawH);
 
+  // Softly extrude a 4px bottom-torso strip downward if waist stops above 0.96 so torso never floats above the desk
+  const normBotPx = Math.round((tf.normBottomY ?? 1.0) * outH);
+  if (normBotPx < Math.round(outH * 0.96) && normBotPx > 24) {
+    const stripY = Math.max(0, normBotPx - 6);
+    const stripH = 4;
+    const fillH = outH - normBotPx + 6;
+    if (fillH > 0) {
+      nCtx.drawImage(normCanvas, 0, stripY, outW, stripH, 0, normBotPx - 2, outW, fillH);
+    }
+  }
+
   // Immediately release intermediate cutout canvas backing store to save mobile Canvas2D RAM
   canvas.width = 0;
   canvas.height = 0;
@@ -873,6 +720,18 @@ export function processPortraitCutout(
   nCtx.fillStyle = botGrad;
   nCtx.fillRect(0, 0, outW, outH);
   nCtx.globalCompositeOperation = 'source-over';
+
+  // Zero RGB where alpha === 0 so WebP/LinearFilter never bleeds background fringe
+  const outImg = nCtx.getImageData(0, 0, outW, outH);
+  const od = outImg.data;
+  for (let i = 0; i < od.length; i += 4) {
+    if (od[i + 3] === 0) {
+      od[i] = 0;
+      od[i + 1] = 0;
+      od[i + 2] = 0;
+    }
+  }
+  nCtx.putImageData(outImg, 0, 0);
 
   return finalizeCutoutOutputs(normCanvas, outW, outH, { cx: 0.5, crownY: tf.normCrownY }, outputOpts);
 }

@@ -135,7 +135,95 @@ function loadPackImageElement(src) {
   });
 }
 
-export async function renderPackCardPngDataUrl(manifest, baseDataUrl, zipBytes) {
+async function reencodeCompactPackImage(dataUrl, maxSize = 448, quality = 0.72) {
+  const img = await loadPackImageElement(dataUrl);
+  if (!img) return dataUrlToBytes(dataUrl);
+  const scale = Math.min(1, maxSize / Math.max(img.width || maxSize, img.height || maxSize));
+  const w = Math.max(64, Math.round((img.width || maxSize) * scale));
+  const h = Math.max(64, Math.round((img.height || maxSize) * scale));
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d');
+  ctx.drawImage(img, 0, 0, w, h);
+  const imgData = ctx.getImageData(0, 0, w, h);
+  const d = imgData.data;
+  for (let i = 0; i < d.length; i += 4) {
+    if (d[i + 3] === 0) {
+      d[i] = 0; d[i + 1] = 0; d[i + 2] = 0;
+    }
+  }
+  ctx.putImageData(imgData, 0, 0);
+  const compactUrl = c.toDataURL('image/webp', quality);
+  c.width = 0; c.height = 0;
+  return dataUrlToBytes(compactUrl);
+}
+
+export async function buildCompactClipboardPackZip() {
+  const charId = getActiveCharacterId();
+  const profile = getActiveCharacterProfile();
+  const charName = profile?.name || 'Alice';
+
+  const dbPortraits = await loadCharacterPortraitsFromDB(charId);
+  const baseRec = await loadCharacterBasePhotoFromDB(charId);
+  const baseDataUrl = baseRec?.dataUrl
+    || (!state.referencePhoto?.isDefault ? state.referencePhoto?.dataUrl : null)
+    || null;
+
+  if ((!dbPortraits || dbPortraits.length === 0) && !baseDataUrl) {
+    throw new Error(`No generated portraits or custom base photo found for ${charName} yet.`);
+  }
+
+  const entries = [];
+  const manifestPortraits = [];
+  let basePath = null;
+
+  if (baseDataUrl) {
+    const { bytes, mime } = await reencodeCompactPackImage(baseDataUrl, 448, 0.72);
+    if (bytes.length > 0) {
+      basePath = `base/reference.${extFromMime(mime)}`;
+      entries.push({ name: basePath, data: bytes });
+    }
+  }
+
+  for (let i = 0; i < (dbPortraits || []).length; i++) {
+    const rec = dbPortraits[i];
+    if (!rec?.dataUrl || !rec.outfit || !rec.exprKey) continue;
+    const { bytes, mime } = await reencodeCompactPackImage(rec.dataUrl, 448, 0.72);
+    if (bytes.length === 0) continue;
+    const path = `portraits/${rec.outfit}/${rec.exprKey}.${extFromMime(mime)}`;
+    entries.push({ name: path, data: bytes });
+    manifestPortraits.push({
+      outfit: rec.outfit,
+      exprKey: rec.exprKey,
+      path,
+      chromaHint: rec.chromaHint ?? null,
+      aspect: rec.aspect ?? 1.0,
+    });
+  }
+
+  const manifest = {
+    format: 'alice-portrait-pack-v1',
+    characterName: charName,
+    sourceCharacterId: charId,
+    defaultOutfit: state.outfit || 'red',
+    poseCount: manifestPortraits.length,
+    hasBasePhoto: Boolean(basePath),
+    basePath,
+    portraits: manifestPortraits,
+    exportedAt: new Date().toISOString(),
+  };
+
+  entries.unshift({
+    name: 'manifest.json',
+    data: JSON.stringify(manifest),
+  });
+
+  const zipBytes = encodeStoreZip(entries);
+  return { zipBytes, clipboardCode: encodePackClipboardText(zipBytes), manifest };
+}
+
+export async function renderPackCardPngDataUrl(manifest, baseDataUrl, zipBytes, clipboardOverride = null) {
   const size = 512;
   const canvas = document.createElement('canvas');
   canvas.width = size;
@@ -206,7 +294,7 @@ export async function renderPackCardPngDataUrl(manifest, baseDataUrl, zipBytes) 
   const cardBytes = embedZipInPngCard(pngBytes, zipBytes);
   return {
     cardDataUrl: bytesToDataUrl(cardBytes, 'image/png'),
-    clipboardCode: encodePackClipboardText(zipBytes),
+    clipboardCode: clipboardOverride || encodePackClipboardText(zipBytes),
     filename: `${slugifyName(manifest?.characterName)}-pack-card.png`,
   };
 }

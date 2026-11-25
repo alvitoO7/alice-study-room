@@ -85,14 +85,6 @@ export function update3DOverlays() {
     speechEl.style.left = `${Math.max(minX, Math.min(maxX, x))}px`;
     speechEl.style.top = `${Math.max(minY, Math.min(maxY, y))}px`;
   }
-
-  if (state.generatingSlots.size > 0 && portraitLoaderEl) {
-    _overlayMidVec.set(0, 0.54 * state.portraitScale, 0.05);
-    alicePivotGroup.localToWorld(_overlayMidVec);
-    _overlayMidVec.project(camera);
-    portraitLoaderEl.style.left = `${(_overlayMidVec.x * 0.5 + 0.5) * window.innerWidth}px`;
-    portraitLoaderEl.style.top = `${(-_overlayMidVec.y * 0.5 + 0.5) * window.innerHeight}px`;
-  }
 }
 
 export function showToast(msg) {

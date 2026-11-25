@@ -442,9 +442,11 @@ export function renderCharacterSwitcherUI() {
 
   const activeProf = getActiveCharacterProfile();
   const isCustom = activeProf.id !== 'alice';
+  const appearInp = document.getElementById('char-appearance-input');
   if (editorEl) editorEl.classList.toggle('hidden', !isCustom);
   if (nameInp && document.activeElement !== nameInp) nameInp.value = activeProf.name;
   if (personaInp && document.activeElement !== personaInp) personaInp.value = activeProf.personaPrompt || '';
+  if (appearInp && document.activeElement !== appearInp) appearInp.value = activeProf.appearancePrompt || '';
   if (delBtn) delBtn.classList.toggle('hidden', !isCustom);
 }
 
@@ -481,9 +483,12 @@ export function updateReferenceUI() {
     if (topEmoji) topEmoji.classList.add('hidden');
     if (topDot) topDot.className = 'w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0';
     uploadCard?.classList.add('hidden');
-    if (restoreBtn) restoreBtn.classList.toggle('hidden', getActiveCharacterId() === 'alice');
+    if (restoreBtn) restoreBtn.classList.add('hidden');
     activeCard?.classList.remove('hidden');
-    badge?.classList.remove('hidden');
+    if (badge) {
+      badge.classList.remove('hidden');
+      badge.classList.add('inline-flex', 'items-center', 'gap-1');
+    }
     const prevImg = document.getElementById('ref-preview-img');
     const fileNameEl = document.getElementById('ref-file-name');
     const studioSub = document.getElementById('studio-sub');
@@ -498,11 +503,14 @@ export function updateReferenceUI() {
     topEmoji?.classList.remove('hidden');
     if (topDot) topDot.className = 'w-2 h-2 rounded-full bg-rose-400 shrink-0';
     uploadCard?.classList.remove('hidden');
-    if (restoreBtn) restoreBtn.classList.remove('hidden');
+    if (restoreBtn) restoreBtn.classList.toggle('hidden', getActiveCharacterId() === 'alice');
     activeCard?.classList.add('hidden');
-    badge?.classList.add('hidden');
+    if (badge) {
+      badge.classList.add('hidden');
+      badge.classList.remove('inline-flex', 'items-center', 'gap-1');
+    }
     const studioSub = document.getElementById('studio-sub');
-    if (studioSub) studioSub.textContent = 'Upload 1 photo to create a new character slot';
+    if (studioSub) studioSub.textContent = 'Attach a photo or describe appearance for AI portraits';
     if (chatAv) chatAv.textContent = '👩🏻';
   }
 

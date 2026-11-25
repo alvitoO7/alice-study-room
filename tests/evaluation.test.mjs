@@ -39,10 +39,12 @@ const PURE_LOGIC_MODULES = [
   path.join(rootDir, 'src', 'scene', 'keyboardOrbit.js'),
   path.join(rootDir, 'src', 'character', 'memoryAndResetUtils.js'),
   path.join(rootDir, 'src', 'character', 'portraitPackZip.js'),
+  path.join(rootDir, 'src', 'character', 'portraitLandmarks.js'),
   path.join(rootDir, 'src', 'character', 'statePersistence.js'),
   path.join(rootDir, 'src', 'character', 'portraitPipeline.js'),
   path.join(rootDir, 'src', 'character', 'portraitStore.js'),
   path.join(rootDir, 'src', 'ai', 'providerEngine.js'),
+  path.join(rootDir, 'src', 'ai', 'imageProviderEngine.js'),
   path.join(rootDir, 'src', 'audio', 'lofiChannels.js'),
   path.join(rootDir, 'src', 'audio', 'abyssalLoFiAudio.js'),
   path.join(rootDir, 'src', 'audio', 'voiceAndLofiAudio.js'),
@@ -303,8 +305,13 @@ function loadRealAppHelpers({
       extractZipFromPngCard,
       encodePackClipboardText,
       decodePackClipboardText,
+      splitPackClipboardText,
+      utf8ToBase64,
       detectAndUnpackPortraitContainer,
       sanitizeZipEntryName,
+      hasCanvasFallback,
+      generatePortraitImageDataUrl,
+      humanizeMemoryForDialogue,
       SAFE_CLIPBOARD_BACKUP_BYTES,
       storageGet,
       storageSet,
@@ -1548,7 +1555,7 @@ test('Memory/Session JSON Export & Import backup and Native Gemini Canvas-only H
   let capturedUrl = '';
   const canvasApp = loadRealAppHelpers({
     canvasOnly: true,
-    storedKey: 'should-be-ignored-in-canvas',
+    storedKey: '',
     fetchImpl: async (url) => {
       capturedUrl = String(url);
       return {
@@ -1567,13 +1574,13 @@ test('Memory/Session JSON Export & Import backup and Native Gemini Canvas-only H
     sysPrompt: 'Test',
     history: [{ role: 'user', parts: [{ text: 'Hello' }] }],
     allowedExprKeys: ['warm'],
-    cfg: { provider: 'openai', chatModel: 'gemini-3-flash-preview', temperature: 0.7, maxTokens: 256 },
+    cfg: { provider: 'gemini', chatModel: 'gemini-3-flash-preview', temperature: 0.7, maxTokens: 256 },
   });
   assert.ok(reply.includes('Hi from Canvas!'));
   assert.equal(capturedUrl, 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=');
 
-  // 4. Verify single-file Canvas HTML build sets data-canvas-only="true", declares const apiKey = "", and includes Export/Import UI
-  assert.ok(distHtml.includes('<html lang="en" data-canvas-only="true">'), 'dist single-file enables Gemini Canvas-only mode');
+  // 4. Verify single-file Canvas HTML build sets data-canvas-fallback="true", declares const apiKey = "", and includes Export/Import UI
+  assert.ok(distHtml.includes('<html lang="en" data-canvas-fallback="true">'), 'dist single-file enables Gemini Canvas fallback mode');
   assert.ok(distHtml.includes('const apiKey = "";'), 'dist single-file exposes const apiKey = "" for Canvas runtime injection');
   for (const [name, html] of [['public/index.html + src/', publicAppSource], ['dist single-file', distHtml]]) {
     assert.ok(html.includes('id="btn-export-memory"'), `${name}: Export JSON button present`);
@@ -2764,10 +2771,10 @@ test('AbyssalLoFiAudioEngine uses cozy 0.7-1.0s dorm reverb, 5-8% voice wet, dec
   if (audio.rainStopTimer) clearTimeout(audio.rainStopTimer);
 });
 
-test('Milestone 4b beta outputs (v2.9.1-beta / vc25), extracted app.css, Milestones 1-8 docs & <1,200-line acyclic module graph', () => {
+test('Milestone 4b Stabilization (v2.9.1-beta.2 / vc26), extracted app.css, Milestones 1-8 docs & <1,200-line acyclic module graph', () => {
   // 1. Exact versioned build files exist
-  assert.equal(path.basename(distHtmlPath), 'alice_study_room_v2.9.1-beta.html');
-  assert.equal(path.basename(distApkPath), 'AliceStudyRoom-v2.9.1-beta-vc25.apk');
+  assert.equal(path.basename(distHtmlPath), 'alice_study_room_v2.9.1-beta.2.html');
+  assert.equal(path.basename(distApkPath), 'AliceStudyRoom-v2.9.1-beta.2-vc26.apk');
   assert.ok(fs.existsSync(distHtmlPath), 'versioned single-file HTML must exist');
   assert.ok(fs.existsSync(distApkPath), 'versioned signed APK must exist');
 
@@ -2791,7 +2798,9 @@ test('Milestone 4b beta outputs (v2.9.1-beta / vc25), extracted app.css, Milesto
     'src/character/memoryAndResetUtils.js',
     'src/character/portraitPackZip.js',
     'src/character/portraitPackBridge.js',
+    'src/character/portraitLandmarks.js',
     'src/character/statePersistence.js',
+    'src/ai/imageProviderEngine.js',
     'src/engine/portraitCacheManager.js',
     'src/engine/postProcessing.js',
     'src/engine/proceduralGeometry.js',
@@ -3263,8 +3272,7 @@ test('Stabilization Pass v2.8.0 (vc20): decoupled generated-status/LRU persisten
     },
   });
   const loadedCfg = canvasResilient.exports.loadAiConfig();
-  assert.equal(loadedCfg.provider, 'gemini');
-  assert.equal(loadedCfg.chatModel, 'gemini-3-flash-preview', 'Canvas loadAiConfig sanitizes stale non-Gemini chatModel');
+  assert.equal(loadedCfg.provider, 'openai', 'Unified HTML preserves stored custom chat provider');
 
   const fallbackReply = await canvasResilient.exports.callActiveChatModel({
     sysPrompt: 'Test',
@@ -3957,9 +3965,166 @@ test('Milestone 4b: zero-dep ZIP STORE, PNG alPk Card, ALICEPACK1 clipboard brid
   assert.ok(mainActivityJava.includes('saveZipToDownloads(String base64Zip, String filename)'), 'MainActivity exposes saveZipToDownloads');
   assert.ok(mainActivityJava.includes('Choose Portrait Pack (.zip / .png)'), 'MainActivity file chooser supports .zip/.png packs');
   const settingsBindingsSrc = fs.readFileSync(path.join(rootDir, 'src', 'ui', 'settingsAndBackupBindings.js'), 'utf8');
-  assert.ok(settingsBindingsSrc.includes('if (isCanvasOnlyMode())'), 'Canvas Export JSON avoids dead <a download>');
+  assert.ok(settingsBindingsSrc.includes('triggerDataUrlDownload(`data:application/json;base64,'), 'Export JSON uses data: URI download');
+  assert.ok(settingsBindingsSrc.includes('copyTextWithFallback(compact.json, transferTextarea)'), 'Export JSON also copies to visible textarea');
   assert.ok(publicAppSource.includes('id="pack-card-modal"'), 'Pack Card modal is bundled in app');
 });
+
+test('v2.9.1-beta.2: slot-first companion creation, attach photo to active custom slot & reference UI overlap fix', () => {
+  const { exports: ex } = loadRealAppHelpers();
+
+  // 1. Slot-first companion creation (photoName: '') without requiring a photo
+  const rec = ex.createCustomCharacterSlot({ name: 'Companion 2', photoName: '' });
+  assert.equal(rec.profile.name, 'Companion 2');
+  assert.equal(rec.profile.photoName, '');
+  assert.notEqual(rec.profile.id, 'alice');
+
+  // 2. HTML + controller + UI wiring checks
+  assert.ok(publicHtml.includes('id="btn-create-companion-slot"'), 'public/index.html has #btn-create-companion-slot');
+  assert.ok(publicHtml.includes('id="char-appearance-input"'), 'public/index.html has #char-appearance-input');
+  const ctrlSrc = fs.readFileSync(path.join(rootDir, 'src', 'character', 'portraitController.js'), 'utf8');
+  assert.ok(ctrlSrc.includes('export async function createEmptyCompanionSlot'), 'portraitController exports createEmptyCompanionSlot');
+  assert.ok(ctrlSrc.includes('export async function attachUploadedPhotoToActiveCharacter'), 'portraitController exports attachUploadedPhotoToActiveCharacter');
+  const faceUiSrc = fs.readFileSync(path.join(rootDir, 'src', 'ui', 'faceAndVoiceStudioUI.js'), 'utf8');
+  assert.ok(faceUiSrc.includes("if (restoreBtn) restoreBtn.classList.add('hidden')"), 'updateReferenceUI hides restoreBtn when active reference card is visible');
+});
+
+test('v2.9.1-beta.2: unified HTML/APK AI & API Settings, data-canvas-fallback, and deepAppraisal=false default', () => {
+  const { exports: ex } = loadRealAppHelpers({ canvasOnly: true });
+
+  // 1. data-canvas-fallback="true" in single-file HTML
+  assert.ok(distHtml.includes('data-canvas-fallback="true"'), 'dist single-file HTML uses data-canvas-fallback="true"');
+  assert.equal(ex.hasCanvasFallback(), true, 'hasCanvasFallback detects canvasOnly/canvasFallback');
+
+  // 2. deepAppraisal defaults strictly to false
+  assert.equal(ex.aiConfig.deepAppraisal, false, 'aiConfig.deepAppraisal defaults to false');
+
+  // 3. OpenAI/Claude providers and keys persist even when Canvas fallback is present
+  ex.saveAiConfig({
+    provider: 'openai',
+    chatModel: 'gpt-4o-mini',
+    baseUrl: 'https://openrouter.ai/api/v1',
+    apiKeys: { gemini: '', openai: 'sk-test-123', anthropic: '' },
+  });
+  const reloaded = ex.loadAiConfig();
+  assert.equal(reloaded.provider, 'openai', 'HTML build persists non-Gemini chat provider');
+  assert.equal(reloaded.apiKeys.openai, 'sk-test-123', 'HTML build persists OpenAI API key');
+
+  // 4. Canvas fallback still resolves Gemini requests when Gemini key & custom URL are blank
+  ex.saveAiConfig({ provider: 'gemini', chatModel: 'gemini-3-flash-preview', baseUrl: '', apiKeys: { gemini: '', openai: '', anthropic: '' } });
+  const req = ex.resolveGeminiRequest('gemini-3-flash-preview');
+  assert.equal(req.source, 'canvas');
+});
+
+test('v2.9.1-beta.2: decoupled Portrait Image Provider (Gemini / OpenAI / OpenRouter / Off)', async () => {
+  const calls = [];
+  const sampleB64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  const mockFetch = async (url, init) => {
+    calls.push({ url, body: JSON.parse(init.body) });
+    if (url.includes('openrouter.ai/api/v1/chat/completions')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ choices: [{ message: { images: [{ image_url: { url: `data:image/png;base64,${sampleB64}` } }] } }] }),
+      };
+    }
+    if (url.includes('/images/generations')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ data: [{ b64_json: sampleB64 }] }),
+      };
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ candidates: [{ content: { parts: [{ inlineData: { mimeType: 'image/png', data: sampleB64 } }] } }] }),
+    };
+  };
+
+  const { exports: ex } = loadRealAppHelpers({ fetchImpl: mockFetch, canvasOnly: true });
+
+  // 1. Chat = OpenAI, Image = Gemini works
+  const geminiOut = await ex.generatePortraitImageDataUrl({
+    promptText: 'smile',
+    cfg: { provider: 'openai', imageProvider: 'gemini', imageModel: 'gemini-3.1-flash-image', apiKeys: { gemini: '', openai: 'sk-chat', anthropic: '' } },
+  });
+  assert.ok(geminiOut.startsWith('data:image/png;base64,'));
+  assert.ok(calls[0].url.includes('generativelanguage.googleapis.com'));
+
+  // 2. OpenAI /images/generations
+  const oaiOut = await ex.generatePortraitImageDataUrl({
+    promptText: 'smile',
+    cfg: { provider: 'openai', imageProvider: 'openai', imageModel: 'gpt-image-1', apiKeys: { gemini: '', openai: 'sk-img', anthropic: '' } },
+  });
+  assert.ok(oaiOut.startsWith('data:image/png;base64,'));
+  assert.ok(calls[1].url.endsWith('/images/generations'));
+
+  // 3. OpenRouter multimodal /chat/completions
+  const orOut = await ex.generatePortraitImageDataUrl({
+    promptText: 'smile',
+    refObj: { dataUrl: `data:image/png;base64,${sampleB64}` },
+    cfg: { provider: 'openai', imageProvider: 'openai', imageBaseUrl: 'https://openrouter.ai/api/v1', imageModel: 'google/gemini-2.5-flash-image-preview', apiKeys: { gemini: '', openai: 'or-key', anthropic: '' } },
+  });
+  assert.ok(orOut.startsWith('data:image/png;base64,'));
+  assert.ok(calls[2].url.includes('openrouter.ai/api/v1/chat/completions'));
+
+  // 4. Off disables image generation
+  assert.equal(ex.hasImageGenerationCapability({ imageProvider: 'off' }), false);
+});
+
+test('v2.9.1-beta.2: ALICEPACK1P multi-part <=90k char round-trip, non-hidden copyTextWithFallback & Clean Frame', async () => {
+  const { exports: ex } = loadRealAppHelpers();
+
+  const big = 'ALICEPACK1:' + 'A'.repeat(185000);
+  const parts = Array.from(ex.splitPackClipboardText(big, 90000));
+  assert.equal(parts.length, 3, '185k char payload splits into 3 parts <= 90k chars each');
+  assert.ok(parts.every((p) => p.length <= 90000), 'every part is <= 90,000 chars');
+
+  // Reassemble even when pasted out of order
+  const reordered = `${parts[2]}\n${parts[0]}\n${parts[1]}`;
+  const decoded = ex.decodePackClipboardText(reordered);
+  assert.ok(decoded instanceof Uint8Array || decoded.length > 0);
+
+  const settingsSrc = fs.readFileSync(path.join(rootDir, 'src', 'ui', 'settingsAndBackupBindings.js'), 'utf8');
+  assert.ok(settingsSrc.includes('isElementVisible(visibleTextarea)'), 'copyTextWithFallback checks visibility before selecting');
+  assert.ok(publicAppSource.includes('btn-selfie-clean-frame') && publicAppSource.includes('clean-frame-mode'), 'Clean Frame selfie toggle present');
+});
+
+test('v2.9.1-beta.2: off-center #portrait-loader, landmark invariance against waving/raised hands & humanized offline memories', () => {
+  const { exports: ex } = loadRealAppHelpers();
+
+  // 1. #portrait-loader is anchored top-left in CSS and NOT projected onto _overlayMidVec
+  assert.ok(publicCss.includes('top: calc(var(--safe-top) + 58px);'), 'portrait-loader anchored top-left below #top-hud');
+  const overlaysSrc = fs.readFileSync(path.join(rootDir, 'src', 'ui', 'toastAndOverlaysUI.js'), 'utf8');
+  assert.ok(!overlaysSrc.includes('_overlayMidVec.project'), 'update3DOverlays no longer projects portrait-loader over Alice center');
+
+  // 2. Synthetic alpha mask (64x64): torso centered at x=32, head dome at y=10..22, plus a thin raised hand finger at y=3..9, x=46
+  const w = 64; const h = 64;
+  const mask = new Float32Array(w * h);
+  for (let y = 10; y < 22; y++) {
+    for (let x = 23; x <= 41; x++) mask[y * w + x] = 1.0; // head
+  }
+  for (let y = 22; y < 56; y++) {
+    for (let x = 16; x <= 48; x++) mask[y * w + x] = 1.0; // shoulders & torso
+  }
+  // Thin raised finger above head outside torso corridor & asymmetric waving hand beside right cheek
+  for (let y = 3; y < 10; y++) mask[y * w + 50] = 1.0;
+  for (let y = 13; y < 18; y++) {
+    for (let x = 42; x <= 55; x++) mask[y * w + x] = 1.0;
+  }
+  const lm = ex.measurePortraitLandmarks(mask, w, h);
+  assert.ok(lm, 'landmarks detected');
+  assert.ok(lm.crownY >= 0.14 && lm.crownY <= 0.18, `raised finger did not hijack crownY (got ${lm.crownY})`);
+  assert.ok(lm.headW >= 0.20 && lm.headW <= 0.33, `bilateral clamp kept headW bounded (got ${lm.headW})`);
+
+  // 3. humanizeMemoryForDialogue grammaticalizes third-person DB facts and skips name declarations
+  assert.equal(ex.humanizeMemoryForDialogue("User's name is Alex", 'Alex'), '');
+  assert.equal(ex.humanizeMemoryForDialogue('User likes matcha lattes'), 'you enjoy matcha lattes');
+  assert.equal(ex.humanizeMemoryForDialogue('Studying calculus'), "you're studying calculus");
+  assert.equal(ex.humanizeMemoryForDialogue('User issued a challenge'), '');
+});
+
 
 
 

@@ -319,16 +319,58 @@ export function extractZipFromPngCard(pngBytes) {
   return null;
 }
 
+export function utf8ToBase64(str) {
+  const bytes = new TextEncoder().encode(String(str || ''));
+  return bytesToBase64(bytes);
+}
+
 export function encodePackClipboardText(zipBytes) {
   return CLIPBOARD_PREFIX + bytesToBase64(zipBytes);
 }
 
+export function splitPackClipboardText(text, maxChars = 90000) {
+  const raw = String(text || '').trim();
+  if (raw.length <= maxChars) return [raw];
+  const body = raw.startsWith(CLIPBOARD_PREFIX) ? raw.slice(CLIPBOARD_PREFIX.length) : raw;
+  const packId = Math.random().toString(36).slice(2, 6);
+  const headerBudget = 32;
+  const chunkLen = Math.max(1000, maxChars - headerBudget);
+  const total = Math.ceil(body.length / chunkLen);
+  const parts = [];
+  for (let i = 0; i < total; i++) {
+    const chunk = body.slice(i * chunkLen, (i + 1) * chunkLen);
+    parts.push(`ALICEPACK1P:${i + 1}/${total}:${packId}:${chunk}`);
+  }
+  return parts;
+}
+
 export function decodePackClipboardText(text) {
   const raw = String(text || '').trim();
-  if (!raw.startsWith(CLIPBOARD_PREFIX)) {
-    throw new Error('Clipboard text is not a valid ALICEPACK1 portrait pack');
+  if (raw.startsWith(CLIPBOARD_PREFIX)) {
+    return base64ToBytes(raw.slice(CLIPBOARD_PREFIX.length));
   }
-  return base64ToBytes(raw.slice(CLIPBOARD_PREFIX.length));
+  // Support multi-part ALICEPACK1P:idx/total:packId:chunk (newline or whitespace separated, any order)
+  const partMatches = Array.from(raw.matchAll(/ALICEPACK1P:(\d+)\/(\d+):([a-z0-9]+):([A-Za-z0-9+/=]+)/gi));
+  if (partMatches.length > 0) {
+    const total = Number(partMatches[0][2]);
+    const packId = partMatches[0][3];
+    const byIdx = new Map();
+    for (const m of partMatches) {
+      if (Number(m[2]) !== total || m[3] !== packId) continue;
+      byIdx.set(Number(m[1]), m[4]);
+    }
+    if (byIdx.size < total) {
+      const missing = [];
+      for (let i = 1; i <= total; i++) {
+        if (!byIdx.has(i)) missing.push(i);
+      }
+      throw new Error(`Missing Pack Part(s) ${missing.join(', ')} of ${total}`);
+    }
+    let joined = '';
+    for (let i = 1; i <= total; i++) joined += byIdx.get(i);
+    return base64ToBytes(joined);
+  }
+  throw new Error('Clipboard text is not a valid ALICEPACK1 portrait pack');
 }
 
 export async function detectAndUnpackPortraitContainer(input) {

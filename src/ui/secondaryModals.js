@@ -20,8 +20,9 @@ export function buildSecondaryModalsMarkup() {
       <p class="text-xs text-amber-100/75 text-center leading-snug">
         Tap <strong>Download PNG</strong> below, or <strong>long-press the photo</strong> to save straight to your Camera Roll.
       </p>
-      <div class="w-full grid grid-cols-2 gap-2">
+      <div class="w-full grid grid-cols-3 gap-1.5">
         <button id="btn-retake-selfie" type="button" class="tap-btn py-2.5 rounded-xl bg-white/10 text-xs font-semibold text-amber-50">Retake</button>
+        <button id="btn-preview-clean-frame" type="button" class="tap-btn py-2.5 rounded-xl bg-white/10 text-xs font-semibold text-amber-100">✨ Clean Frame</button>
         <a id="btn-download-selfie" href="#" download="alice-selfie-9x16.png" class="tap-btn py-2.5 rounded-xl bg-gradient-to-r from-rose-600 to-rose-500 text-xs font-semibold text-white text-center">Download PNG</a>
       </div>
     </div>
@@ -91,8 +92,8 @@ export function buildSecondaryModalsMarkup() {
         <div class="p-4 overflow-y-auto custom-scroll space-y-3.5 text-xs flex-1">
           <div id="ai-canvas-runtime-banner" class="hidden rounded-2xl border border-emerald-300/25 bg-emerald-500/10 p-3 flex items-center justify-between gap-2">
             <div>
-              <div class="font-semibold text-emerald-100">Gemini Canvas Runtime Active</div>
-              <div class="text-xs text-emerald-100/75 mt-0.5">Chat &amp; portrait generation authenticate automatically via Canvas.</div>
+              <div class="font-semibold text-emerald-100">✨ Gemini Canvas Fallback Ready</div>
+              <div class="text-xs text-emerald-100/75 mt-0.5">Leave Gemini API Key blank to authenticate automatically in Gemini Canvas, or configure any custom key / provider below.</div>
             </div>
             <span class="shrink-0 px-2 py-0.5 rounded-full bg-emerald-400/20 border border-emerald-300/35 text-xs font-mono text-emerald-100">Canvas</span>
           </div>
@@ -111,7 +112,7 @@ export function buildSecondaryModalsMarkup() {
           </div>
 
           <div id="ai-provider-section" class="space-y-1.5">
-            <span class="text-xs font-semibold uppercase tracking-wider text-amber-100/70 block">Provider</span>
+            <span class="text-xs font-semibold uppercase tracking-wider text-amber-100/70 block">Chat Provider</span>
             <div class="grid grid-cols-3 gap-1.5" role="tablist" aria-label="AI Provider">
               <button type="button" role="tab" aria-selected="true" data-ai-provider="gemini" class="ai-provider-btn tap-btn active py-2 px-2 rounded-xl border border-white/12 text-xs font-semibold">✨ Gemini</button>
               <button type="button" role="tab" aria-selected="false" data-ai-provider="openai" class="ai-provider-btn tap-btn py-2 px-2 rounded-xl border border-white/12 text-xs font-semibold text-amber-100/80">⚡ OpenAI / API</button>
@@ -136,9 +137,29 @@ export function buildSecondaryModalsMarkup() {
             <div id="ai-model-chips" class="flex flex-wrap gap-1"></div>
           </div>
 
-          <div id="ai-image-model-wrap" class="space-y-1.5">
-            <label for="ai-image-model-input" class="text-xs font-semibold uppercase tracking-wider text-amber-100/70 block">Image Generation Model (Optional)</label>
-            <input id="ai-image-model-input" type="text" autocomplete="off" spellcheck="false" placeholder="gemini-3.1-flash-image" class="w-full bg-white/[0.08] border border-white/15 focus:border-rose-400/70 focus:outline-none rounded-xl px-3 py-2 text-xs font-mono text-amber-50 placeholder-amber-100/45" />
+          <div id="ai-image-model-wrap" class="rounded-2xl border border-white/10 bg-white/[0.03] p-3 space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-semibold uppercase tracking-wider text-amber-100/70">🎨 Portrait Image Generator</span>
+              <span class="text-xs text-amber-100/55">Decoupled</span>
+            </div>
+            <div class="grid grid-cols-3 gap-1.5" role="group" aria-label="Portrait image provider">
+              <button type="button" data-image-provider="gemini" class="ai-image-provider-btn tap-btn active py-1.5 px-2 rounded-xl border border-white/15 text-xs font-semibold">✨ Gemini</button>
+              <button type="button" data-image-provider="openai" class="ai-image-provider-btn tap-btn py-1.5 px-2 rounded-xl border border-white/15 text-xs font-semibold text-amber-100/80">🖼️ OpenAI / API</button>
+              <button type="button" data-image-provider="off" class="ai-image-provider-btn tap-btn py-1.5 px-2 rounded-xl border border-white/15 text-xs font-semibold text-amber-100/80">🚫 Off</button>
+            </div>
+            <div id="ai-image-active-fields" class="space-y-2">
+              <label for="ai-image-model-input" class="sr-only">Image Generation Model</label>
+              <input id="ai-image-model-input" type="text" autocomplete="off" spellcheck="false" placeholder="gemini-3.1-flash-image" class="w-full bg-white/[0.08] border border-white/15 focus:border-rose-400/70 focus:outline-none rounded-xl px-3 py-2 text-xs font-mono text-amber-50 placeholder-amber-100/45" />
+              <div id="ai-image-model-chips" class="flex flex-wrap gap-1"></div>
+              <button id="btn-toggle-image-overrides" type="button" class="tap-btn w-full py-1 px-2 rounded-lg bg-white/[0.05] border border-white/10 text-xs text-amber-100/75 flex items-center justify-between">
+                <span>Optional Image Endpoint / Key Override</span>
+                <span id="ai-image-override-chevron">▾</span>
+              </button>
+              <div id="ai-image-override-panel" class="hidden space-y-1.5 pt-1">
+                <input id="ai-image-baseurl-input" type="url" autocomplete="off" spellcheck="false" placeholder="Optional Image Base URL (inherits OpenAI URL if blank)" class="w-full bg-white/[0.08] border border-white/15 focus:border-rose-400/70 focus:outline-none rounded-xl px-3 py-1.5 text-xs font-mono text-amber-50 placeholder-amber-100/45" />
+                <input id="ai-image-apikey-input" type="password" autocomplete="off" spellcheck="false" placeholder="Optional Image API Key (inherits provider key / Canvas if blank)" class="w-full bg-white/[0.08] border border-white/15 focus:border-rose-400/70 focus:outline-none rounded-xl px-3 py-1.5 text-xs font-mono text-amber-50 placeholder-amber-100/45" />
+              </div>
+            </div>
           </div>
 
           <div id="ai-baseurl-wrap" class="space-y-1.5">
@@ -451,11 +472,14 @@ export function buildSecondaryModalsMarkup() {
         </div>
         <button id="btn-close-pack-card" type="button" aria-label="Close Portrait Pack Card" class="tap-btn w-8 h-8 rounded-full bg-white/10 text-amber-100 flex items-center justify-center text-sm">✕</button>
       </div>
-      <div class="p-4 flex flex-col items-center gap-3">
-        <img id="pack-card-preview-img" alt="Portrait Pack Card" style="-webkit-touch-callout: default;" class="w-64 h-64 rounded-2xl border border-amber-300/30 shadow-xl object-contain bg-black/30 select-auto" />
-        <div class="w-full grid grid-cols-2 gap-2">
-          <button id="btn-copy-pack-code" type="button" class="tap-btn py-2 px-3 rounded-xl bg-emerald-500/30 border border-emerald-300/45 text-xs font-semibold text-emerald-100">📋 Copy Pack</button>
-          <button id="btn-download-pack-zip" type="button" class="tap-btn py-2 px-3 rounded-xl bg-rose-500/25 border border-rose-300/40 text-xs font-semibold text-rose-100">⬇ Save .zip</button>
+      <div class="p-4 flex flex-col items-center gap-2.5">
+        <img id="pack-card-preview-img" alt="Portrait Pack Card" style="-webkit-touch-callout: default;" class="w-56 h-56 rounded-2xl border border-amber-300/30 shadow-xl object-contain bg-black/30 select-auto" />
+        <textarea id="pack-card-code-textarea" rows="2" readonly spellcheck="false" aria-label="Portrait Pack ALICEPACK1 code" class="w-full bg-black/35 border border-white/15 rounded-xl p-2 text-xs font-mono text-amber-50/90"></textarea>
+        <div id="pack-card-parts" class="hidden w-full flex flex-wrap gap-1.5"></div>
+        <div class="w-full grid grid-cols-3 gap-1.5">
+          <button id="btn-copy-pack-code" type="button" class="tap-btn py-2 px-2 rounded-xl bg-emerald-500/30 border border-emerald-300/45 text-xs font-semibold text-emerald-100">📋 Copy Pack</button>
+          <button id="btn-download-pack-zip" type="button" class="tap-btn py-2 px-2 rounded-xl bg-rose-500/25 border border-rose-300/40 text-xs font-semibold text-rose-100">⬇ Save .zip</button>
+          <button id="btn-share-pack-card" type="button" class="tap-btn py-2 px-2 rounded-xl bg-white/10 border border-white/15 text-xs font-semibold text-amber-50">📤 Share</button>
         </div>
       </div>
     </div>

@@ -471,13 +471,25 @@ input[type="range"]::-moz-range-thumb {
   border-bottom: 1px solid rgba(255, 224, 200, 0.2);
 }
 
-/* 3D Tracked Loading Ring */
+/* Top-Left Non-Blocking Loading Pill */
 #portrait-loader {
   position: fixed;
-  z-index: 20;
-  transform: translate(-50%, -50%);
+  top: calc(var(--safe-top) + 58px);
+  left: calc(var(--safe-left) + 12px);
+  transform: none;
+  z-index: 26;
   pointer-events: none;
   transition: opacity 0.3s ease;
+}
+body.clean-frame-mode #top-hud,
+body.clean-frame-mode #bottom-nav,
+body.clean-frame-mode #quick-expr-strip,
+body.clean-frame-mode #speech-bubble,
+body.clean-frame-mode #telemetry-hud,
+body.clean-frame-mode #portrait-loader,
+body.clean-frame-mode #selfie-overlay {
+  opacity: 0 !important;
+  pointer-events: none !important;
 }
 @keyframes spinSlow {
   from { transform: rotate(0deg); }

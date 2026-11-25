@@ -28,6 +28,7 @@ import {
 } from '../character/statePersistence.js';
 import { hasPrebuiltRedPortrait } from '../character/portraitPipeline.js';
 import {
+  hasCanvasFallback,
   isCanvasOnlyMode,
   AI_PROVIDER_META,
   aiConfig,
@@ -42,6 +43,7 @@ import {
   callActiveChatModel,
   callDeepAppraisalModel,
 } from '../ai/providerEngine.js';
+import { IMAGE_QUICK_MODELS } from '../ai/imageProviderEngine.js';
 import { selectExpression } from '../character/portraitController.js';
 import { audioEngine } from '../audio/voiceAndLofiAudio.js';
 import { analyzeUserAffect } from '../affective/vadLexicon.js';
@@ -76,7 +78,9 @@ export function updateChatStatusUI() {
   const badge = document.getElementById('chat-mode-badge');
   const statusSub = document.getElementById('chat-status-sub');
   const baseTitle = MODE_META[state.mode]?.title || 'Evening Decompress';
-  const provLabel = isCanvasOnlyMode() ? 'Gemini Canvas' : (AI_PROVIDER_META[aiConfig?.provider || 'gemini']?.label || 'Gemini');
+  const activeProv = aiConfig?.provider || 'gemini';
+  const usingCanvas = hasCanvasFallback() && activeProv === 'gemini' && !getProviderKeyInfo('gemini').key && !aiConfig?.baseUrl;
+  const provLabel = usingCanvas ? 'Gemini Canvas' : (AI_PROVIDER_META[activeProv]?.label || 'Gemini');
   const shortModel = (aiConfig?.chatModel || 'gemini-3-flash-preview').split('/').pop();
   const compact = shouldUseCompactPrompt(aiConfig);
   if (state.aiOffline) {
@@ -87,9 +91,9 @@ export function updateChatStatusUI() {
     if (statusSub) statusSub.textContent = `${baseTitle} • Offline replies`;
   } else {
     if (badge) {
-      badge.textContent = isCanvasOnlyMode()
+      badge.textContent = usingCanvas
         ? 'Gemini Canvas'
-        : (compact ? `${provLabel} · [tag]` : (aiConfig?.provider && aiConfig.provider !== 'gemini' ? provLabel : 'Reactive AI'));
+        : (compact ? `${provLabel} · [tag]` : (activeProv !== 'gemini' ? provLabel : 'Reactive AI'));
       badge.className = 'text-xs px-2 py-0.5 rounded-full bg-rose-500/25 text-rose-200 border border-rose-300/25';
     }
     if (statusSub) statusSub.textContent = `${baseTitle} • ${shortModel}`;
@@ -530,6 +534,8 @@ export function commitDraftInputsToMemory() {
   const prov = aiSettingsDraft.provider || 'gemini';
   const chatInp = document.getElementById('ai-chat-model-input');
   const imgInp = document.getElementById('ai-image-model-input');
+  const imgBaseInp = document.getElementById('ai-image-baseurl-input');
+  const imgKeyInp = document.getElementById('ai-image-apikey-input');
   const baseInp = document.getElementById('ai-baseurl-input');
   const keyInp = document.getElementById('apikey-input');
   const tempInp = document.getElementById('ai-temp-slider');
@@ -537,7 +543,14 @@ export function commitDraftInputsToMemory() {
   const promptInp = document.getElementById('ai-custom-prompt');
 
   if (chatInp) aiSettingsDraft.chatModel = chatInp.value.trim();
-  if (imgInp && prov === 'gemini') aiSettingsDraft.imageModel = imgInp.value.trim() || AI_PROVIDER_META.gemini.defaultImageModel;
+  if (imgInp) {
+    const defImg = (aiSettingsDraft.imageProvider || 'gemini') === 'openai'
+      ? 'gpt-image-1'
+      : AI_PROVIDER_META.gemini.defaultImageModel;
+    aiSettingsDraft.imageModel = imgInp.value.trim() || defImg;
+  }
+  if (imgBaseInp) aiSettingsDraft.imageBaseUrl = imgBaseInp.value.trim();
+  if (imgKeyInp) aiSettingsDraft.imageApiKey = imgKeyInp.value.trim();
   if (baseInp) aiSettingsDraft.baseUrl = baseInp.value.trim();
   if (keyInp && keyInp.value.trim()) {
     aiSettingsDraft.apiKeys[prov] = keyInp.value.trim();
@@ -551,7 +564,7 @@ export function commitDraftInputsToMemory() {
 export function updateApiKeyStatusUI() {
   const pill = document.getElementById('apikey-status-pill');
   if (!pill) return;
-  if (isCanvasOnlyMode()) {
+  if (hasCanvasFallback() && (aiConfig.provider || 'gemini') === 'gemini' && !getProviderKeyInfo('gemini').key && !aiConfig.baseUrl) {
     const shortModel = (aiConfig.chatModel || AI_PROVIDER_META.gemini.defaultModel).split('/').pop();
     pill.className = 'text-xs font-mono text-emerald-200 truncate';
     pill.textContent = `Canvas · ${shortModel}`;
@@ -649,29 +662,23 @@ export function renderAiProfilesList() {
 }
 
 export function renderAiSettingsModal() {
-  const canvasOnly = isCanvasOnlyMode();
-  if (canvasOnly) {
-    aiSettingsDraft.provider = 'gemini';
-    aiSettingsDraft.baseUrl = '';
-  }
+  const canvasFallback = hasCanvasFallback();
 
   const titleEl = document.getElementById('ai-settings-title');
   const subEl = document.getElementById('ai-settings-subtitle');
-  if (titleEl) titleEl.textContent = canvasOnly ? '✨ Gemini Canvas AI' : '🤖 AI Model & Provider';
+  if (titleEl) titleEl.textContent = '🤖 AI Model & Provider';
   if (subEl) {
-    subEl.textContent = canvasOnly
-      ? 'Runs natively on Gemini Canvas (no API key needed)'
-      : 'Choose provider, model name, endpoint & parameters';
+    subEl.textContent = 'Choose chat & image providers, models, endpoints & profiles';
   }
 
-  document.getElementById('ai-canvas-runtime-banner')?.classList.toggle('hidden', !canvasOnly);
-  document.getElementById('ai-profiles-card')?.classList.toggle('hidden', canvasOnly);
-  document.getElementById('ai-provider-section')?.classList.toggle('hidden', canvasOnly);
-  document.getElementById('ai-baseurl-wrap')?.classList.toggle('hidden', canvasOnly);
-  document.getElementById('ai-apikey-wrap')?.classList.toggle('hidden', canvasOnly);
+  document.getElementById('ai-canvas-runtime-banner')?.classList.toggle('hidden', !canvasFallback);
+  document.getElementById('ai-profiles-card')?.classList.remove('hidden');
+  document.getElementById('ai-provider-section')?.classList.remove('hidden');
+  document.getElementById('ai-baseurl-wrap')?.classList.remove('hidden');
+  document.getElementById('ai-apikey-wrap')?.classList.remove('hidden');
 
-  if (!canvasOnly) renderAiProfilesList();
-  const prov = canvasOnly ? 'gemini' : (aiSettingsDraft.provider || 'gemini');
+  renderAiProfilesList();
+  const prov = aiSettingsDraft.provider || 'gemini';
   const meta = AI_PROVIDER_META[prov] || AI_PROVIDER_META.gemini;
 
   document.querySelectorAll('.ai-provider-btn').forEach((btn) => {
@@ -682,10 +689,17 @@ export function renderAiSettingsModal() {
   });
 
   const presetsWrap = document.getElementById('ai-openai-presets-wrap');
-  if (presetsWrap) presetsWrap.classList.toggle('hidden', canvasOnly || prov !== 'openai');
+  if (presetsWrap) presetsWrap.classList.toggle('hidden', prov !== 'openai');
 
-  const imgWrap = document.getElementById('ai-image-model-wrap');
-  if (imgWrap) imgWrap.classList.toggle('hidden', prov !== 'gemini');
+  // Decoupled Portrait Image Generator UI
+  const imgProv = aiSettingsDraft.imageProvider || 'gemini';
+  document.getElementById('ai-image-model-wrap')?.classList.remove('hidden');
+  document.querySelectorAll('.ai-image-provider-btn').forEach((btn) => {
+    const isActive = btn.dataset.imageProvider === imgProv;
+    btn.classList.toggle('active', isActive);
+    btn.classList.toggle('text-amber-100/80', !isActive);
+  });
+  document.getElementById('ai-image-active-fields')?.classList.toggle('hidden', imgProv === 'off');
 
   const chatInp = document.getElementById('ai-chat-model-input');
   if (chatInp) {
@@ -694,7 +708,41 @@ export function renderAiSettingsModal() {
   }
 
   const imgInp = document.getElementById('ai-image-model-input');
-  if (imgInp) imgInp.value = aiSettingsDraft.imageModel || AI_PROVIDER_META.gemini.defaultImageModel;
+  if (imgInp) {
+    const defaultImgModel = imgProv === 'openai' ? 'gpt-image-1' : AI_PROVIDER_META.gemini.defaultImageModel;
+    imgInp.value = aiSettingsDraft.imageModel || defaultImgModel;
+    imgInp.placeholder = defaultImgModel;
+  }
+  const imgBaseInp = document.getElementById('ai-image-baseurl-input');
+  if (imgBaseInp && document.activeElement !== imgBaseInp) {
+    imgBaseInp.value = aiSettingsDraft.imageBaseUrl || '';
+  }
+  const imgKeyInp = document.getElementById('ai-image-apikey-input');
+  if (imgKeyInp && document.activeElement !== imgKeyInp) {
+    imgKeyInp.value = aiSettingsDraft.imageApiKey || '';
+  }
+  const imgChipsWrap = document.getElementById('ai-image-model-chips');
+  if (imgChipsWrap && imgProv !== 'off') {
+    imgChipsWrap.innerHTML = '';
+    const imgQuick = IMAGE_QUICK_MODELS[imgProv] || IMAGE_QUICK_MODELS.gemini;
+    imgQuick.forEach((mName) => {
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      const selected = (aiSettingsDraft.imageModel || '') === mName;
+      chip.className = `tap-btn px-2 py-0.5 rounded-full border text-xs font-mono ${
+        selected
+          ? 'bg-rose-500/35 border-rose-300/60 text-white'
+          : 'bg-white/[0.05] border-white/10 text-amber-100/75'
+      }`;
+      chip.textContent = mName;
+      chip.addEventListener('click', () => {
+        aiSettingsDraft.imageModel = mName;
+        if (imgInp) imgInp.value = mName;
+        renderAiSettingsModal();
+      });
+      imgChipsWrap.appendChild(chip);
+    });
+  }
 
   const baseInp = document.getElementById('ai-baseurl-input');
   const baseHint = document.getElementById('ai-baseurl-hint');
