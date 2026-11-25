@@ -40,6 +40,7 @@ import {
   utf8ToBase64,
   encodePackClipboardText,
   splitPackClipboardText,
+  ingestPackClipboardText,
 } from '../character/portraitPackZip.js';
 import {
   isCanvasOnlyMode,
@@ -631,25 +632,29 @@ export function bindSettingsAndBackupEvents() {
       lastPackBundle.cardDataUrl = card.cardDataUrl;
       lastPackBundle.cardFilename = card.filename;
       if (packCardImg) packCardImg.src = card.cardDataUrl;
-      if (packCardCodeTextarea) packCardCodeTextarea.value = card.clipboardCode;
-      const parts = splitPackClipboardText(card.clipboardCode, 90000);
+      const copyPackCodeBtn = document.getElementById('btn-copy-pack-code');
+      const parts = splitPackClipboardText(card.clipboardCode, 48000);
+      if (packCardCodeTextarea) packCardCodeTextarea.value = parts.length > 1 ? parts[0] : card.clipboardCode;
       if (packCardPartsEl) {
         packCardPartsEl.innerHTML = '';
         if (parts.length > 1) {
+          copyPackCodeBtn?.classList.add('hidden');
           packCardPartsEl.classList.remove('hidden');
           parts.forEach((partStr, idx) => {
             const pBtn = document.createElement('button');
             pBtn.type = 'button';
-            pBtn.className = 'tap-btn px-2.5 py-1 rounded-lg bg-emerald-500/20 border border-emerald-300/35 text-xs font-semibold text-emerald-100';
+            pBtn.className = 'tap-btn px-2.5 py-1.5 rounded-lg bg-emerald-500/20 border border-emerald-300/35 text-xs font-semibold text-emerald-100';
             pBtn.textContent = `📋 Copy Part ${idx + 1}/${parts.length}`;
             pBtn.addEventListener('click', async () => {
               const ok = await copyTextWithFallback(partStr, packCardCodeTextarea);
               audioEngine.playClick(760);
-              showToast(ok ? `📋 Copied Part ${idx + 1}/${parts.length}` : `Selected Part ${idx + 1}/${parts.length}`);
+              if (ok) pBtn.textContent = `✅ Copied Part ${idx + 1}/${parts.length}`;
+              showToast(ok ? `✅ Copied Part ${idx + 1}/${parts.length}` : `Selected Part ${idx + 1}/${parts.length}`);
             });
             packCardPartsEl.appendChild(pBtn);
           });
         } else {
+          copyPackCodeBtn?.classList.remove('hidden');
           packCardPartsEl.classList.add('hidden');
         }
       }
@@ -657,7 +662,9 @@ export function bindSettingsAndBackupEvents() {
         sharePackBtn.classList.toggle('hidden', typeof navigator.share !== 'function');
       }
       if (packCardSub) {
-        packCardSub.textContent = `${built.manifest.characterName} · ${built.manifest.poseCount} poses · Save .zip, Card, or Copy Pack`;
+        packCardSub.textContent = parts.length > 1
+          ? `${built.manifest.characterName} · ${built.manifest.poseCount} poses · Copy all ${parts.length} Parts or Save .zip`
+          : `${built.manifest.characterName} · ${built.manifest.poseCount} poses · Save .zip, Card, or Copy Pack`;
       }
       packCardModal?.classList.remove('hidden');
       audioEngine.playChime();
@@ -674,15 +681,9 @@ export function bindSettingsAndBackupEvents() {
   document.getElementById('btn-copy-pack-code')?.addEventListener('click', async () => {
     if (!lastPackBundle?.zipBytes) return;
     const code = lastPackBundle.clipboardCode || encodePackClipboardText(lastPackBundle.zipBytes);
-    const parts = splitPackClipboardText(code, 90000);
-    const toCopy = parts.length > 1 ? parts[0] : code;
-    const copied = await copyTextWithFallback(toCopy, packCardCodeTextarea);
+    const copied = await copyTextWithFallback(code, packCardCodeTextarea);
     audioEngine.playClick(760);
-    if (parts.length > 1) {
-      showToast(copied ? `📋 Copied Part 1/${parts.length} — tap remaining Part buttons` : 'Select Part buttons below to copy');
-    } else {
-      showToast(copied ? '📋 Copied ALICEPACK1 pack to clipboard!' : 'Selected code above — press Copy / Ctrl+C');
-    }
+    showToast(copied ? '📋 Copied ALICEPACK1 pack to clipboard!' : 'Selected code above — press Copy / Ctrl+C');
   });
 
   document.getElementById('btn-download-pack-zip')?.addEventListener('click', () => {
@@ -724,6 +725,35 @@ export function bindSettingsAndBackupEvents() {
     }
   });
 
+  const packPasteStatusEl = document.getElementById('pack-paste-status');
+  const handlePackTextIngest = async (rawText, { event = null } = {}) => {
+    const ingestRes = ingestPackClipboardText(rawText);
+    if (event) event.preventDefault();
+    if (!ingestRes.complete) {
+      if (packPasteTextarea) packPasteTextarea.value = '';
+      const nextPart = ingestRes.missingParts[0];
+      const statusMsg = `📥 Saved Part ${ingestRes.receivedCount}/${ingestRes.total} ✓ — now copy & paste Part ${nextPart}/${ingestRes.total}`;
+      if (packPasteStatusEl) {
+        packPasteStatusEl.textContent = statusMsg;
+        packPasteStatusEl.classList.remove('hidden');
+      }
+      audioEngine.playClick(740);
+      showToast(`📥 Saved Part ${ingestRes.receivedCount}/${ingestRes.total} — paste Part ${nextPart}/${ingestRes.total} to finish!`);
+      return false;
+    }
+    const res = await importPortraitPackFromSource(ingestRes.zipBytes);
+    if (packPasteTextarea) packPasteTextarea.value = '';
+    if (packPasteStatusEl) {
+      packPasteStatusEl.textContent = '';
+      packPasteStatusEl.classList.add('hidden');
+    }
+    packPastePanel?.classList.add('hidden');
+    renderAllExpressionUIs();
+    audioEngine.playChime();
+    showToast(`✅ Imported ${res.importedCount} poses for ${getActiveCharacterProfile()?.name || 'Companion'}!`);
+    return true;
+  };
+
   pastePackBtn?.addEventListener('click', async () => {
     audioEngine.playClick(700);
     packPastePanel?.classList.remove('hidden');
@@ -732,16 +762,8 @@ export function bindSettingsAndBackupEvents() {
       const clipText = navigator.clipboard?.readText ? await navigator.clipboard.readText() : '';
       const trimmed = (clipText || '').trim();
       if (trimmed.startsWith('ALICEPACK1:') || trimmed.startsWith('ALICEPACK1P:')) {
-        if (packPasteTextarea) packPasteTextarea.value = trimmed;
-        if (trimmed.startsWith('ALICEPACK1:')) {
-          const res = await importPortraitPackFromSource(trimmed);
-          if (packPasteTextarea) packPasteTextarea.value = '';
-          packPastePanel?.classList.add('hidden');
-          renderAllExpressionUIs();
-          audioEngine.playChime();
-          showToast(`✅ Pasted & imported ${res.importedCount} poses!`);
-          return;
-        }
+        await handlePackTextIngest(trimmed);
+        return;
       }
     } catch (_) {}
     showToast('Paste ALICEPACK1 text or a Pack Card PNG below');
@@ -755,6 +777,7 @@ export function bindSettingsAndBackupEvents() {
       try {
         const buf = new Uint8Array(await imgFile.arrayBuffer());
         const res = await importPortraitPackFromSource(buf);
+        if (packPasteStatusEl) { packPasteStatusEl.textContent = ''; packPasteStatusEl.classList.add('hidden'); }
         packPastePanel?.classList.add('hidden');
         renderAllExpressionUIs();
         audioEngine.playChime();
@@ -765,15 +788,9 @@ export function bindSettingsAndBackupEvents() {
       return;
     }
     const text = (e.clipboardData?.getData('text/plain') || '').trim();
-    if (text.startsWith('ALICEPACK1:')) {
-      e.preventDefault();
+    if (text.startsWith('ALICEPACK1:') || text.startsWith('ALICEPACK1P:')) {
       try {
-        const res = await importPortraitPackFromSource(text);
-        if (packPasteTextarea) packPasteTextarea.value = '';
-        packPastePanel?.classList.add('hidden');
-        renderAllExpressionUIs();
-        audioEngine.playChime();
-        showToast(`✅ Imported ${res.importedCount} poses!`);
+        await handlePackTextIngest(text, { event: e });
       } catch (err) {
         showToast(`Pack paste failed: ${err?.message || 'Invalid ALICEPACK1 code'}`);
       }
@@ -787,12 +804,7 @@ export function bindSettingsAndBackupEvents() {
       return;
     }
     try {
-      const res = await importPortraitPackFromSource(raw);
-      if (packPasteTextarea) packPasteTextarea.value = '';
-      packPastePanel?.classList.add('hidden');
-      renderAllExpressionUIs();
-      audioEngine.playChime();
-      showToast(`✅ Imported ${res.importedCount} poses!`);
+      await handlePackTextIngest(raw);
     } catch (err) {
       showToast(`Pack paste failed: ${err?.message || 'Invalid ALICEPACK1 code'}`);
     }

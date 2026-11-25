@@ -328,12 +328,12 @@ export function encodePackClipboardText(zipBytes) {
   return CLIPBOARD_PREFIX + bytesToBase64(zipBytes);
 }
 
-export function splitPackClipboardText(text, maxChars = 90000) {
+export function splitPackClipboardText(text, maxChars = 48000) {
   const raw = String(text || '').trim();
   if (raw.length <= maxChars) return [raw];
   const body = raw.startsWith(CLIPBOARD_PREFIX) ? raw.slice(CLIPBOARD_PREFIX.length) : raw;
-  const packId = Math.random().toString(36).slice(2, 6);
-  const headerBudget = 32;
+  const packId = crc32(new TextEncoder().encode(body)).toString(16).padStart(8, '0').slice(0, 6);
+  const headerBudget = 34;
   const chunkLen = Math.max(1000, maxChars - headerBudget);
   const total = Math.ceil(body.length / chunkLen);
   const parts = [];
@@ -344,20 +344,83 @@ export function splitPackClipboardText(text, maxChars = 90000) {
   return parts;
 }
 
+const pendingPackParts = new Map();
+
+export function resetPendingPackParts() {
+  pendingPackParts.clear();
+}
+
+function parseMultiPartSegments(raw) {
+  const segments = String(raw || '').split(/(?=ALICEPACK1P:)/i);
+  const parsed = [];
+  for (const seg of segments) {
+    const m = seg.trim().match(/^ALICEPACK1P:(\d+)\/(\d+):([a-z0-9]+):([A-Za-z0-9+/=\s]+)$/i);
+    if (!m) continue;
+    const idx = Number(m[1]);
+    const total = Number(m[2]);
+    const packId = m[3].toLowerCase();
+    const chunk = m[4].replace(/\s+/g, '');
+    if (idx >= 1 && idx <= total && total >= 1 && chunk) {
+      parsed.push({ idx, total, packId, chunk });
+    }
+  }
+  return parsed;
+}
+
+export function ingestPackClipboardText(rawText) {
+  const raw = String(rawText || '').trim();
+  if (raw.startsWith(CLIPBOARD_PREFIX)) {
+    return { complete: true, zipBytes: base64ToBytes(raw.slice(CLIPBOARD_PREFIX.length)) };
+  }
+  const segments = parseMultiPartSegments(raw);
+  if (segments.length === 0) {
+    throw new Error('Clipboard text is not a valid ALICEPACK1 portrait pack');
+  }
+  const activePackId = segments[0].packId;
+  const activeTotal = segments[0].total;
+  let bucket = pendingPackParts.get(activePackId);
+  if (!bucket || bucket.total !== activeTotal) {
+    bucket = { total: activeTotal, byIdx: new Map() };
+    pendingPackParts.set(activePackId, bucket);
+  }
+  for (const s of segments) {
+    if (s.packId === activePackId && s.total === activeTotal) {
+      bucket.byIdx.set(s.idx, s.chunk);
+    }
+  }
+  if (bucket.byIdx.size >= bucket.total) {
+    let joined = '';
+    for (let i = 1; i <= bucket.total; i++) {
+      joined += bucket.byIdx.get(i) || '';
+    }
+    pendingPackParts.delete(activePackId);
+    return { complete: true, zipBytes: base64ToBytes(joined) };
+  }
+  const missingParts = [];
+  for (let i = 1; i <= bucket.total; i++) {
+    if (!bucket.byIdx.has(i)) missingParts.push(i);
+  }
+  return {
+    complete: false,
+    receivedCount: bucket.byIdx.size,
+    total: bucket.total,
+    missingParts,
+    packId: activePackId,
+  };
+}
+
 export function decodePackClipboardText(text) {
   const raw = String(text || '').trim();
   if (raw.startsWith(CLIPBOARD_PREFIX)) {
     return base64ToBytes(raw.slice(CLIPBOARD_PREFIX.length));
   }
-  // Support multi-part ALICEPACK1P:idx/total:packId:chunk (newline or whitespace separated, any order)
-  const partMatches = Array.from(raw.matchAll(/ALICEPACK1P:(\d+)\/(\d+):([a-z0-9]+):([A-Za-z0-9+/=]+)/gi));
-  if (partMatches.length > 0) {
-    const total = Number(partMatches[0][2]);
-    const packId = partMatches[0][3];
+  const segments = parseMultiPartSegments(raw);
+  if (segments.length > 0) {
+    const total = segments[0].total;
+    const packId = segments[0].packId;
     const byIdx = new Map();
-    for (const m of partMatches) {
-      if (Number(m[2]) !== total || m[3] !== packId) continue;
-      byIdx.set(Number(m[1]), m[4]);
+    for (const s of segments) {
+      if (s.total === total && s.packId === packId) byIdx.set(s.idx, s.chunk);
     }
     if (byIdx.size < total) {
       const missing = [];

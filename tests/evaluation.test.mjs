@@ -306,6 +306,8 @@ function loadRealAppHelpers({
       encodePackClipboardText,
       decodePackClipboardText,
       splitPackClipboardText,
+      ingestPackClipboardText,
+      resetPendingPackParts,
       utf8ToBase64,
       detectAndUnpackPortraitContainer,
       sanitizeZipEntryName,
@@ -2771,10 +2773,10 @@ test('AbyssalLoFiAudioEngine uses cozy 0.7-1.0s dorm reverb, 5-8% voice wet, dec
   if (audio.rainStopTimer) clearTimeout(audio.rainStopTimer);
 });
 
-test('Milestone 4b Stabilization (v2.9.1-beta.2 / vc26), extracted app.css, Milestones 1-8 docs & <1,200-line acyclic module graph', () => {
+test('Milestone 4b Finish (v2.9.1-beta.3 / vc27), extracted app.css, Milestones 1-8 docs & <1,200-line acyclic module graph', () => {
   // 1. Exact versioned build files exist
-  assert.equal(path.basename(distHtmlPath), 'alice_study_room_v2.9.1-beta.2.html');
-  assert.equal(path.basename(distApkPath), 'AliceStudyRoom-v2.9.1-beta.2-vc26.apk');
+  assert.equal(path.basename(distHtmlPath), 'alice_study_room_v2.9.1-beta.3.html');
+  assert.equal(path.basename(distApkPath), 'AliceStudyRoom-v2.9.1-beta.3-vc27.apk');
   assert.ok(fs.existsSync(distHtmlPath), 'versioned single-file HTML must exist');
   assert.ok(fs.existsSync(distApkPath), 'versioned signed APK must exist');
 
@@ -4124,6 +4126,50 @@ test('v2.9.1-beta.2: off-center #portrait-loader, landmark invariance against wa
   assert.equal(ex.humanizeMemoryForDialogue('Studying calculus'), "you're studying calculus");
   assert.equal(ex.humanizeMemoryForDialogue('User issued a challenge'), '');
 });
+
+test('v2.9.1-beta.3: deterministic 48k pack split, zero-newline concatenation, stateful ingestPackClipboardText & Reference Photo install', () => {
+  const { exports: ex } = loadRealAppHelpers();
+
+  // 1. Default maxChars is 48,000 and packId is deterministic across calls
+  const sampleBytes = new Uint8Array(42000);
+  for (let i = 0; i < sampleBytes.length; i++) sampleBytes[i] = (i * 31) & 0xff;
+  const clip = ex.encodePackClipboardText(sampleBytes);
+  const partsA = Array.from(ex.splitPackClipboardText(clip));
+  const partsB = Array.from(ex.splitPackClipboardText(clip));
+  assert.ok(partsA.length >= 2, `56k char clip splits into >=2 parts under 48k default (got ${partsA.length})`);
+  assert.ok(partsA.every((p) => p.length <= 48000), 'every part <= 48,000 chars');
+  assert.deepEqual(partsA, partsB, 'packId and parts are deterministic across repeated calls');
+
+  // 2. Concatenating parts with ZERO whitespace/newlines decodes cleanly without greedy Base64 header swallowing
+  const zeroNewlineJoined = partsA.join('');
+  const decodedConcat = ex.decodePackClipboardText(zeroNewlineJoined);
+  assert.deepEqual(Array.from(decodedConcat), Array.from(sampleBytes));
+
+  // 3. Stateful ingestPackClipboardText: sequential (Part 1 -> Part 2) and out-of-order (Part 2 -> Part 1)
+  ex.resetPendingPackParts();
+  const r1 = ex.ingestPackClipboardText(partsA[0]);
+  assert.equal(r1.complete, false);
+  assert.equal(r1.receivedCount, 1);
+  assert.equal(r1.total, partsA.length);
+  const r2 = ex.ingestPackClipboardText(partsA[1]);
+  assert.equal(r2.complete, true);
+  assert.deepEqual(Array.from(r2.zipBytes), Array.from(sampleBytes));
+
+  // Out-of-order (Part 2 then Part 1)
+  ex.resetPendingPackParts();
+  const o1 = ex.ingestPackClipboardText(partsA[1]);
+  assert.equal(o1.complete, false);
+  const o2 = ex.ingestPackClipboardText(partsA[0]);
+  assert.equal(o2.complete, true);
+  assert.deepEqual(Array.from(o2.zipBytes), Array.from(sampleBytes));
+
+  // 4. importPortraitPackFromSource installs base/reference.* onto custom companions and calls updateReferenceUI
+  const bridgeSrc = fs.readFileSync(path.join(rootDir, 'src', 'character', 'portraitPackBridge.js'), 'utf8');
+  assert.ok(bridgeSrc.includes("charId !== 'alice'"), 'importPortraitPackFromSource installs base photo onto custom companions');
+  assert.ok(bridgeSrc.includes('appHooks.updateReferenceUI?.()'), 'importPortraitPackFromSource refreshes Reference UI');
+  assert.ok(publicHtml.includes('id="pack-paste-status"'), 'public/index.html includes #pack-paste-status');
+});
+
 
 
 

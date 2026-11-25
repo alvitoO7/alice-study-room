@@ -179,7 +179,7 @@ export async function buildCompactClipboardPackZip() {
   let basePath = null;
 
   if (baseDataUrl) {
-    const { bytes, mime } = await reencodeCompactPackImage(baseDataUrl, 448, 0.72);
+    const { bytes, mime } = await reencodeCompactPackImage(baseDataUrl, 400, 0.70);
     if (bytes.length > 0) {
       basePath = `base/reference.${extFromMime(mime)}`;
       entries.push({ name: basePath, data: bytes });
@@ -189,7 +189,7 @@ export async function buildCompactClipboardPackZip() {
   for (let i = 0; i < (dbPortraits || []).length; i++) {
     const rec = dbPortraits[i];
     if (!rec?.dataUrl || !rec.outfit || !rec.exprKey) continue;
-    const { bytes, mime } = await reencodeCompactPackImage(rec.dataUrl, 448, 0.72);
+    const { bytes, mime } = await reencodeCompactPackImage(rec.dataUrl, 400, 0.70);
     if (bytes.length === 0) continue;
     const path = `portraits/${rec.outfit}/${rec.exprKey}.${extFromMime(mime)}`;
     entries.push({ name: path, data: bytes });
@@ -323,16 +323,16 @@ export async function importPortraitPackFromSource(source) {
   const refId = state.referencePhoto?.id || (charId === 'alice' ? 'default' : `base_${charId}`);
   let importedBase = false;
 
-  // 1. Optional Base Photo import when active companion does not have a custom photo yet
+  // 1. Base Photo import: install onto custom companions (or Alice if she has none)
   const baseKey = manifest?.basePath && entries.has(manifest.basePath)
     ? manifest.basePath
     : Array.from(entries.keys()).find((k) => k.startsWith('base/reference.'));
-  if (baseKey && (!state.referencePhoto || state.referencePhoto.isDefault)) {
+  if (baseKey && (charId !== 'alice' || !state.referencePhoto || state.referencePhoto.isDefault)) {
     const baseBytes = entries.get(baseKey);
     const baseMime = mimeFromPath(baseKey);
     const baseDataUrl = bytesToDataUrl(baseBytes, baseMime);
     const baseRecord = {
-      id: `pack_${Date.now()}`,
+      id: `base_${charId}`,
       name: `${manifest?.characterName || 'Pack'} Reference`,
       mimeType: baseMime,
       dataUrl: baseDataUrl,
@@ -342,6 +342,7 @@ export async function importPortraitPackFromSource(source) {
     await saveCharacterBasePhotoToDB(charId, baseRecord);
     const imgEl = await loadPackImageElement(baseDataUrl);
     state.referencePhoto = { ...baseRecord, imgElement: imgEl };
+    state.refUseMode = 'ai';
     importedBase = true;
   }
 
@@ -391,6 +392,8 @@ export async function importPortraitPackFromSource(source) {
     importedCount++;
   }
 
+  appHooks.updateReferenceUI?.();
+  appHooks.renderAllExpressionUIs?.();
   appHooks.renderExpressionGrid?.();
   appHooks.selectExpression?.(state.expression, { generateIfMissing: false, silent: true });
 
