@@ -192,6 +192,12 @@
 - [ ] **[Minor - Candidate for 5a]** Add-Character Onboarding Guide + Exportable Starter Template & Alice Example Pack (pop-up setup guide when clicking **+ Add Companion**, plus 1-click export of a blank expression/voice prompt & filename template or Alice's pack as a working reference example for offline/manual creators).
 - [ ] **[Minor]** Custom ambient audio track file loading into the Lo-Fi player (deferred from Milestone 4a).
 - [ ] **[Minor]** Revisit Music vs. Voice volume contrast once the Unified Volume Mixer (Milestone 4a) & expanded Voice Library (Milestone 6) are live.
+- [ ] **[Minor - Candidate for 4c]** Double-tap / `dblclick` any `<input type="range">` slider (`data-default`) to snap that specific slider back to its default value.
+- [ ] **[Minor - Candidate for 4c]** HUD & Menu De-Duplication Pass: resolve remaining duplicate entry points (`#btn-top-identity` vs. bottom `Character` tab, `#btn-top-selfie` vs. bottom `Selfie` tab, `#btn-top-mode` vs. `Room` atmosphere buttons, and `#btn-clear-ref` `Remove Photo` vs. companion switching).
+- [ ] **[Major - Candidate for 4c / 5a]** Chroma-Key & Tier-Proportional Pose Restraint Upgrade: (a) median/quartile border chroma sampling + interior enclosed-loop green/magenta island removal + reference-background ignore instruction so runtime Face-Lock cutouts match prebuilt Alice quality; (b) calm arms-down facial-first prompts for Mild/Primary moods so poses don't jump theatrically between turns.
+- [ ] **[Minor - Candidate for 4c]** Adaptive Desktop `Auto` Tier Step-Down (`Tier 0 → Tier 1 Balanced` when `< 48 FPS` on integrated GPUs) + optional `30 FPS` idle ambient pacing (`> 5s` no input, instant `60 FPS` wake on interaction) to save laptop/phone battery & thermals.
+- [ ] **[Major - Candidate for 5a]** Unified Companion Bundle Import/Export (`Import / Export Companion` `.zip`/`.png Card` bundling `character.json` profile + `outfits[]` + reference photo + portraits + custom voices into 1 slot, while keeping modular Pose/Voice merge actions inside Outfit/Voice sections) + optional long-press quick-export menu on companion pills.
 - [ ] **[Major - v4+ R&D]** True free-roam open world (explicitly parked beyond Milestone 8's Connected-Node architecture).
+
 
 

@@ -114,6 +114,12 @@
 - **How you hit it:** Wondering before a week-long break whether an AI agent could autonomously ship Milestones `4a` through `8` end-to-end while you're away—and rightly worrying about real-device testing.
 - **The Rule:** Automated tests and headless browsers verify *code logic*, not *human feel, visual/audio taste, or real-phone hardware quirks* (like Samsung squircle crops, soft-keyboard bounce, speaker EQ, or `450 MB` WebView RAM pressure). Chaining 6 unverified Milestones together compounds early UX or schema mistakes under thousands of lines of code. Keep unattended AI runs strictly inside **one bounded Milestone on an isolated feature branch** (`main` untouched), so a real human tests on a real phone before the next foundation layer is built on top.
 
+### 2.15 Guard Against AI Scope Eagerness & Lighter-Model "Silent Exit" Syndrome
+- **How you hit it:** Two real workflow friction points during Milestone `4b`: (1) floating an architectural question (*"how about separating image and text providers? Wdyt?"*) during a Stabilization Pass caused the Advisor to eagerly pull Milestone `5a` scope straight into `4b` without triaging first; and (2) stepping the Coding Session down to a lighter/cheaper model completed all 51 tests and Git commits cleanly, yet skipped reporting results and human test recommendations back in chat.
+- **The Rule:**
+  1. **Enforce an Intake Triage Gate (`AGENTS.md` §4):** Helpful AI assistants naturally bias toward *"do everything right now."* Counteract that by requiring explicit 3-bucket triage (`NOW` active bugfix vs. `NEXT` milestone vs. `LATER` Idea Pool) and parking new ideas in `BACKLOG.md` until the human explicitly promotes them.
+  2. **Match model tier to task & tail-anchor the output contract:** Lighter models are cost-effective for well-scoped stabilization passes, but after 30+ tool calls they often treat `git push` as the finish line and skip prose summaries. Put a 3-line **Final Chat Output Contract** at the *very bottom* of coding prompts (exploiting recency bias), and reserve top-tier reasoning models for complex 3D math, shaders, or multi-module architecture.
+
 ---
 
 ## 3. Software Architecture & Data Design

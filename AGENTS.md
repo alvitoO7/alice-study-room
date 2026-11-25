@@ -30,3 +30,16 @@ Never branch off a stale local `main`. Never trust another agent's self-reported
 | [`docs/DEVELOPER_FIELD_GUIDE.md`](./docs/DEVELOPER_FIELD_GUIDE.md) | Living engineering lessons (auto-append real-world lessons & push) | Active task queue |
 | [`docs/AUDIT_GUIDE.md`](./docs/AUDIT_GUIDE.md) | Read-only 6-Pillar audit checklist & prompts (`docs/audits/` archives) | Live task queue |
 | [`docs/QA_TESTING_GUIDE.md`](./docs/QA_TESTING_GUIDE.md) | 3-Layer Testing Pyramid, retraced bug→test ledger & 5-minute pre-merge real-device QA checklist | Live task queue or workflow glossary |
+
+## 4. Mandatory Intake Triage Gate & Mode Tags (Zero Silent Scope Creep)
+
+- **Never Bump Scope Unilaterally:** When an active Milestone or Stabilization Pass is in flight, the Advisor **must never** pull new feature ideas or future-milestone items into the active branch without explicit Human Lead approval. Always classify incoming items into 3 buckets first and ask before promoting:
+  1. **`[NOW — Active Stabilization]`:** Regressions, broken flows, or tiny (`< 15`-line) UX paper-cuts strictly inside the active Milestone's existing scope.
+  2. **`[NEXT — Target Milestone]`:** Scoped enhancements belonging to an upcoming Milestone (`4c`–`8`) in [`BACKLOG.md`](./BACKLOG.md).
+  3. **`[LATER — ## Idea Pool]`:** New ideas, polish wishes, or architectural explorations → park in [`BACKLOG.md`](./BACKLOG.md) `## Idea Pool` until a Pre-Milestone Review promotes them.
+- **Optional Shorthand Tags (Human → AI):** Even if omitted, agents must infer the right mode; when included, obey strictly:
+  - **`[idea]` / `[consult]`:** Assess trade-offs, answer technical questions, and log to `## Idea Pool` **only** (do **not** generate a coding `/goal` prompt unless asked).
+  - **`[qa]` / `[bug]`:** Diagnose root causes, triage `NOW` vs. `LATER`, and prepare a Stabilization `/goal` prompt (or Beat 4 Merge if clean).
+  - **`[audit]`:** Read-only 6-Pillar Health Audit ([`docs/AUDIT_GUIDE.md`](./docs/AUDIT_GUIDE.md))—zero code/scope edits.
+- **Smaller-Model Chat Report Contract:** Coding prompts must end with a tail-anchored **Final Chat Output Contract** requiring the Coding Session to print a concise 5-bullet result summary + 3 human QA steps in chat (not only in the Git commit body).
+
