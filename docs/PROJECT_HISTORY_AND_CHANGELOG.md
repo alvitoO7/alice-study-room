@@ -1,24 +1,24 @@
 # Alice's Study Room (Mobile 2.5D Edition) — Project History, Design Rationale & Changelog
 
-**Repository:** [alice-study-room](file:///home/antigravity/alice-study-room) · **Current Release:** **v2.6.2 (`versionCode 14`)** · **Verification Suite:** [evaluation.test.mjs](file:///home/antigravity/alice-study-room/tests/evaluation.test.mjs) (**20/20 tests passing**)  
-**Deliverables:** [AliceStudyRoom-v2.apk](file:///home/antigravity/alice-study-room/dist/AliceStudyRoom-v2.apk) (`3.2 MB`) · [alice_s_study_room_mobile_2_5d_edition.html](file:///home/antigravity/alice-study-room/dist/alice_s_study_room_mobile_2_5d_edition.html) (`3.7 MB`)  
-**Forward Roadmap:** [docs/offline_emotion_and_local_llm_roadmap.md](file:///home/antigravity/alice-study-room/docs/offline_emotion_and_local_llm_roadmap.md)
+**Repository:** [`alice-study-room`](../CONTEXT.md) · **Current Release:** **`v2.9.1` (`versionCode 30`)** · **Verification Suite:** [`tests/evaluation.test.mjs`](../tests/evaluation.test.mjs) (**`54/54` tests passing**)  
+**Deliverables:** `dist/AliceStudyRoom-v<versionName>-vc<versionCode>.apk` · `dist/alice_study_room_v<versionName>.html`  
+**Live Roadmap & Backlog:** [`CONTEXT.md`](../CONTEXT.md) · [`BACKLOG.md`](../BACKLOG.md)
 
 ---
 
 ## 1. Project Genesis & Core Design Philosophy
 
 ### 1.1 The Original Vision (`v1.0.0` Prototype)
-Alice's Study Room began as an ambitious single-file HTML prototype ([alice_s_study_room_mobile_2_5d_edition.html](file:///home/antigravity/upload/alice_s_study_room_mobile_2_5d_edition.html), `911 KB`, `4,682` lines) created for **Gemini Canvas**. The goal was to build a cozy, tactile virtual dorm study room where an AI companion—**Alice**, a witty Indonesian undergraduate student with a jet-black bob, blunt bangs, winged eyeliner, and ruby-crimson eyes—sits at her desk to study, chat, react emotionally, and take 9:16 selfies with the user.
+Alice's Study Room began as an ambitious single-file HTML prototype (`alice_s_study_room_mobile_2_5d_edition.html`, `911 KB`, `4,682` lines) created for **Gemini Canvas**. The goal was to build a cozy, tactile virtual dorm study room where an AI companion—**Alice**, a witty Indonesian undergraduate student with a jet-black bob, blunt bangs, winged eyeliner, and ruby-crimson eyes—sits at her desk to study, chat, react emotionally, and take 9:16 selfies with the user.
 
 ### 1.2 The Core Architectural Bet: Why "2.5D Billboard" Instead of Full 3D?
 A pivotal early design decision was how to render Alice inside a Three.js 3D room on mobile hardware:
 - **The Problem with Full 3D Characters on Mobile WebGL:** Fully rigged 3D avatars (glTF/VRM with skeletal facial blendshapes, hair physics, and cloth simulation) are heavy to download, expensive on mobile GPUs, hard to customize with a user's own reference photo, and frequently suffer from stiff "uncanny valley" facial expressions.
-- **The 2.5D Solution:** Render the **study room in true 3D** (desk, warm lamp, fairy lights, steaming ceramic tea mug, bookshelves, window sky, dust motes, and orbiting camera), while rendering **Alice as a curved 2.5D chroma-keyed portrait billboard** ([`createCurvedPortraitGeo()`](file:///home/antigravity/alice-study-room/public/index.html#L5507)) that:
+- **The 2.5D Solution:** Render the **study room in true 3D** (desk, warm lamp, fairy lights, steaming ceramic tea mug, bookshelves, window sky, dust motes, and orbiting camera), while rendering **Alice as a curved 2.5D chroma-keyed portrait billboard** (`createCurvedPortraitGeometry()` in [`src/shaders/alice25DShader.js`](../src/shaders/alice25DShader.js)) that:
   1. **Curves gently in 3D space** (`PlaneGeometry` deformed along a parabolic Z-curve) so orbiting the camera feels dimensional rather than paper-flat.
-  2. **Relights dynamically** ([`updateAliceRelighting()`](file:///home/antigravity/alice-study-room/public/index.html#L5609)) to match the 3D room's atmosphere (Evening Decompress, Morning Focus, Weekend Golden Hour) and active lights (desk lamp + fairy lights).
-  3. **Breathes and moves procedurally** via emotion-driven kinetics (`breatheRate`, `breatheAmp`, `tilt`, `droop`, `shake`, `hop`, and dual-mesh opacity crossfading).
-  4. **Supports live AI Face Lock** ([`generateExpressionPortrait()`](file:///home/antigravity/alice-study-room/public/index.html#L3848)) by generating studio portraits against a pure `#00FF00` green screen (or `#FF00FF` magenta screen for the green sweater) and stripping the background in real time via a flood-fill + spill-suppression chroma-key pipeline ([`processPortraitCutout()`](file:///home/antigravity/alice-study-room/public/index.html#L2716)).
+  2. **Relights dynamically** (`updateAliceRelighting()` in [`src/scene/studyRoomV2.js`](../src/scene/studyRoomV2.js)) to match the 3D room's atmosphere (Evening Decompress, Morning Focus, Weekend Golden Hour) and active lights (desk lamp + fairy lights).
+  3. **Breathes and moves procedurally** via emotion-driven kinetics (`breatheRate`, `breatheAmp`, `tilt`, `droop`, `shake`, `hop`, and single-mesh GPU expression crossfading).
+  4. **Supports live AI Face Lock** (`generateExpressionPortrait()` in [`src/character/portraitController.js`](../src/character/portraitController.js)) by generating studio portraits against a pure `#00FF00` green screen (or `#FF00FF` magenta screen for the green sweater) and stripping the background in real time via a flood-fill + spill-suppression chroma-key pipeline (`processPortraitCutout()` in [`src/character/portraitPipeline.js`](../src/character/portraitPipeline.js)).
 
 ---
 
@@ -33,8 +33,10 @@ flowchart TD
     V22 --> V23["v2.3.0 (vc 7-8): Multi-Provider AI (Gemini / OpenAI / Claude / Ollama) + Native HTTP Bridge"]
     V23 --> V24["v2.4.0 (vc 9): 20 Saved API Profiles + Offline Reply Memory Isolation"]
     V24 --> V25["v2.5.0-2.5.3 (vc 10-11): Rich-Text Chat, 3D Wall Clock & Calendar, Feathered Sunbeam & Auto-Schedule"]
-    V25 --> V26["v2.6.0-2.6.2 (vc 12-14): 13-Clip Voice Pack (37 Slots), Shoulder-Locked 1:1 Framing, JSON Backup & PC/Mobile Landscape"]
-    V26 --> V27["v2.7.0+ (Next): Unified 37-Mood Affective Engine (VAD + Plutchik Decay), Offline PWA & Local LLMs"]
+    V25 --> V26["v2.6.0-2.6.2 (vc 12-14): 13-Clip Voice Pack, 1:1 Landmark Framing, JSON Backup, Landscape & ES Modularization"]
+    V26 --> V27["v2.7.0-2.8.1 (vc 15-21): 37-Mood VAD/Plutchik Core, Custom 1-Photo Companions, Abyssal 3D Room, HDR & Dorm Reverb"]
+    V27 --> V29["v2.9.0-2.9.1 (vc 24-30): <1,200-Line UI Split, Quality Tiers, 4-Bus Mixer, .zip/PNG Pack Bridge & Decoupled Image Gen"]
+    V29 --> NEXT["v2.9.2+ (Milestones 4c-8): Universal Sheets, Character Studio v2, Living Companion, Room v2 & Local LLMs"]
 ```
 
 ---
@@ -163,14 +165,13 @@ Before writing new features, the original `v1.0.0` prototype was audited statica
 
 ---
 
-## 5. Current Codebase Map (`v2.6.2`)
+## 5. Current Codebase Map (`v2.9.1`)
 
-- **[public/index.html](file:///home/antigravity/alice-study-room/public/index.html)** (`~9,375` lines) — Main application source (HTML UI + CSS + Three.js 3D study room + 2.5D chroma-key & landmark normalizer + Web Audio Lo-Fi synth & 37-slot Voice Pack engine + Multi-Provider AI & Memory/Session manager).
-- **[public/assets/portraits/](file:///home/antigravity/alice-study-room/public/assets/portraits)** — 148 pre-generated chroma-keyed WebP portraits (`4 outfits × 37 expressions`).
-- **[public/assets/voices/](file:///home/antigravity/alice-study-room/public/assets/voices)** — 13 silence-trimmed, loudness-normalized default Alice vocal cue MP3s (`122.6 KB` total).
-- **[public/vendor/](file:///home/antigravity/alice-study-room/public/vendor)** — Precompiled `tailwind.css` + local Three.js r160 ES modules (`zero` runtime CDN dependency).
-- **[android/](file:///home/antigravity/alice-study-room/android)** — Native Android APK project ([MainActivity.java](file:///home/antigravity/alice-study-room/android/java/com/alicestudyroom/app/MainActivity.java) providing `AndroidBridge` for API keys, `SharedPreferences` storage, CORS-free HTTP POST, `MediaStore` selfie saving, and multi-file image/audio/JSON file choosing).
-- **[server.mjs](file:///home/antigravity/alice-study-room/server.mjs)** — Zero-dependency Node.js static server & secure `/api/gemini/:model` proxy.
-- **[scripts/build-apk.sh](file:///home/antigravity/alice-study-room/scripts/build-apk.sh)** & **[scripts/build-singlefile.mjs](file:///home/antigravity/alice-study-room/scripts/build-singlefile.mjs)** — Reproducible builders for `dist/AliceStudyRoom-v2.apk` and `dist/alice_s_study_room_mobile_2_5d_edition.html`.
-- **[tests/evaluation.test.mjs](file:///home/antigravity/alice-study-room/tests/evaluation.test.mjs)** — 20 automated unit & integration tests executing directly against the production code and built artifacts.
-- **[docs/offline_emotion_and_local_llm_roadmap.md](file:///home/antigravity/alice-study-room/docs/offline_emotion_and_local_llm_roadmap.md)** — Master specification for the upcoming `v2.7.0+` Unified 37-Mood Affective Engine (VAD/GEW + 8-Axis Plutchik Decay), Composable Context-Aware Offline Brain, Static Offline PWA (WebLLM / Chrome Nano), and Native Android LiteRT-LM integration.
+- **[`public/index.html`](../public/index.html)** (`668` lines) & **[`public/styles/app.css`](../public/styles/app.css)** (`668` lines) — Lean semantic HTML shell + extracted glassmorphism/layout stylesheet (`< 1,200`-line guardrail enforced).
+- **[`src/`](../src/)** (`39` strictly acyclic ES modules, all `< 1,200` lines) — Modular runtime organized into `src/affective/`, `src/ai/`, `src/audio/`, `src/character/`, `src/engine/`, `src/scene/`, `src/shaders/`, and `src/ui/` (entry point [`src/main.js`](../src/main.js)).
+- **[`public/assets/portraits/`](../public/assets/portraits/)** & **[`public/assets/voices/`](../public/assets/voices/)** — 148 pre-generated chroma-keyed WebP portraits (`4 outfits × 37 expressions`) + 13 loudness-normalized Alice vocal cue MP3s (`122.6 KB` total).
+- **[`public/vendor/`](../public/vendor/)** — Precompiled `tailwind.css` + local Three.js r160 ES modules (`zero` runtime CDN dependency).
+- **[`android/`](../android/)** — Native Android APK wrapper ([`MainActivity.java`](../android/java/com/alicestudyroom/app/MainActivity.java) providing `AndroidBridge` for `SharedPreferences`, CORS-free `httpPostJsonAsync`, `MediaStore` selfie saving, `saveBackupJson` / `saveZipToDownloads`, native clipboard read/write, and `.zip`/`.png`/image/audio file pickers).
+- **[`scripts/bundle-modules.mjs`](../scripts/bundle-modules.mjs)**, **[`scripts/build-singlefile.mjs`](../scripts/build-singlefile.mjs)** & **[`scripts/build-apk.sh`](../scripts/build-apk.sh)** — Zero-dependency flat ES bundler and reproducible builders emitting versioned `dist/AliceStudyRoom-v<ver>-vc<code>.apk` and `dist/alice_study_room_v<ver>.html` (`data-canvas-fallback="true"`).
+- **[`tests/evaluation.test.mjs`](../tests/evaluation.test.mjs)** — `54` automated unit, architectural guardrail, and bundle-verification tests.
+- **[`CONTEXT.md`](../CONTEXT.md)** & **[`BACKLOG.md`](../BACKLOG.md)** — Canonical active build baseline, technical guardrails, and live Milestone `1–8` + `## Idea Pool` queue.

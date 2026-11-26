@@ -130,6 +130,7 @@
 
 - [ ] **[P1 - Cutout & Prompt Quality] Chroma-Key & Tier-Proportional Pose Restraint Upgrade**
   - Upgrade `processPortraitCutout()` with median/quartile border chroma sampling + interior enclosed-loop green/magenta island removal + reference-background ignore instruction so runtime Face-Lock cutouts match prebuilt Alice quality, and use calm arms-down facial-first prompts for Mild/Primary moods so poses don't jump theatrically between turns.
+  - *Cost Guardrail:* Validate prompt/cutout tweaks on **1 single pose (`✨ Paint AI`)** or free Gemini Canvas first—never test prompt changes via `Full 32 Pack` on a billed API key.
 - [ ] **[P1 - Character Assets] Manual Multi-File Expression Pack Uploads**
   - Add manual multi-file expression pack uploads in Face Studio (filename-matched by emotion key, mirroring Voice Studio's bulk uploader) for 100% offline pre-drawn or externally generated custom packs.
 - [ ] **[P1 - Quality] Custom Outfit Profiles (`outfits[]` Schema With `palette`) & Vision Auto-Describe**
@@ -210,7 +211,7 @@
 - [ ] **[Minor - Candidate for 5a]** Add-Character Onboarding Guide + Exportable Alice Reference & Starter Prompt Kit (allow exporting default Alice's `base/reference.jpg` + `PROMPT_GUIDE.txt` / JSON template containing identity/appearance prompt, outfit chroma-key hex rules `#00FF00` vs `#FF00FF`, framing specs, and all 37 emotion filenames so creators can generate packs externally or in Canvas).
 - [ ] **[Minor]** Custom ambient audio track file loading into the Lo-Fi player (deferred from Milestone 4a).
 - [ ] **[Minor]** Revisit Music vs. Voice volume contrast once the Unified Volume Mixer (Milestone 4a) & expanded Voice Library (Milestone 6) are live.
-- [ ] **[Major - Candidate for 5a]** Unified Companion Bundle Import/Export (`Import / Export Companion` `.zip`/`.png Card` bundling `character.json` profile + `outfits[]` + reference photo + portraits + custom voices into 1 slot, while keeping modular Pose/Voice merge actions inside Outfit/Voice sections) + optional long-press quick-export menu on companion pills.
+- [ ] **[Major - Candidate for 5a]** Unified Companion Bundle Import/Export (`Import / Export Companion` `.zip`/`.png Card` bundling `character.json` profile + `outfits[]` + reference photo + portraits + custom voices into 1 slot, while keeping modular Pose/Voice merge actions inside Outfit/Voice sections) + optional long-press quick-export menu on companion pills (`>= 500 ms` stationary hold, cancel on `> 8px` `touchmove` so horizontal scrolling never misfires).
 - [ ] **[Major - v4+ R&D]** True free-roam open world (explicitly parked beyond Milestone 8's Connected-Node architecture).
 
 

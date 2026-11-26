@@ -1,7 +1,10 @@
-# Alice's Study Room — Canonical Master Architecture & Roadmap (`v2.7.0+`)
+# Alice's Study Room — Historical `v2.7.0+` Architecture Spec *(Archived Reference)*
 
-**Canonical Thread & Baseline:** [alice-study-room](file:///home/antigravity/alice-study-room) (**v2.6.2 / `versionCode 14`** · **20/20 tests passing**)  
-**Core Files:** [index.html](file:///home/antigravity/alice-study-room/public/index.html) · [build-singlefile.mjs](file:///home/antigravity/alice-study-room/scripts/build-singlefile.mjs) · [build-apk.sh](file:///home/antigravity/alice-study-room/scripts/build-apk.sh) · [MainActivity.java](file:///home/antigravity/alice-study-room/android/java/com/alicestudyroom/app/MainActivity.java) · [server.mjs](file:///home/antigravity/alice-study-room/server.mjs) · [evaluation.test.mjs](file:///home/antigravity/alice-study-room/tests/evaluation.test.mjs)
+> [!WARNING]
+> **Historical Design Archive (Do Not Use as Live Task Queue):** Milestones 1–4b (`v2.6.2` → `v2.9.1`) from this spec are already shipped, and remaining Offline PWA / WebLLM / LiteRT-LM work is tracked in **Milestone 8**. Always read [`../CONTEXT.md`](../CONTEXT.md) and [`../BACKLOG.md`](../BACKLOG.md) as the **sole live source of truth**.
+
+**Original Baseline When Written:** `v2.6.2` (`versionCode 14` · `20/20` tests)  
+**Core Files:** [`public/index.html`](../public/index.html) · [`scripts/build-singlefile.mjs`](../scripts/build-singlefile.mjs) · [`scripts/build-apk.sh`](../scripts/build-apk.sh) · [`MainActivity.java`](../android/java/com/alicestudyroom/app/MainActivity.java) · [`server.mjs`](../server.mjs) · [`tests/evaluation.test.mjs`](../tests/evaluation.test.mjs)
 
 > [!IMPORTANT]
 > **Consolidated Canonical Plan (Pre-Implementation Freeze):** All parallel R&D branches (including validated rendering modules from `abyssal-v3-modules.zip`) are consolidated into this single `alice-study-room` thread. All open design decisions are resolved below, and four zero-rewrite architectural guardrails are locked in before coding begins.

@@ -65,10 +65,11 @@ flowchart LR
   - **Anything else** (new feature, cosmetic idea, pre-existing wish) → park in **`BACKLOG.md` → `Idea Pool`** tagged **Minor** or **Major**.
 - Stop stabilizing the instant every **Exit Criterion** is checked off!
 
-### Beat 4 — Sync `main`, Merge, Tag, Publish Release & Push
+### Beat 4 — Sync `main`, Merge, Tag, Promote/Publish Release & Push
+- **Zero-Rebuild Binary Promotion Rule:** When the final `-beta` / Release Candidate passes real-device QA with **zero code changes**, you do **not** need to bump `versionCode` again or force a redundant APK rebuild/reinstall—either promote the verified artifacts directly (or stamp final `vX.Y.Z` once on RC when ready to archive). Only rebuild & increment `versionCode` if code actually changed after QA.
 ```text
 Looks good! All Exit Criteria are met. Please:
-1. Sync with latest `origin/main` first (`git fetch origin && git checkout main && git pull --ff-only origin main`), merge this branch into `main`, and confirm `npm test` is 100% green on the merged `main` with final versioned artifacts (`vX.Y.Z` / `vcN`) built.
+1. Sync with latest `origin/main` first (`git fetch origin && git checkout main && git pull --ff-only origin main`), merge this branch into `main`, and confirm `npm test` is 100% green on the merged `main` (promoting the verified build without a redundant rebuild if zero code changed, or building final `vX.Y.Z` / `vcN` archives once for GitHub Releases).
 2. Create & push the annotated release tag (`git push origin main --tags`), publish a GitHub Release attaching the `.apk` and `.html` as permanent download archives, and delete the finished branch (locally and on `origin`).
 3. Update `CONTEXT.md` (Active Build & index status) and `BACKLOG.md` (checkboxes + any new Idea Pool entries) and push to GitHub.
 ```
