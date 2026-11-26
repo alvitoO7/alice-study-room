@@ -310,6 +310,8 @@ function loadRealAppHelpers({
       resetPendingPackParts,
       createKeyboardOrbitState,
       resetKeyboardOrbitVelocity,
+      bytesToBase64,
+      base64ToBytes,
       utf8ToBase64,
       detectAndUnpackPortraitContainer,
       sanitizeZipEntryName,
@@ -2775,10 +2777,10 @@ test('AbyssalLoFiAudioEngine uses cozy 0.7-1.0s dorm reverb, 5-8% voice wet, dec
   if (audio.rainStopTimer) clearTimeout(audio.rainStopTimer);
 });
 
-test('Milestone 4b Finish (v2.9.1-beta.4 / vc28), extracted app.css, Milestones 1-8 docs & <1,200-line acyclic module graph', () => {
+test('Milestone 4b Stabilization (v2.9.1-beta.5 / vc29), extracted app.css, Milestones 1-8 docs & <1,200-line acyclic module graph', () => {
   // 1. Exact versioned build files exist
-  assert.equal(path.basename(distHtmlPath), 'alice_study_room_v2.9.1-beta.4.html');
-  assert.equal(path.basename(distApkPath), 'AliceStudyRoom-v2.9.1-beta.4-vc28.apk');
+  assert.equal(path.basename(distHtmlPath), 'alice_study_room_v2.9.1-beta.5.html');
+  assert.equal(path.basename(distApkPath), 'AliceStudyRoom-v2.9.1-beta.5-vc29.apk');
   assert.ok(fs.existsSync(distHtmlPath), 'versioned single-file HTML must exist');
   assert.ok(fs.existsSync(distApkPath), 'versioned signed APK must exist');
 
@@ -4221,9 +4223,122 @@ test('v2.9.1-beta.4: 18k Gboard-safe pack parts, 20k truncation guard, AndroidBr
   assert.equal(orbitState.velZoom, 0, 'velZoom zeroed');
 
   const sceneSrc = fs.readFileSync(path.join(rootDir, 'src', 'scene', 'studyRoomV2.js'), 'utf8');
-  assert.ok(sceneSrc.includes('resetKeyboardOrbitVelocity(keyboardOrbit)'), 'transitionCamera clears keyboard orbit velocity');
-  assert.ok(/else if \(!camAnim\.active\)\s*\{\s*controls\.update\(\);/.test(sceneSrc), 'controls.update() skipped while camAnim.active');
+  assert.ok(sceneSrc.includes('resetKeyboardOrbitVelocity(keyboardOrbit, controls)'), 'transitionCamera clears keyboard orbit velocity and flushes controls damping');
+  assert.ok(!sceneSrc.includes('else if (!camAnim.active)'), 'animate() must NEVER skip controls.update() during camAnim');
   assert.ok(/function resetCameraToDefault\(\)[\s\S]*transitionCamera\('desk'/.test(sceneSrc), 'resetCameraToDefault() targets desk');
+});
+
+test('v2.9.1-beta.5: smooth OrbitControls.update(), damping flush, scroll-safe 2-dropdown pack modal & 74-pose 2-outfit merge', async () => {
+  const { exports: ex } = loadRealAppHelpers();
+
+  // 1. resetKeyboardOrbitVelocity flushes OrbitControls damping cleanly once and restores enableDamping
+  const orbitState = ex.createKeyboardOrbitState();
+  orbitState.heldKeys.add('right');
+  orbitState.velAzimuth = 0.6;
+  const dampingDuringUpdate = [];
+  const fakeControls = {
+    enableDamping: true,
+    update() {
+      dampingDuringUpdate.push(this.enableDamping);
+    },
+  };
+  ex.resetKeyboardOrbitVelocity(orbitState, fakeControls);
+  assert.deepEqual(dampingDuringUpdate, [false], 'controls.update() ran once with enableDamping=false to flush inertia');
+  assert.equal(fakeControls.enableDamping, true, 'enableDamping restored to true');
+  assert.equal(orbitState.heldKeys.size, 0);
+  assert.equal(orbitState.velAzimuth, 0);
+
+  // 2. studyRoomV2.js calls controls.update() unconditionally in non-keyboard branch and stays <= 1,195 lines
+  const sceneSrc = fs.readFileSync(path.join(rootDir, 'src', 'scene', 'studyRoomV2.js'), 'utf8');
+  const sceneLines = sceneSrc.split('\n').length;
+  assert.ok(sceneLines <= 1195, `studyRoomV2.js must stay <= 1195 lines (got ${sceneLines})`);
+  assert.ok(/if \(kbOrbitStep\.active\)[\s\S]*?\}\s*else\s*\{\s*controls\.update\(\);/.test(sceneSrc), 'animate() runs controls.update() during camAnim');
+
+  // 3. #pack-card-modal is scroll-safe (max-h-[85dvh] + overflow-y-auto), uses 2-dropdown + 1-action UI, and has ZERO multi-part button walls
+  const modalSrc = fs.readFileSync(path.join(rootDir, 'src', 'ui', 'secondaryModals.js'), 'utf8');
+  const bindingsSrc = fs.readFileSync(path.join(rootDir, 'src', 'ui', 'settingsAndBackupBindings.js'), 'utf8');
+  assert.ok(modalSrc.includes('max-h-[85dvh]'), '#pack-card-modal caps height at 85dvh');
+  assert.ok(modalSrc.includes('overflow-y-auto custom-scroll'), '#pack-card-modal body scrolls cleanly');
+  for (const id of ['pack-export-scope-select', 'pack-export-method-select', 'pack-export-hint', 'btn-run-pack-export', 'btn-close-pack-card']) {
+    assert.ok(modalSrc.includes(`id="${id}"`), `secondaryModals.js includes #${id}`);
+  }
+  assert.ok(!modalSrc.includes('id="pack-card-parts"'), 'multi-part button container removed from secondaryModals.js');
+  assert.ok(!bindingsSrc.includes('Gboard Part'), 'multi-part Gboard Part button wall removed from settingsAndBackupBindings.js');
+  assert.ok(bindingsSrc.includes('380000'), '380k single-clipboard guardrail active');
+
+  // 4. Outfit-scoped export (red 37 poses + cream 37 poses) imports & merges cleanly into 74 total poses
+  const bridgeSrc = fs.readFileSync(path.join(rootDir, 'src', 'character', 'portraitPackBridge.js'), 'utf8');
+  const mockDb = new Map();
+  const basePngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
+  const makeFakeDataUrl = (seed) => `data:image/webp;base64,${ex.bytesToBase64(new Uint8Array([0x52, 0x49, 0x46, 0x46, seed & 0xff, (seed >> 8) & 0xff, 1, 2]))}`;
+
+  const bridgeSandbox = {
+    TextEncoder,
+    TextDecoder,
+    Uint8Array,
+    Date,
+    Math,
+    JSON,
+    Array,
+    Object,
+    Map,
+    Promise,
+    state: ex.state,
+    appHooks: {},
+    getActiveCharacterId: () => 'custom_test',
+    getActiveCharacterProfile: () => ({ id: 'custom_test', name: 'Mina' }),
+    getCacheKey: (outfit, exprKey, refId, charId) => `${charId}::${refId}::${outfit}::${exprKey}`,
+    expressionCache: {
+      map: new Map(),
+      setGenerated(k, v) { this.map.set(k, v); },
+    },
+    saveCharacterBasePhotoToDB: async () => {},
+    loadCharacterBasePhotoFromDB: async () => ({ dataUrl: `data:image/png;base64,${ex.bytesToBase64(basePngBytes)}` }),
+    saveCharacterPortraitToDB: async (charId, outfit, exprKey, rec) => {
+      mockDb.set(`${charId}::${outfit}::${exprKey}`, { charId, outfit, exprKey, ...rec });
+    },
+    loadCharacterPortraitsFromDB: async (charId) => Array.from(mockDb.values()).filter((r) => r.charId === charId),
+    encodeStoreZip: ex.encodeStoreZip,
+    embedZipInPngCard: ex.embedZipInPngCard,
+    detectAndUnpackPortraitContainer: ex.detectAndUnpackPortraitContainer,
+    bytesToBase64: ex.bytesToBase64,
+    base64ToBytes: ex.base64ToBytes,
+    encodePackClipboardText: ex.encodePackClipboardText,
+    Image: class { set src(_) { if (this.onerror) this.onerror(); } },
+  };
+  const strippedBridge = stripModuleSyntax(bridgeSrc);
+  vm.runInNewContext(`${strippedBridge}\nglobalThis.__BRIDGE__ = { getGeneratedPoseCountsByOutfit, buildActiveCharacterPackZip, importPortraitPackFromSource };`, bridgeSandbox);
+  const bridge = bridgeSandbox.__BRIDGE__;
+
+  // Seed 37 red + 37 cream poses (74 total)
+  for (let i = 0; i < 37; i++) {
+    mockDb.set(`custom_test::red::pose_${i}`, { charId: 'custom_test', outfit: 'red', exprKey: `pose_${i}`, dataUrl: makeFakeDataUrl(i + 1) });
+    mockDb.set(`custom_test::cream::pose_${i}`, { charId: 'custom_test', outfit: 'cream', exprKey: `pose_${i}`, dataUrl: makeFakeDataUrl(i + 101) });
+  }
+  const counts = await bridge.getGeneratedPoseCountsByOutfit('custom_test');
+  assert.equal(counts.total, 74);
+  assert.equal(counts.byOutfit.red, 37);
+  assert.equal(counts.byOutfit.cream, 37);
+
+  const redPack = await bridge.buildActiveCharacterPackZip({ outfitFilter: 'red' });
+  const creamPack = await bridge.buildActiveCharacterPackZip({ outfitFilter: 'cream' });
+  assert.equal(redPack.manifest.poseCount, 37);
+  assert.equal(creamPack.manifest.poseCount, 37);
+  assert.ok(redPack.manifest.portraits.every((p) => p.outfit === 'red'));
+  assert.ok(creamPack.manifest.portraits.every((p) => p.outfit === 'cream'));
+
+  // Clear DB (simulating fresh target APK) and import red then cream -> verify 74 merged poses!
+  mockDb.clear();
+  bridgeSandbox.expressionCache.map.clear();
+  const resRed = await bridge.importPortraitPackFromSource(redPack.zipBytes);
+  assert.equal(resRed.importedCount, 37);
+  const resCream = await bridge.importPortraitPackFromSource(creamPack.zipBytes);
+  assert.equal(resCream.importedCount, 37);
+
+  const mergedCounts = await bridge.getGeneratedPoseCountsByOutfit('custom_test');
+  assert.equal(mergedCounts.total, 74, 'importing red then cream preserves all 74 poses without wiping earlier outfit');
+  assert.equal(mergedCounts.byOutfit.red, 37);
+  assert.equal(mergedCounts.byOutfit.cream, 37);
 });
 
 

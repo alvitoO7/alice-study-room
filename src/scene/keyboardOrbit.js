@@ -50,8 +50,14 @@ export function clearOrbitActionKeys(orbitState) {
   orbitState.velZoom = 0;
 }
 
-export function resetKeyboardOrbitVelocity(orbitState) {
+export function resetKeyboardOrbitVelocity(orbitState, controls = null) {
   clearOrbitActionKeys(orbitState);
+  if (controls && typeof controls.update === 'function') {
+    const prevDamp = controls.enableDamping;
+    controls.enableDamping = false;
+    controls.update();
+    controls.enableDamping = prevDamp;
+  }
 }
 
 export function stepKeyboardOrbitState(orbitState, dt = 1 / 60) {

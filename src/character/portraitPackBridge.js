@@ -57,18 +57,34 @@ function slugifyName(name) {
     .replace(/^-+|-+$/g, '') || 'alice';
 }
 
-export async function buildActiveCharacterPackZip() {
+export async function getGeneratedPoseCountsByOutfit(charId = getActiveCharacterId()) {
+  const dbPortraits = await loadCharacterPortraitsFromDB(charId);
+  const byOutfit = {};
+  let total = 0;
+  for (let i = 0; i < (dbPortraits || []).length; i++) {
+    const rec = dbPortraits[i];
+    if (!rec?.dataUrl || !rec.outfit || !rec.exprKey) continue;
+    byOutfit[rec.outfit] = (byOutfit[rec.outfit] || 0) + 1;
+    total++;
+  }
+  return { total, byOutfit };
+}
+
+export async function buildActiveCharacterPackZip({ outfitFilter = 'all' } = {}) {
   const charId = getActiveCharacterId();
   const profile = getActiveCharacterProfile();
   const charName = profile?.name || 'Alice';
 
-  const dbPortraits = await loadCharacterPortraitsFromDB(charId);
+  const allDbPortraits = await loadCharacterPortraitsFromDB(charId);
+  const dbPortraits = (outfitFilter && outfitFilter !== 'all')
+    ? (allDbPortraits || []).filter((rec) => rec?.outfit === outfitFilter)
+    : (allDbPortraits || []);
   const baseRec = await loadCharacterBasePhotoFromDB(charId);
   const baseDataUrl = baseRec?.dataUrl
     || (!state.referencePhoto?.isDefault ? state.referencePhoto?.dataUrl : null)
     || null;
 
-  if ((!dbPortraits || dbPortraits.length === 0) && !baseDataUrl) {
+  if (dbPortraits.length === 0 && !baseDataUrl) {
     throw new Error(`No generated portraits or custom base photo found for ${charName} yet.`);
   }
 
@@ -84,7 +100,7 @@ export async function buildActiveCharacterPackZip() {
     }
   }
 
-  for (let i = 0; i < (dbPortraits || []).length; i++) {
+  for (let i = 0; i < dbPortraits.length; i++) {
     const rec = dbPortraits[i];
     if (!rec?.dataUrl || !rec.outfit || !rec.exprKey) continue;
     const { bytes, mime } = dataUrlToBytes(rec.dataUrl);
@@ -104,7 +120,8 @@ export async function buildActiveCharacterPackZip() {
     format: 'alice-portrait-pack-v1',
     characterName: charName,
     sourceCharacterId: charId,
-    defaultOutfit: state.outfit || 'red',
+    defaultOutfit: (outfitFilter && outfitFilter !== 'all') ? outfitFilter : (state.outfit || 'red'),
+    outfitScope: outfitFilter || 'all',
     poseCount: manifestPortraits.length,
     hasBasePhoto: Boolean(basePath),
     basePath,
@@ -118,7 +135,8 @@ export async function buildActiveCharacterPackZip() {
   });
 
   const zipBytes = encodeStoreZip(entries);
-  const filename = `${slugifyName(charName)}-portrait-pack.zip`;
+  const scopeSuffix = (outfitFilter && outfitFilter !== 'all') ? `-${slugifyName(outfitFilter)}` : '';
+  const filename = `${slugifyName(charName)}${scopeSuffix}-portrait-pack.zip`;
   return { zipBytes, manifest, filename, baseDataUrl };
 }
 
@@ -135,7 +153,7 @@ function loadPackImageElement(src) {
   });
 }
 
-async function reencodeCompactPackImage(dataUrl, maxSize = 448, quality = 0.72) {
+async function reencodeCompactPackImage(dataUrl, maxSize = 384, quality = 0.64) {
   const img = await loadPackImageElement(dataUrl);
   if (!img) return dataUrlToBytes(dataUrl);
   const scale = Math.min(1, maxSize / Math.max(img.width || maxSize, img.height || maxSize));
@@ -159,18 +177,21 @@ async function reencodeCompactPackImage(dataUrl, maxSize = 448, quality = 0.72) 
   return dataUrlToBytes(compactUrl);
 }
 
-export async function buildCompactClipboardPackZip() {
+export async function buildCompactClipboardPackZip({ outfitFilter = 'all', maxDim = 384, quality = 0.64 } = {}) {
   const charId = getActiveCharacterId();
   const profile = getActiveCharacterProfile();
   const charName = profile?.name || 'Alice';
 
-  const dbPortraits = await loadCharacterPortraitsFromDB(charId);
+  const allDbPortraits = await loadCharacterPortraitsFromDB(charId);
+  const dbPortraits = (outfitFilter && outfitFilter !== 'all')
+    ? (allDbPortraits || []).filter((rec) => rec?.outfit === outfitFilter)
+    : (allDbPortraits || []);
   const baseRec = await loadCharacterBasePhotoFromDB(charId);
   const baseDataUrl = baseRec?.dataUrl
     || (!state.referencePhoto?.isDefault ? state.referencePhoto?.dataUrl : null)
     || null;
 
-  if ((!dbPortraits || dbPortraits.length === 0) && !baseDataUrl) {
+  if (dbPortraits.length === 0 && !baseDataUrl) {
     throw new Error(`No generated portraits or custom base photo found for ${charName} yet.`);
   }
 
@@ -179,17 +200,17 @@ export async function buildCompactClipboardPackZip() {
   let basePath = null;
 
   if (baseDataUrl) {
-    const { bytes, mime } = await reencodeCompactPackImage(baseDataUrl, 400, 0.70);
+    const { bytes, mime } = await reencodeCompactPackImage(baseDataUrl, maxDim, quality);
     if (bytes.length > 0) {
       basePath = `base/reference.${extFromMime(mime)}`;
       entries.push({ name: basePath, data: bytes });
     }
   }
 
-  for (let i = 0; i < (dbPortraits || []).length; i++) {
+  for (let i = 0; i < dbPortraits.length; i++) {
     const rec = dbPortraits[i];
     if (!rec?.dataUrl || !rec.outfit || !rec.exprKey) continue;
-    const { bytes, mime } = await reencodeCompactPackImage(rec.dataUrl, 400, 0.70);
+    const { bytes, mime } = await reencodeCompactPackImage(rec.dataUrl, maxDim, quality);
     if (bytes.length === 0) continue;
     const path = `portraits/${rec.outfit}/${rec.exprKey}.${extFromMime(mime)}`;
     entries.push({ name: path, data: bytes });
@@ -206,7 +227,8 @@ export async function buildCompactClipboardPackZip() {
     format: 'alice-portrait-pack-v1',
     characterName: charName,
     sourceCharacterId: charId,
-    defaultOutfit: state.outfit || 'red',
+    defaultOutfit: (outfitFilter && outfitFilter !== 'all') ? outfitFilter : (state.outfit || 'red'),
+    outfitScope: outfitFilter || 'all',
     poseCount: manifestPortraits.length,
     hasBasePhoto: Boolean(basePath),
     basePath,
@@ -220,7 +242,7 @@ export async function buildCompactClipboardPackZip() {
   });
 
   const zipBytes = encodeStoreZip(entries);
-  return { zipBytes, clipboardCode: encodePackClipboardText(zipBytes), manifest };
+  return { zipBytes, clipboardCode: encodePackClipboardText(zipBytes), manifest, baseDataUrl };
 }
 
 export async function renderPackCardPngDataUrl(manifest, baseDataUrl, zipBytes, clipboardOverride = null) {

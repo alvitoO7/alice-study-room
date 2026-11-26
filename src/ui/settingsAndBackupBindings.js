@@ -3,6 +3,7 @@
 // ============================================================================
 import {
   MODE_META,
+  OUTFIT_META,
   PERSONALITY_ARCHETYPES,
   getScheduleItemForDate,
 } from '../character/aliceCatalog.js';
@@ -30,6 +31,7 @@ import {
 } from '../character/statePersistence.js';
 import { deleteCharacterPortraitsFromDB } from '../character/portraitStore.js';
 import {
+  getGeneratedPoseCountsByOutfit,
   buildActiveCharacterPackZip,
   buildCompactClipboardPackZip,
   renderPackCardPngDataUrl,
@@ -38,8 +40,6 @@ import {
 import {
   bytesToBase64,
   utf8ToBase64,
-  encodePackClipboardText,
-  splitPackClipboardText,
   ingestPackClipboardText,
 } from '../character/portraitPackZip.js';
 import {
@@ -595,7 +595,10 @@ export function bindSettingsAndBackupEvents() {
   }
 
   // Portrait Pack Bridge (.zip / .png Card / ALICEPACK1)
-  let lastPackBundle = null;
+  const MAX_SINGLE_CLIPBOARD_CHARS = 380000;
+  const CLIPBOARD_GUARDRAIL_HINT = 'Android clipboard holds ~1 full outfit (37 poses) per copy. Copy each outfit once → tap 📥 Paste Pack in the APK to merge them!';
+  const packModalCache = new Map();
+  let activePackOutfits = [];
   const exportPackBtn = document.getElementById('btn-export-portrait-pack');
   const importPackBtn = document.getElementById('btn-import-portrait-pack');
   const packImportInput = document.getElementById('pack-import-file-input');
@@ -605,10 +608,10 @@ export function bindSettingsAndBackupEvents() {
   const packCardModal = document.getElementById('pack-card-modal');
   const packCardImg = document.getElementById('pack-card-preview-img');
   const packCardSub = document.getElementById('pack-card-subtitle');
-
-  const packCardCodeTextarea = document.getElementById('pack-card-code-textarea');
-  const packCardPartsEl = document.getElementById('pack-card-parts');
-  const sharePackBtn = document.getElementById('btn-share-pack-card');
+  const packScopeSelect = document.getElementById('pack-export-scope-select');
+  const packMethodSelect = document.getElementById('pack-export-method-select');
+  const packExportHint = document.getElementById('pack-export-hint');
+  const runPackExportBtn = document.getElementById('btn-run-pack-export');
 
   const triggerZipDownload = (zipBytes, filename) => {
     if (window.AndroidBridge && typeof window.AndroidBridge.saveZipToDownloads === 'function') {
@@ -621,55 +624,120 @@ export function bindSettingsAndBackupEvents() {
     return ok;
   };
 
+  const updateRunPackButtonLabel = () => {
+    if (!runPackExportBtn) return;
+    const method = packMethodSelect?.value || 'zip';
+    const labels = {
+      zip: '📦 Download .zip File',
+      clipboard: '📋 Copy to Clipboard',
+      share: '📤 Share .zip File',
+      card: '🖼️ Download Character Card (.png)',
+    };
+    runPackExportBtn.textContent = labels[method] || '📦 Export Portrait Pack';
+  };
+
+  const getCachedPackScope = async (scope, { needCompact = false, needCard = false } = {}) => {
+    let entry = packModalCache.get(scope);
+    if (!entry) {
+      entry = { full: null, compact: null, card: null };
+      packModalCache.set(scope, entry);
+    }
+    if (!entry.full) {
+      entry.full = await buildActiveCharacterPackZip({ outfitFilter: scope });
+    }
+    if (needCompact && !entry.compact) {
+      entry.compact = await buildCompactClipboardPackZip({ outfitFilter: scope });
+    }
+    if (needCard && !entry.card) {
+      entry.card = await renderPackCardPngDataUrl(
+        entry.full.manifest,
+        entry.full.baseDataUrl,
+        entry.full.zipBytes,
+        entry.compact?.clipboardCode || null
+      );
+    }
+    return entry;
+  };
+
+  const syncPackExportModalState = async ({ allowAutoScope = true } = {}) => {
+    let scope = packScopeSelect?.value || 'all';
+    const method = packMethodSelect?.value || 'zip';
+    updateRunPackButtonLabel();
+    let showGuardrailHint = false;
+
+    if (method === 'clipboard') {
+      let entry = await getCachedPackScope(scope, { needCompact: true, needCard: true });
+      if (entry.compact.clipboardCode.length > MAX_SINGLE_CLIPBOARD_CHARS) {
+        showGuardrailHint = true;
+        if (allowAutoScope && scope === 'all' && activePackOutfits.length > 0) {
+          const preferred = activePackOutfits.includes(state.outfit) ? state.outfit : activePackOutfits[0];
+          scope = preferred;
+          if (packScopeSelect) packScopeSelect.value = scope;
+          entry = await getCachedPackScope(scope, { needCompact: true, needCard: true });
+        }
+      }
+      if (packCardImg && entry.card?.cardDataUrl) packCardImg.src = entry.card.cardDataUrl;
+      if (packCardSub) {
+        packCardSub.textContent = `${entry.full.manifest.characterName} · ${entry.full.manifest.poseCount} poses`;
+      }
+    } else {
+      const entry = await getCachedPackScope(scope, { needCard: true });
+      if (packCardImg && entry.card?.cardDataUrl) packCardImg.src = entry.card.cardDataUrl;
+      if (packCardSub) {
+        packCardSub.textContent = `${entry.full.manifest.characterName} · ${entry.full.manifest.poseCount} poses`;
+      }
+    }
+
+    if (packExportHint) {
+      if (showGuardrailHint) {
+        packExportHint.textContent = CLIPBOARD_GUARDRAIL_HINT;
+        packExportHint.classList.remove('hidden');
+      } else {
+        packExportHint.textContent = '';
+        packExportHint.classList.add('hidden');
+      }
+    }
+  };
+
   exportPackBtn?.addEventListener('click', async () => {
     try {
       audioEngine.playClick(720);
-      const built = await buildActiveCharacterPackZip();
-      lastPackBundle = built;
-      if (window.AndroidBridge && typeof window.AndroidBridge.saveZipToDownloads === 'function') {
-        triggerZipDownload(built.zipBytes, built.filename);
-        audioEngine.playChime();
-        return;
+      packModalCache.clear();
+      const charId = getActiveCharacterId();
+      const counts = await getGeneratedPoseCountsByOutfit(charId);
+      activePackOutfits = Object.keys(counts.byOutfit).filter((k) => counts.byOutfit[k] > 0);
+
+      if (packScopeSelect) {
+        packScopeSelect.innerHTML = '';
+        const allOpt = document.createElement('option');
+        allOpt.value = 'all';
+        allOpt.textContent = counts.total > 0
+          ? `All Outfits (${counts.total} poses)`
+          : 'Reference Photo Only';
+        packScopeSelect.appendChild(allOpt);
+        activePackOutfits.forEach((outfitKey) => {
+          const opt = document.createElement('option');
+          opt.value = outfitKey;
+          const label = OUTFIT_META[outfitKey]?.short || outfitKey;
+          opt.textContent = `${label} (${counts.byOutfit[outfitKey]} poses)`;
+          packScopeSelect.appendChild(opt);
+        });
+        packScopeSelect.value = 'all';
       }
-      const compactClip = await buildCompactClipboardPackZip();
-      const card = await renderPackCardPngDataUrl(built.manifest, built.baseDataUrl, built.zipBytes, compactClip.clipboardCode);
-      lastPackBundle.clipboardCode = card.clipboardCode;
-      lastPackBundle.cardDataUrl = card.cardDataUrl;
-      lastPackBundle.cardFilename = card.filename;
-      if (packCardImg) packCardImg.src = card.cardDataUrl;
-      const copyPackCodeBtn = document.getElementById('btn-copy-pack-code');
-      const parts = splitPackClipboardText(card.clipboardCode, 18000);
-      if (packCardCodeTextarea) packCardCodeTextarea.value = card.clipboardCode;
-      copyPackCodeBtn?.classList.remove('hidden');
-      if (packCardPartsEl) {
-        packCardPartsEl.innerHTML = '';
-        if (parts.length > 1) {
-          packCardPartsEl.classList.remove('hidden');
-          parts.forEach((partStr, idx) => {
-            const pBtn = document.createElement('button');
-            pBtn.type = 'button';
-            pBtn.className = 'tap-btn px-2.5 py-1.5 rounded-lg bg-emerald-500/20 border border-emerald-300/35 text-xs font-semibold text-emerald-100';
-            pBtn.textContent = `📋 Gboard Part ${idx + 1}/${parts.length}`;
-            pBtn.addEventListener('click', async () => {
-              const ok = await copyTextWithFallback(partStr, packCardCodeTextarea);
-              audioEngine.playClick(760);
-              if (ok) pBtn.textContent = `✅ Copied Part ${idx + 1}/${parts.length}`;
-              showToast(ok ? `✅ Copied Part ${idx + 1}/${parts.length}` : `Selected Part ${idx + 1}/${parts.length}`);
-            });
-            packCardPartsEl.appendChild(pBtn);
-          });
-        } else {
-          packCardPartsEl.classList.add('hidden');
+
+      if (packMethodSelect) {
+        const canShare = typeof navigator.share === 'function';
+        const shareOpt = packMethodSelect.querySelector('option[value="share"]');
+        if (shareOpt) {
+          shareOpt.hidden = !canShare;
+          shareOpt.disabled = !canShare;
         }
+        const isNativeApk = Boolean(window.AndroidBridge && typeof window.AndroidBridge.saveZipToDownloads === 'function');
+        const isMobileUa = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '') || window.innerWidth <= 820;
+        packMethodSelect.value = (!isNativeApk && isMobileUa) ? 'clipboard' : 'zip';
       }
-      if (sharePackBtn) {
-        sharePackBtn.classList.toggle('hidden', typeof navigator.share !== 'function');
-      }
-      if (packCardSub) {
-        packCardSub.textContent = parts.length > 1
-          ? `${built.manifest.characterName} · ${built.manifest.poseCount} poses · 1-Tap Copy Full Pack (APK/PC) or ${parts.length} Gboard Parts`
-          : `${built.manifest.characterName} · ${built.manifest.poseCount} poses · Save .zip, Card, or Copy Pack`;
-      }
+
+      await syncPackExportModalState({ allowAutoScope: true });
       packCardModal?.classList.remove('hidden');
       audioEngine.playChime();
     } catch (err) {
@@ -677,34 +745,73 @@ export function bindSettingsAndBackupEvents() {
     }
   });
 
-  document.getElementById('btn-close-pack-card')?.addEventListener('click', () => {
+  packScopeSelect?.addEventListener('change', async () => {
+    try {
+      await syncPackExportModalState({ allowAutoScope: false });
+    } catch (err) {
+      showToast(err?.message || 'Could not update Portrait Pack scope');
+    }
+  });
+
+  packMethodSelect?.addEventListener('change', async () => {
+    try {
+      await syncPackExportModalState({ allowAutoScope: true });
+    } catch (err) {
+      showToast(err?.message || 'Could not switch export method');
+    }
+  });
+
+  const closePackCardModal = () => {
     packCardModal?.classList.add('hidden');
     audioEngine.playClick(560);
+  };
+
+  document.getElementById('btn-close-pack-card')?.addEventListener('click', closePackCardModal);
+  packCardModal?.addEventListener('click', (e) => {
+    if (e.target === packCardModal) closePackCardModal();
   });
 
-  document.getElementById('btn-copy-pack-code')?.addEventListener('click', async () => {
-    if (!lastPackBundle?.zipBytes) return;
-    const code = lastPackBundle.clipboardCode || encodePackClipboardText(lastPackBundle.zipBytes);
-    const copied = await copyTextWithFallback(code, packCardCodeTextarea);
-    audioEngine.playClick(760);
-    showToast(copied ? '📋 Copied ALICEPACK1 pack to clipboard!' : 'Selected code above — press Copy / Ctrl+C');
-  });
-
-  document.getElementById('btn-download-pack-zip')?.addEventListener('click', () => {
-    if (!lastPackBundle?.zipBytes) return;
-    triggerZipDownload(lastPackBundle.zipBytes, lastPackBundle.filename);
-  });
-
-  sharePackBtn?.addEventListener('click', async () => {
-    if (!lastPackBundle?.zipBytes || typeof navigator.share !== 'function') return;
+  runPackExportBtn?.addEventListener('click', async () => {
+    const scope = packScopeSelect?.value || 'all';
+    const method = packMethodSelect?.value || 'zip';
     try {
-      const zipFile = new File([lastPackBundle.zipBytes], lastPackBundle.filename, { type: 'application/zip' });
-      if (navigator.canShare?.({ files: [zipFile] })) {
-        await navigator.share({ files: [zipFile], title: 'Alice Study Room Portrait Pack' });
+      audioEngine.playClick(760);
+      if (method === 'zip') {
+        const entry = await getCachedPackScope(scope);
+        triggerZipDownload(entry.full.zipBytes, entry.full.filename);
+        audioEngine.playChime();
         return;
       }
-    } catch (_) {}
-    showToast('Use ⬇ Save .zip or 📋 Copy Pack');
+      if (method === 'clipboard') {
+        const entry = await getCachedPackScope(scope, { needCompact: true });
+        const copied = await copyTextWithFallback(entry.compact.clipboardCode);
+        showToast(copied
+          ? `📋 Copied ${entry.compact.manifest.poseCount} poses to clipboard — tap 📥 Paste Pack in APK!`
+          : 'Could not copy automatically — try Download .zip or Share');
+        return;
+      }
+      if (method === 'share') {
+        if (typeof navigator.share !== 'function') {
+          showToast('Share is unavailable here — choose Download .zip or Copy to Clipboard');
+          return;
+        }
+        const entry = await getCachedPackScope(scope);
+        const zipFile = new File([entry.full.zipBytes], entry.full.filename, { type: 'application/zip' });
+        if (navigator.canShare?.({ files: [zipFile] })) {
+          await navigator.share({ files: [zipFile], title: 'Alice Study Room Portrait Pack' });
+          return;
+        }
+        showToast('Device does not support sharing .zip files — choose Download .zip');
+        return;
+      }
+      if (method === 'card') {
+        const entry = await getCachedPackScope(scope, { needCard: true });
+        const ok = triggerDataUrlDownload(entry.card.cardDataUrl, entry.card.filename);
+        if (ok) showToast(`🖼️ Exported ${entry.card.filename}`);
+      }
+    } catch (err) {
+      showToast(err?.message || 'Could not export Portrait Pack');
+    }
   });
 
   importPackBtn?.addEventListener('click', () => {

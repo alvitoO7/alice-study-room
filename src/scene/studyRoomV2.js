@@ -254,9 +254,9 @@ export function getResponsiveCameraPreset(presetName, sheetOpen = !!state.active
 
 export function transitionCamera(presetName = state.cameraPreset, immediate = false) {
   markActiveInteraction();
-  resetKeyboardOrbitVelocity(keyboardOrbit);
   state.cameraPreset = presetName;
   if (!camera || !controls) return;
+  resetKeyboardOrbitVelocity(keyboardOrbit, controls);
   const p = getResponsiveCameraPreset(presetName, !!state.activeSheet);
 
   if (immediate || state.reducedMotion) {
@@ -1061,7 +1061,7 @@ export function animate(nowMs = performance.now()) {
       dPolar: kbOrbitStep.dPolar,
       dZoom: kbOrbitStep.dZoom,
     });
-  } else if (!camAnim.active) {
+  } else {
     controls.update();
   }
 
