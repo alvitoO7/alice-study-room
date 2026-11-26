@@ -97,13 +97,13 @@
 
 ## Milestone 4c (`v2.9.2`) — `feat/room-sheet-icon-polish` *(Pre-Milestone Review Complete · Ready to Branch)*
 
-- [ ] **[P0 - Guardrail Prep (Step 0)] Extract `src/scene/scenePropsAndVisuals.js` (`< 1,200`-Line Headroom)**
-  - Extract ~230+ lines of scene prop/visual helpers (wall clock/calendar updates, lamp/fairy/radio light visuals, steam/emotion particle triggers, interactable hit resolution) out of `src/scene/studyRoomV2.js` (`1,194` → `~960` lines), and keep `settingsAndBackupBindings.js` / `statePersistence.js` / `abyssalLoFiAudio.js` safely `< 1,200` lines by placing new sheet/shortcut/slider bindings in `src/ui/sheetAndShortcutBindings.js` or `src/ui/secondaryModals.js`.
+- [ ] **[P0 - Guardrail Prep (Step 0)] Extract `scenePropsAndVisuals.js` & `sessionBackup.js` (`< 1,200`-Line Headroom)**
+  - Extract ~230+ lines from `src/scene/studyRoomV2.js` (`1,194` → `<= 960` lines via `roomPresets.js` + `src/scene/scenePropsAndVisuals.js`) and ~220 lines of backup helpers from `src/character/statePersistence.js` (`1,173` → `<= 960` lines via `src/character/sessionBackup.js`), while keeping `settingsAndBackupBindings.js` / `abyssalLoFiAudio.js` safely `< 1,180` lines by placing new sheet/shortcut/slider bindings in `src/ui/sheetAndShortcutBindings.js`.
 - [ ] **[P2 - Sheet UX] Universal Draggable Bottom/Side Sheets**
   - Generalize `#chat-drag-handle`'s `rAF` free-drag + tap-to-cycle resize behavior (`src/ui/chatSheetLayout.js`) into a shared `bindResizableSheet()` helper so **all** non-modal sheets (`Chat`, `Character`, and `Room`) resize dynamically and persist sizes cleanly in portrait & universal side-by-side landscape.
 - [ ] **[P2 - HUD & Studio UX] HUD De-Duplication, Top-Left Quick Guide / Companion Pill & Slider Double-Tap Reset**
-  - Unify `📸` Camera/Selfie exclusively under `#bottom-nav` (removing duplicate `#btn-top-selfie` while **keeping** `#btn-top-mode` `🌙/☀️/🌤️` quick time-cycle button in `#top-hud`).
-  - Rewire `#btn-top-identity` (top-left pill) to open the **`?` Quick Guide & Companion Status** modal (with quick active-companion switcher pills + controls/prop cheat-sheet) instead of duplicating the bottom `Character` tab.
+  - Unify `📸` Camera/Selfie exclusively under `#bottom-nav` (removing duplicate `#btn-top-selfie` while **keeping** `#btn-top-mode` `🌙/☀️/🌤️` in `#top-hud` and **keeping** `#btn-open-memory-chat` `🧠` in `#sheet-chat`).
+  - Rewire `#btn-top-identity` (top-left pill) to open the **`?` Quick Guide & Companion Status** modal (with quick active-companion switcher pills + controls/prop cheat-sheet) instead of duplicating the bottom `Character` tab, and rename leftover `"Face & Pack"` copy (`public/index.html` sub-tab → `🖼️ Appearance & Poses`; `aliceCatalog.js` & `portraitController.js` → `Character`).
   - Update `#btn-clear-ref` on custom companions to **`Remove Photo`** (clearing only that custom slot's reference photo back to photo-less Appearance mode rather than switching active character back to Alice).
   - Add delegated double-tap / `dblclick` reset on every `<input type="range" data-default>` slider (Audio 4-bus mixer, AI temp/tokens, and Cutout/2.5D fine-tune sliders).
 - [ ] **[P2 - Desktop & Onboarding UX] Expanded Desktop Keyboard Shortcuts + `?` End-User Quick Guide**
