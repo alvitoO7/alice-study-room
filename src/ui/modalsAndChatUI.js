@@ -145,6 +145,7 @@ export function applyChatExpandedUI() {
       : landscapePreset === 'wide';
     if (document.body?.style) {
       document.body.style.setProperty('--chat-side-width', `${activeWidthPx}px`);
+      document.body.style.setProperty('--active-side-width', `${activeWidthPx}px`);
     }
     if (sheet) {
       sheet.classList.toggle('landscape-expanded', state.chatExpanded);
@@ -179,6 +180,7 @@ export function applyChatExpandedUI() {
       : detent === 'expanded';
     if (document.body?.style) {
       document.body.style.removeProperty('--chat-side-width');
+      document.body.style.removeProperty('--active-side-width');
     }
     if (sheet) {
       sheet.classList.remove('landscape-expanded');

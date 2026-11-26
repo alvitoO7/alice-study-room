@@ -76,15 +76,19 @@ echo "==> Linking APK skeleton with aapt2..."
   -o "$BUILD_DIR/unaligned.apk" \
   "$BUILD_DIR/res.zip"
 
-# 5. Resolve Java sources (allow optional GEMINI_API_KEY env override at build time)
+# 5. Resolve Java sources (allow optional GEMINI_API_KEY env override or clean-checkout empty default)
 API_CONFIG_JAVA="$ANDROID_DIR/java/com/alicestudyroom/app/ApiConfig.java"
-if [[ -n "${GEMINI_API_KEY:-}" ]]; then
-  echo "==> Overriding ApiConfig.GEMINI_API_KEY from GEMINI_API_KEY environment variable"
+if [[ -n "${GEMINI_API_KEY:-}" || ! -f "$API_CONFIG_JAVA" ]]; then
+  if [[ -n "${GEMINI_API_KEY:-}" ]]; then
+    echo "==> Overriding ApiConfig.GEMINI_API_KEY from GEMINI_API_KEY environment variable"
+  else
+    echo "==> Generating default empty ApiConfig.java (configure API key in Settings -> AI & API)"
+  fi
   mkdir -p "$BUILD_DIR/src_override/com/alicestudyroom/app"
   API_CONFIG_JAVA="$BUILD_DIR/src_override/com/alicestudyroom/app/ApiConfig.java"
   python3 - "$API_CONFIG_JAVA" <<'PY'
 import os, sys
-key = os.environ["GEMINI_API_KEY"].replace("\\", "\\\\").replace('"', '\\"')
+key = os.environ.get("GEMINI_API_KEY", "").replace("\\", "\\\\").replace('"', '\\"')
 with open(sys.argv[1], "w", encoding="utf-8") as f:
     f.write(f'''package com.alicestudyroom.app;
 

@@ -514,6 +514,15 @@ export function updateReferenceUI() {
     if (chatAv) chatAv.textContent = '👩🏻';
   }
 
+  const clearRefBtn = document.getElementById('btn-clear-ref');
+  if (clearRefBtn) {
+    const isCustomSlot = getActiveCharacterId() !== 'alice';
+    clearRefBtn.textContent = isCustomSlot ? 'Remove Photo' : 'Alice Default';
+    clearRefBtn.title = isCustomSlot
+      ? 'Remove reference photo from this companion (keeps slot intact)'
+      : "Restore Alice's default reference photo";
+  }
+
   document.querySelectorAll('.ref-mode-btn').forEach((b) => {
     const active = b.dataset.refMode === state.refUseMode;
     b.classList.toggle('active', active);

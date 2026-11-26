@@ -747,7 +747,7 @@ export function buildStudyRoomArchitecture({
   scene.add(deskMat);
 
   const chair = new THREE.Group();
-  chair.position.set(0, 0, -0.50);
+  chair.position.set(0, 0, -0.44);
   const chairFabricMat = new THREE.MeshStandardMaterial({
     color: 0x352e3d,
     bumpMap: maps.microDetailBump,
@@ -764,7 +764,7 @@ export function buildStudyRoomArchitecture({
   const backGeo = createBeveledSlab(0.50, 0.62, 0.075, 0.042, 3);
   bakeVertexAO(backGeo, { minY: -0.31, maxY: 0.31, bottomAO: 0.66, topAO: 1.0 });
   const back = new THREE.Mesh(backGeo, chairFabricMat);
-  back.position.set(0, 0.82, -0.22);
+  back.position.set(0, 0.80, -0.20);
   back.rotation.x = -0.08;
   chair.add(back);
 

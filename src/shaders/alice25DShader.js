@@ -70,10 +70,13 @@ const ALICE_25D_FRAG = /* glsl */ `
 
     // Smooth single-mesh crossfade with premultiplied-safe alpha blend
     float m = smoothstep(0.0, 1.0, clamp(uMix, 0.0, 1.0));
-    float alpha = mix(prev.a, curr.a, m);
+    float rawAlpha = mix(prev.a, curr.a, m);
+    // Soft bottom-edge waist/abdomen feathering so orbiting never reveals a harsh horizontal cut line
+    float bottomFeather = smoothstep(0.0, 0.065, vUv.y);
+    float alpha = rawAlpha * bottomFeather;
     if (alpha < 0.015) discard;
 
-    vec3 rgb = mix(prev.rgb * prev.a, curr.rgb * curr.a, m) / max(alpha, 0.0001);
+    vec3 rgb = mix(prev.rgb * prev.a, curr.rgb * curr.a, m) / max(rawAlpha, 0.0001);
 
     // Three.js CanvasTexture with SRGBColorSpace automatically decodes sRGB->Linear on sample!
     // Apply smooth, clean positional environmental light integration (NO normal warping, NO milky edge halo!)

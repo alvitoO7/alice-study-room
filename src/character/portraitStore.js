@@ -134,6 +134,33 @@ export async function loadCharacterBasePhotoFromDB(characterId) {
   return memoryFallbackStore.get(id) || null;
 }
 
+export async function deleteCharacterBasePhotoFromDB(characterId) {
+  if (!characterId) return false;
+  const id = makeBasePhotoRecordId(characterId);
+  memoryFallbackStore.delete(id);
+  try {
+    const map = _readLsPortraitsMap();
+    if (id in map) {
+      delete map[id];
+      window.localStorage?.setItem(GENERATED_PORTRAITS_LS_KEY, JSON.stringify(map));
+    }
+  } catch (_) {}
+  try {
+    const db = await openPortraitStoreDB();
+    if (db) {
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction(PORTRAIT_DB_STORE, 'readwrite');
+        tx.objectStore(PORTRAIT_DB_STORE).delete(id);
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => reject(tx.error);
+      });
+    }
+    return true;
+  } catch (_) {
+    return true;
+  }
+}
+
 export async function saveCharacterPortraitToDB(
   characterId,
   outfitKey,

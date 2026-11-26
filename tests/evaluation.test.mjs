@@ -37,15 +37,16 @@ const PURE_LOGIC_MODULES = [
   path.join(rootDir, 'src', 'character', 'aliceCatalog.js'),
   path.join(rootDir, 'src', 'ui', 'chatSheetLayout.js'),
   path.join(rootDir, 'src', 'scene', 'keyboardOrbit.js'),
+  path.join(rootDir, 'src', 'audio', 'lofiChannels.js'),
   path.join(rootDir, 'src', 'character', 'memoryAndResetUtils.js'),
   path.join(rootDir, 'src', 'character', 'portraitPackZip.js'),
   path.join(rootDir, 'src', 'character', 'portraitLandmarks.js'),
+  path.join(rootDir, 'src', 'character', 'sessionBackup.js'),
   path.join(rootDir, 'src', 'character', 'statePersistence.js'),
   path.join(rootDir, 'src', 'character', 'portraitPipeline.js'),
   path.join(rootDir, 'src', 'character', 'portraitStore.js'),
   path.join(rootDir, 'src', 'ai', 'providerEngine.js'),
   path.join(rootDir, 'src', 'ai', 'imageProviderEngine.js'),
-  path.join(rootDir, 'src', 'audio', 'lofiChannels.js'),
   path.join(rootDir, 'src', 'audio', 'abyssalLoFiAudio.js'),
   path.join(rootDir, 'src', 'audio', 'voiceAndLofiAudio.js'),
   path.join(rootDir, 'src', 'affective', 'chatMoodEngine.js'),
@@ -189,6 +190,7 @@ function loadRealAppHelpers({
       hydrateActiveCharacterAssets,
       createCharacterFromUploadedPhoto,
       switchActiveCharacterAndHydrate,
+      removeReferencePhotoFromActiveCharacter,
       isPortraitGenerated,
       isPortraitReady,
       rehydrateGeneratedPortrait,
@@ -354,6 +356,8 @@ function loadRealAppHelpers({
       isPortraitViewport,
       isSideBySideLandscape,
       isCompactLandscape,
+      getSheetLayoutState,
+      setSheetLayoutState,
       getLandscapeSheetWidthPx,
       computePortraitChatSheetLayout,
       measurePortraitLandmarks,
@@ -362,6 +366,7 @@ function loadRealAppHelpers({
       hasPrebuiltRedPortrait,
       saveCharacterBasePhotoToDB,
       loadCharacterBasePhotoFromDB,
+      deleteCharacterBasePhotoFromDB,
       saveCharacterPortraitToDB,
       loadCharacterPortraitsFromDB,
       deleteCharacterPortraitsFromDB,
@@ -2777,10 +2782,10 @@ test('AbyssalLoFiAudioEngine uses cozy 0.7-1.0s dorm reverb, 5-8% voice wet, dec
   if (audio.rainStopTimer) clearTimeout(audio.rainStopTimer);
 });
 
-test('Milestone 4b (v2.9.1 / vc30), extracted app.css, Milestones 1-8 docs & <1,200-line acyclic module graph', () => {
+test('Milestone 4c (v2.9.2-beta.1 / vc31), extracted app.css, Milestones 1-8 docs & <1,200-line acyclic module graph', () => {
   // 1. Exact versioned build files exist
-  assert.equal(path.basename(distHtmlPath), 'alice_study_room_v2.9.1.html');
-  assert.equal(path.basename(distApkPath), 'AliceStudyRoom-v2.9.1-vc30.apk');
+  assert.equal(path.basename(distHtmlPath), 'alice_study_room_v2.9.2-beta.1.html');
+  assert.equal(path.basename(distApkPath), 'AliceStudyRoom-v2.9.2-beta.1-vc31.apk');
   assert.ok(fs.existsSync(distHtmlPath), 'versioned single-file HTML must exist');
   assert.ok(fs.existsSync(distApkPath), 'versioned signed APK must exist');
 
@@ -2789,10 +2794,10 @@ test('Milestone 4b (v2.9.1 / vc30), extracted app.css, Milestones 1-8 docs & <1,
   assert.ok(htmlLines < 850, `public/index.html must stay < 850 lines (got ${htmlLines})`);
   assert.ok(publicHtml.includes('href="./styles/app.css"'), 'public/index.html links extracted public/styles/app.css');
   assert.ok(distHtml.includes('<style id="app-styles">'), 'dist single-file HTML inlines public/styles/app.css');
-  for (const id of ['room-toggle-rain', 'btn-top-settings', 'chat-drag-handle', 'telemetry-hud', 'tele-res']) {
+  for (const id of ['room-toggle-rain', 'btn-top-settings', 'chat-drag-handle', 'face-drag-handle', 'room-drag-handle', 'telemetry-hud', 'tele-res']) {
     assert.ok(publicHtml.includes(`id="${id}"`), `public/index.html missing #${id}`);
   }
-  for (const removedId of ['chat-detent-label', 'btn-open-ai-chat', 'slider-voice-vol', 'btn-room-open-av', 'btn-open-memory', 'btn-open-ai-settings']) {
+  for (const removedId of ['chat-detent-label', 'btn-open-ai-chat', 'slider-voice-vol', 'btn-room-open-av', 'btn-open-memory', 'btn-open-ai-settings', 'btn-top-selfie']) {
     assert.ok(!publicHtml.includes(`id="${removedId}"`), `public/index.html must not contain removed #${removedId}`);
   }
   assert.ok(publicHtml.includes('>Character<'), 'bottom nav and Character sheet title updated cleanly');
@@ -2805,6 +2810,7 @@ test('Milestone 4b (v2.9.1 / vc30), extracted app.css, Milestones 1-8 docs & <1,
     'src/character/portraitPackZip.js',
     'src/character/portraitPackBridge.js',
     'src/character/portraitLandmarks.js',
+    'src/character/sessionBackup.js',
     'src/character/statePersistence.js',
     'src/ai/imageProviderEngine.js',
     'src/engine/portraitCacheManager.js',
@@ -2817,6 +2823,7 @@ test('Milestone 4b (v2.9.1 / vc30), extracted app.css, Milestones 1-8 docs & <1,
     'src/shaders/windowSkyShader.js',
     'src/scene/keyboardOrbit.js',
     'src/scene/roomPresets.js',
+    'src/scene/scenePropsAndVisuals.js',
     'src/scene/studyRoomArchitecture.js',
     'src/scene/studyRoomV2.js',
     'src/audio/lofiChannels.js',
@@ -2827,6 +2834,7 @@ test('Milestone 4b (v2.9.1 / vc30), extracted app.css, Milestones 1-8 docs & <1,
     'src/ui/faceAndVoiceStudioUI.js',
     'src/ui/roomAndStudioUI.js',
     'src/ui/settingsAndBackupBindings.js',
+    'src/ui/sheetAndShortcutBindings.js',
     'src/ui/eventBindings.js',
   ]) {
     assert.ok(distHtml.includes(`// --- Module: ${rel} ---`), `single-file HTML missing bundled module ${rel}`);
@@ -4341,19 +4349,228 @@ test('v2.9.1-beta.5: smooth OrbitControls.update(), damping flush, scroll-safe 2
   assert.equal(mergedCounts.byOutfit.cream, 37);
 });
 
+test('Milestone 4c (v2.9.2-beta.1): <1,200-line headroom (<=960 splits), 3-sheet bindResizableSheet & active-sheet getLandscapeSheetWidthPx', () => {
+  // 1. Headroom check across EVERY src/**/*.js file + Split A & Split B <= 960 lines
+  const walkJs = (dir) => {
+    const res = [];
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) res.push(...walkJs(full));
+      else if (entry.name.endsWith('.js')) res.push(full);
+    }
+    return res;
+  };
+  const allSrcJs = walkJs(path.join(rootDir, 'src'));
+  assert.ok(allSrcJs.length >= 36, 'modular src tree has all extracted modules');
+  for (const file of allSrcJs) {
+    const rel = path.relative(rootDir, file);
+    const lines = fs.readFileSync(file, 'utf8').split('\n').length;
+    assert.ok(lines < 1200, `${rel} must stay < 1,200 lines (got ${lines})`);
+  }
+  const roomV2Lines = fs.readFileSync(path.join(rootDir, 'src', 'scene', 'studyRoomV2.js'), 'utf8').split('\n').length;
+  const persistLines = fs.readFileSync(path.join(rootDir, 'src', 'character', 'statePersistence.js'), 'utf8').split('\n').length;
+  assert.ok(roomV2Lines <= 960, `studyRoomV2.js Split A must stay <= 960 lines (got ${roomV2Lines})`);
+  assert.ok(persistLines <= 960, `statePersistence.js Split B must stay <= 960 lines (got ${persistLines})`);
 
+  // 2. All 3 sheets have interactive capsule handles & bindResizableSheet wiring
+  for (const id of ['chat-drag-handle', 'face-drag-handle', 'room-drag-handle']) {
+    assert.ok(publicHtml.includes(`id="${id}"`), `public/index.html has interactive #${id}`);
+  }
+  const bindingsSrc = fs.readFileSync(path.join(rootDir, 'src', 'ui', 'sheetAndShortcutBindings.js'), 'utf8');
+  assert.ok(bindingsSrc.includes('export function bindResizableSheet('), 'shared bindResizableSheet() exported');
+  assert.ok(bindingsSrc.includes('bindAllResizableSheets'), 'all 3 sheets bound via bindAllResizableSheets()');
+  assert.ok(publicCss.includes('--active-side-width'), 'app.css uses --active-side-width across side-by-side landscape sheets');
 
+  // 3. getLandscapeSheetWidthPx() reflects dragged/preset width of active 'face' and 'room' sheets + persists cleanly
+  const { exports: ex } = loadRealAppHelpers({ innerWidth: 1440, innerHeight: 900 });
+  ex.state.activeSheet = 'face';
+  ex.setSheetLayoutState('face', { landscapePreset: 'wide', widthPx: null, widthRatio: null });
+  assert.equal(ex.getLandscapeSheetWidthPx(), 600, 'active face wide preset returns 600px');
+  ex.setSheetLayoutState('face', { widthPx: 518, widthRatio: 0.3597 });
+  assert.equal(ex.getLandscapeSheetWidthPx(), 518, 'active face dragged widthPx returns 518px');
 
+  ex.state.activeSheet = 'room';
+  ex.setSheetLayoutState('room', { landscapePreset: 'narrow', widthPx: null, widthRatio: null });
+  assert.equal(ex.getLandscapeSheetWidthPx(), 320, 'active room narrow preset returns 320px');
+  ex.setSheetLayoutState('room', { widthPx: 396, widthRatio: 0.275 });
+  assert.equal(ex.getLandscapeSheetWidthPx(), 396, 'active room dragged widthPx returns 396px');
 
+  const snap = ex.buildSessionPayload();
+  assert.equal(snap.sheetLayouts.face.widthPx, 518, 'face sheet dragged width persists in session payload');
+  assert.equal(snap.sheetLayouts.room.widthPx, 396, 'room sheet dragged width persists in session payload');
+  const migrated = ex.migrateSessionPayload(snap);
+  assert.equal(migrated.sheetLayouts.face.widthPx, 518);
+  assert.equal(migrated.sheetLayouts.room.landscapePreset, 'narrow');
 
+  // 4. Flattened single-file <script type="module"> parses cleanly with zero duplicate top-level identifiers
+  const modMatch = distHtml.match(/<script\b[^>]*type="module"[^>]*>([\s\S]*?)<\/script>/);
+  assert.ok(modMatch && modMatch[1].length > 50000, 'single-file HTML contains flattened module bundle');
+  const strippedMod = modMatch[1].replace(/^import\s[^\n]+$/gm, '');
+  assert.doesNotThrow(() => new vm.Script(strippedMod), 'flattened single-file module bundle has zero SyntaxError / duplicate identifiers');
+});
 
+test('Milestone 4c (v2.9.2-beta.1): HUD de-duplication, Quick Guide pill, zero Face & Pack leftovers, custom Remove Photo & data-default slider reset', async () => {
+  // 1. HUD de-duplication: #btn-top-selfie removed; #btn-top-mode & #btn-open-memory-chat preserved; #btn-top-identity wired to Quick Guide
+  assert.ok(!publicHtml.includes('id="btn-top-selfie"'), '#btn-top-selfie removed from #top-hud');
+  const eventsSrc = fs.readFileSync(path.join(rootDir, 'src', 'ui', 'eventBindings.js'), 'utf8');
+  assert.ok(!eventsSrc.includes('btn-top-selfie'), '#btn-top-selfie listener removed from eventBindings.js');
+  assert.ok(publicHtml.includes('id="btn-top-mode"'), '#btn-top-mode explicitly preserved in #top-hud');
+  assert.ok(publicHtml.includes('id="btn-open-memory-chat"'), '#btn-open-memory-chat explicitly preserved in #sheet-chat');
+  assert.ok(publicHtml.includes('Guide &amp; Companions'), '#btn-top-identity subtitle updated to Guide & Companions');
+  const bindingsSrc = fs.readFileSync(path.join(rootDir, 'src', 'ui', 'sheetAndShortcutBindings.js'), 'utf8');
+  assert.ok(bindingsSrc.includes("getElementById('btn-top-identity')") && bindingsSrc.includes('openQuickGuideModal()'), '#btn-top-identity opens Quick Guide modal');
 
+  // 2. Zero leftover "Face & Pack" strings across UI & catalog/controller
+  const catalogSrc = fs.readFileSync(path.join(rootDir, 'src', 'character', 'aliceCatalog.js'), 'utf8');
+  const controllerSrc = fs.readFileSync(path.join(rootDir, 'src', 'character', 'portraitController.js'), 'utf8');
+  assert.ok(!publicHtml.includes('Face &amp; Pack') && !publicHtml.includes('Face & Pack'), 'public/index.html has zero Face & Pack leftovers');
+  assert.ok(publicHtml.includes('Appearance &amp; Poses'), 'public/index.html inner studio tab renamed to Appearance & Poses');
+  assert.ok(!catalogSrc.includes('Face & Pack'), 'aliceCatalog.js greeting updated from Face & Pack to Character');
+  assert.ok(!controllerSrc.includes('Face & Pack'), 'portraitController.js retry toast updated from Face & Pack to Character');
 
+  // 3. Non-destructive custom companion Remove Photo behavior
+  const faceUiSrc = fs.readFileSync(path.join(rootDir, 'src', 'ui', 'faceAndVoiceStudioUI.js'), 'utf8');
+  assert.ok(faceUiSrc.includes("'Remove Photo'") && faceUiSrc.includes("getElementById('btn-clear-ref')"), '#btn-clear-ref dynamically labeled Remove Photo on custom companions');
+  const { exports: ex } = loadRealAppHelpers({ includePortraitController: true });
+  const customRec = ex.createCustomCharacterSlot({ name: 'Rina', photoName: 'rina.webp' });
+  const cid = customRec.profile.id;
+  await ex.saveCharacterBasePhotoToDB(cid, { name: 'rina.webp', mimeType: 'image/webp', dataUrl: 'data:image/webp;base64,UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=' });
+  ex.state.referencePhoto = { id: `base_${cid}`, name: 'rina.webp', dataUrl: 'data:image/webp;base64,AAAA', isDefault: false };
+  const rmRes = await ex.removeReferencePhotoFromActiveCharacter();
+  assert.equal(rmRes.action, 'removed_custom_photo');
+  assert.equal(ex.getActiveCharacterId(), cid, 'Remove Photo keeps custom companion active (does NOT switch back to alice)');
+  assert.ok(Boolean(ex.state.characters[cid]), 'Remove Photo does NOT delete custom companion slot');
+  assert.equal(ex.state.referencePhoto, null, 'Remove Photo clears state.referencePhoto');
+  assert.equal(await ex.loadCharacterBasePhotoFromDB(cid), null, 'Remove Photo clears stored base photo for custom companion');
 
+  // 4. Every <input type="range"> across public/index.html & secondaryModals.js has data-default="..."
+  const modalSrc = fs.readFileSync(path.join(rootDir, 'src', 'ui', 'secondaryModals.js'), 'utf8');
+  const expectedDefaults = {
+    'slider-tolerance': '48',
+    'slider-feather': '2',
+    'slider-scale': '1.00',
+    'slider-voffset': '0.00',
+    'slider-curve': '0.08',
+    'ai-temp-slider': '0.85',
+    'ai-tokens-slider': '600',
+    'slider-music-vol': '0.85',
+    'slider-rain-vol': '0.70',
+    'slider-mixer-voice-vol': '0.50',
+    'slider-foley-vol': '0.75',
+  };
+  const allRangeTags = [...publicHtml.matchAll(/<input\b[^>]*type="range"[^>]*>/g), ...modalSrc.matchAll(/<input\b[^>]*type="range"[^>]*>/g)];
+  assert.equal(allRangeTags.length, Object.keys(expectedDefaults).length, 'all 11 range sliders accounted for');
+  for (const [tag] of allRangeTags) {
+    const id = tag.match(/id="([^"]+)"/)?.[1];
+    const def = tag.match(/data-default="([^"]+)"/)?.[1];
+    assert.ok(id && id in expectedDefaults, `unexpected range slider id: ${id}`);
+    assert.equal(def, expectedDefaults[id], `slider #${id} must declare data-default="${expectedDefaults[id]}"`);
+  }
 
+  // Execute real resetRangeSliderToDefault() helper
+  const fnStart = bindingsSrc.indexOf('export function resetRangeSliderToDefault(');
+  const fnEnd = bindingsSrc.indexOf('\nexport function bindSliderDoubleTapReset(');
+  assert.ok(fnStart >= 0 && fnEnd > fnStart);
+  const firedEvents = [];
+  const sliderCtx = {
+    Event: class { constructor(type, opts) { this.type = type; this.bubbles = opts?.bubbles; } },
+    audioEngine: { playClick() {} },
+    showToast() {},
+  };
+  vm.runInNewContext(`${bindingsSrc.slice(fnStart, fnEnd).replace(/^export /, '')}\nglobalThis.resetRangeSliderToDefault = resetRangeSliderToDefault;`, sliderCtx);
+  const fakeSlider = {
+    tagName: 'INPUT',
+    type: 'range',
+    value: '0.25',
+    dataset: { default: '0.85' },
+    dispatchEvent(ev) { firedEvents.push(ev.type); },
+  };
+  assert.equal(sliderCtx.resetRangeSliderToDefault(fakeSlider), true);
+  assert.equal(fakeSlider.value, '0.85');
+  assert.deepEqual(firedEvents, ['input', 'change']);
+});
 
+test('Milestone 4c (v2.9.2-beta.1): Desktop shortcuts, #quick-guide-modal, desk tuck/feathering, fluffy steam, Adaptive Icon safe-zone & 2-tap laptop/notebook', () => {
+  // 1. Desktop keyboard shortcut mapper (new + preserved keys + modifier guards + Selfie Space shutter)
+  const bindingsSrc = fs.readFileSync(path.join(rootDir, 'src', 'ui', 'sheetAndShortcutBindings.js'), 'utf8');
+  const mapStart = bindingsSrc.indexOf('export function resolveDesktopShortcutAction(');
+  const mapEnd = bindingsSrc.indexOf('\nfunction isEditableElement(');
+  assert.ok(mapStart >= 0 && mapEnd > mapStart);
+  const kbCtx = {};
+  vm.runInNewContext(`${bindingsSrc.slice(mapStart, mapEnd).replace(/^export /, '')}\nglobalThis.resolveDesktopShortcutAction = resolveDesktopShortcutAction;`, kbCtx);
+  const resolveKey = kbCtx.resolveDesktopShortcutAction;
 
+  assert.equal(resolveKey({ key: 'p', code: 'KeyP' }), 'toggle_selfie');
+  assert.equal(resolveKey({ key: ' ', code: 'Space' }, { selfieActive: true }), 'selfie_snap');
+  assert.equal(resolveKey({ key: ' ', code: 'Space' }, { selfieActive: false }), null, 'Space ignored outside Selfie mode');
+  assert.equal(resolveKey({ key: 'c', code: 'KeyC' }), 'toggle_chat');
+  assert.equal(resolveKey({ key: '/', code: 'Slash', shiftKey: false }), 'focus_chat');
+  assert.equal(resolveKey({ key: 'k', code: 'KeyK' }), 'toggle_character');
+  assert.equal(resolveKey({ key: 'o', code: 'KeyO' }), 'toggle_room');
+  assert.equal(resolveKey({ key: ',', code: 'Comma' }), 'toggle_settings');
+  assert.equal(resolveKey({ key: 'l', code: 'KeyL' }), 'toggle_lamp');
+  assert.equal(resolveKey({ key: 'f', code: 'KeyF' }), 'toggle_fairy');
+  assert.equal(resolveKey({ key: 'n', code: 'KeyN' }), 'cycle_rain');
+  assert.equal(resolveKey({ key: 'v', code: 'KeyV' }), 'toggle_voice');
+  assert.equal(resolveKey({ key: '?', code: 'Slash', shiftKey: true }), 'toggle_guide');
+  assert.equal(resolveKey({ key: 'Escape' }), 'back');
+  assert.equal(resolveKey({ key: 'p', code: 'KeyP', ctrlKey: true }), null, 'ctrl+P blocked');
+  assert.equal(resolveKey({ key: 'k', code: 'KeyK', metaKey: true }), null, 'meta+K blocked');
 
+  // Scroll-safe #quick-guide-modal & #study-prop-modal
+  const modalSrc = fs.readFileSync(path.join(rootDir, 'src', 'ui', 'secondaryModals.js'), 'utf8');
+  assert.ok(modalSrc.includes('id="quick-guide-modal"') && modalSrc.includes('id="quick-guide-companions"'), '#quick-guide-modal with companion switcher present');
+  assert.ok(modalSrc.includes('id="btn-open-quick-guide-settings"'), 'Settings includes ? Quick Guide launcher button');
+  assert.ok(modalSrc.includes('id="study-prop-modal"'), '#study-prop-modal present for 2-tap laptop/notebook hooks');
+  const qgIdx = modalSrc.indexOf('id="quick-guide-modal"');
+  const qgSlice = modalSrc.slice(qgIdx, modalSrc.indexOf('id="study-prop-modal"', qgIdx));
+  assert.ok(qgSlice.includes('max-h-[85dvh]') && qgSlice.includes('flex-col') && qgSlice.includes('overflow-y-auto custom-scroll'), '#quick-guide-modal is scroll-safe');
 
+  // 2. Waist/abdomen desk tuck + bottom-edge shader feathering + chair clearance
+  const shaderSrc = fs.readFileSync(path.join(rootDir, 'src', 'shaders', 'alice25DShader.js'), 'utf8');
+  const roomV2Src = fs.readFileSync(path.join(rootDir, 'src', 'scene', 'studyRoomV2.js'), 'utf8');
+  const archSrc = fs.readFileSync(path.join(rootDir, 'src', 'scene', 'studyRoomArchitecture.js'), 'utf8');
+  assert.ok(shaderSrc.includes('smoothstep(0.0, 0.065, vUv.y)'), 'alice25DShader.js applies bottom-edge alpha feathering');
+  assert.ok(roomV2Src.includes('alicePivotGroup.position.set(0, 0.69 + (state.verticalOffset || 0), -0.17)'), 'companion tucked cleanly behind walnut desk');
+  assert.ok(archSrc.includes('chair.position.set(0, 0, -0.44)') && archSrc.includes('back.position.set(0, 0.80, -0.20)'), 'chair backrest tuned for clean clearance behind companion');
 
+  // 3. Pre-Abyssal fluffy coffee steam with pre-allocated cloud texture (zero per-frame GC)
+  const steamSrc = fs.readFileSync(path.join(rootDir, 'src', 'shaders', 'atmosphereShaders.js'), 'utf8');
+  assert.ok(steamSrc.includes('createFluffySteamCloudTexture') && steamSrc.includes('_sharedFluffySteamTex'), 'fluffy steam pre-allocates shared cloud texture once');
+  assert.ok(steamSrc.includes('uCloudTex') && steamSrc.includes('depthTest: true') && steamSrc.includes('depthWrite: false'), 'fluffy steam uses uCloudTex with depthTest=true & depthWrite=false');
 
+  // 4. Android Adaptive Icon PNGs across all 5 densities + Samsung One UI safe-zone verification
+  const expectedFgSizes = { mdpi: 108, hdpi: 162, xhdpi: 216, xxhdpi: 324, xxxhdpi: 432 };
+  for (const [density, expectedDim] of Object.entries(expectedFgSizes)) {
+    const fgPath = path.join(rootDir, 'android', 'res', `mipmap-${density}`, 'ic_launcher_foreground.png');
+    const legPath = path.join(rootDir, 'android', 'res', `mipmap-${density}`, 'ic_launcher.png');
+    const rndPath = path.join(rootDir, 'android', 'res', `mipmap-${density}`, 'ic_launcher_round.png');
+    assert.ok(fs.existsSync(fgPath) && fs.existsSync(legPath) && fs.existsSync(rndPath), `mipmap-${density} launcher PNGs exist`);
+    const buf = fs.readFileSync(fgPath);
+    assert.equal(buf.subarray(0, 8).toString('hex'), '89504e470d0a1a0a', `mipmap-${density} foreground is valid PNG`);
+    const pngW = buf.readUInt32BE(16);
+    const pngH = buf.readUInt32BE(20);
+    assert.equal(pngW, expectedDim, `mipmap-${density} foreground width = ${expectedDim}`);
+    assert.equal(pngH, expectedDim, `mipmap-${density} foreground height = ${expectedDim}`);
+  }
+
+  // 5. Pure 2-tap 'laptop' vs 'notebook' state machine & ghost-click guard
+  const roomUiSrc = fs.readFileSync(path.join(rootDir, 'src', 'ui', 'roomAndStudioUI.js'), 'utf8');
+  assert.ok(!roomUiSrc.includes("id === 'laptop' || id === 'notebook'"), 'combined laptop/notebook stub replaced with distinct 2-tap handlers');
+  assert.ok(roomUiSrc.includes("openStudyPropPreviewModal('laptop')") && roomUiSrc.includes("openStudyPropPreviewModal('notebook')"), 'laptop & notebook open distinct Study Prop Preview hooks');
+  assert.ok(roomUiSrc.includes('Tap laptop again for Study Desk preview') && roomUiSrc.includes('Tap notebook again for Schedule & Study Log'), 'distinct 1st-tap guidance hints present');
+
+  const ttStart = roomUiSrc.indexOf('export function resolveTwoTapPropAction(');
+  const ttEnd = roomUiSrc.indexOf('\nconst twoTapPropTracker');
+  assert.ok(ttStart >= 0 && ttEnd > ttStart);
+  const ttCtx = {};
+  vm.runInNewContext(`${roomUiSrc.slice(ttStart, ttEnd).replace(/^export /, '')}\nglobalThis.resolveTwoTapPropAction = resolveTwoTapPropAction;`, ttCtx);
+  const tracker = {};
+  assert.deepEqual({ ...ttCtx.resolveTwoTapPropAction(tracker, 'laptop', 1000, 5500) }, { step: 1, propId: 'laptop', openModal: false });
+  assert.deepEqual({ ...ttCtx.resolveTwoTapPropAction(tracker, 'laptop', 3200, 5500) }, { step: 2, propId: 'laptop', openModal: true });
+  assert.deepEqual({ ...ttCtx.resolveTwoTapPropAction(tracker, 'laptop', 3800, 5500) }, { step: 1, propId: 'laptop', openModal: false }, 'resets cleanly after 2nd tap');
+  assert.deepEqual({ ...ttCtx.resolveTwoTapPropAction(tracker, 'notebook', 4100, 5500) }, { step: 1, propId: 'notebook', openModal: false }, 'switching from laptop to notebook starts notebook at step 1');
+  assert.deepEqual({ ...ttCtx.resolveTwoTapPropAction(tracker, 'notebook', 5900, 5500) }, { step: 2, propId: 'notebook', openModal: true }, '2nd notebook tap within 5.5s opens modal');
+  assert.deepEqual({ ...ttCtx.resolveTwoTapPropAction(tracker, 'notebook', 10000, 5500) }, { step: 1, propId: 'notebook', openModal: false });
+  assert.deepEqual({ ...ttCtx.resolveTwoTapPropAction(tracker, 'notebook', 16000, 5500) }, { step: 1, propId: 'notebook', openModal: false }, 'expired >5.5s window resets to step 1');
+});

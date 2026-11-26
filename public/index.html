@@ -117,8 +117,8 @@
   <!-- TOP BAR (Minimal, Safe-Area Aware)                                      -->
   <!-- ======================================================================= -->
   <header id="top-hud" class="fixed top-0 left-0 right-0 z-[25] safe-top-bar flex items-center justify-between gap-2 pointer-events-none transition-opacity duration-250">
-    <!-- Left: Compact Identity Badge + Face Lock Indicator Dot -->
-    <button id="btn-top-identity" type="button" aria-label="Open Face Lock and Expression Pack studio" class="glass-pill tap-btn pointer-events-auto rounded-full pl-2 pr-3 py-1.5 flex items-center gap-2 min-w-0 max-w-[56vw]">
+    <!-- Left: Compact Identity Badge + Quick Guide & Companion Status Trigger -->
+    <button id="btn-top-identity" type="button" aria-label="Open Quick Guide and Companion Status" class="glass-pill tap-btn pointer-events-auto rounded-full pl-2 pr-3 py-1.5 flex items-center gap-2 min-w-0 max-w-[58vw]" title="Quick Guide &amp; Companion Status (?)">
       <div class="relative w-7 h-7 rounded-full bg-gradient-to-br from-rose-600 to-rose-900 border border-rose-200/35 flex items-center justify-center text-xs shrink-0 overflow-hidden" aria-hidden="true">
         <img id="top-ref-thumb" src="" alt="" class="hidden w-full h-full object-cover" />
         <span id="top-ref-emoji">✨</span>
@@ -128,11 +128,11 @@
           <span id="top-char-name">Alice's Room</span>
           <span id="top-lock-dot" class="w-2 h-2 rounded-full bg-rose-400 shrink-0" title="Face Lock Status" aria-hidden="true"></span>
         </div>
-        <div id="top-subtitle" class="text-xs text-amber-100/65 truncate">Evening • Tap to interact</div>
+        <div id="top-subtitle" class="text-xs text-amber-100/65 truncate">Evening • Guide &amp; Companions</div>
       </div>
     </button>
 
-    <!-- Right: Atmosphere Cycle + Radio Audio + Selfie Cam + Settings Hub -->
+    <!-- Right: Atmosphere Cycle + Radio Audio + Settings Hub -->
     <div class="flex items-center gap-1.5 pointer-events-auto shrink-0">
       <button id="btn-top-mode" type="button" aria-label="Cycle room atmosphere (Evening, Morning, Weekend)" class="glass-pill tap-btn w-10 h-10 rounded-full flex items-center justify-center text-sm" title="Cycle Atmosphere (Evening / Morning / Weekend)">
         <span id="top-mode-icon" aria-hidden="true">🌙</span>
@@ -147,15 +147,17 @@
         </div>
       </button>
 
-      <button id="btn-top-selfie" type="button" aria-label="Open 9:16 Selfie Mode" class="glass-pill tap-btn w-10 h-10 rounded-full flex items-center justify-center text-sm border-rose-300/35 bg-rose-500/20" title="9:16 Selfie Mode">
-        <span aria-hidden="true">📸</span>
-      </button>
-
-      <button id="btn-top-settings" type="button" aria-label="Open Settings Hub" class="glass-pill tap-btn w-10 h-10 rounded-full flex items-center justify-center text-sm" title="Settings &amp; Studio Hub">
+      <button id="btn-top-settings" type="button" aria-label="Open Settings Hub" class="glass-pill tap-btn w-10 h-10 rounded-full flex items-center justify-center text-sm" title="Settings &amp; Studio Hub (,)">
         <span aria-hidden="true">⚙️</span>
       </button>
     </div>
   </header>
+
+  <!-- Subtle Non-Blocking First-Run Guide Hint Pill -->
+  <div id="first-run-guide-hint" role="note" class="hidden fixed left-3 z-[24] glass-pill rounded-full pl-3 pr-1.5 py-1 flex items-center gap-2 text-xs text-amber-50/95 max-w-[88vw]" style="top: calc(var(--safe-top) + 56px);">
+    <button id="btn-first-run-open-guide" type="button" class="tap-btn text-left truncate">✨ New here? Tap for Quick Guide &amp; Shortcuts (<span class="font-mono text-rose-200">?</span>)</button>
+    <button id="btn-dismiss-first-run-hint" type="button" aria-label="Dismiss guide hint" class="tap-btn w-6 h-6 rounded-full bg-white/10 text-xs text-amber-100 flex items-center justify-center shrink-0">✕</button>
+  </div>
 
   <!-- Engine Telemetry HUD (OFF by default; toggle via Key H or Settings -> Audio & GFX) -->
   <aside id="telemetry-hud" role="region" aria-label="Engine Telemetry HUD" class="glass-surface hidden">
@@ -190,8 +192,8 @@
   <section id="sheet-chat" aria-label="Chat with companion" class="bottom-sheet glass-surface flex flex-col overflow-hidden" style="height: min(46dvh, 420px); max-height: calc(100dvh - 140px - var(--safe-top) - var(--safe-bottom));">
     <!-- Draggable Top Capsule Handle & Compact Header -->
     <div class="px-3.5 pt-1 pb-2.5 border-b border-white/10 shrink-0 bg-white/[0.02]">
-      <button id="chat-drag-handle" type="button" aria-label="Drag or tap to resize chat panel" title="Drag vertically or tap to resize">
-        <span id="chat-drag-pill" aria-hidden="true"></span>
+      <button id="chat-drag-handle" type="button" class="sheet-drag-handle" aria-label="Drag or tap to resize chat panel" title="Drag or tap to resize">
+        <span id="chat-drag-pill" class="sheet-drag-pill" aria-hidden="true"></span>
       </button>
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-2 min-w-0 flex-1">
@@ -267,9 +269,11 @@
   <!-- ======================================================================= -->
   <!-- BOTTOM SHEET 2: 👩🏻 CHARACTER & 🎙️ VOICE PACK STUDIO                   -->
   <!-- ======================================================================= -->
-  <section id="sheet-face" aria-label="Character studio" class="bottom-sheet glass-surface flex flex-col overflow-hidden" style="max-height: min(60dvh, 540px);">
-    <div class="px-4 pt-2 pb-2.5 border-b border-white/10 shrink-0 bg-white/[0.02] space-y-2">
-      <div class="w-9 h-1 rounded-full bg-white/25 mx-auto" aria-hidden="true"></div>
+  <section id="sheet-face" aria-label="Character studio" class="bottom-sheet glass-surface flex flex-col overflow-hidden" style="height: min(56dvh, 500px); max-height: calc(100dvh - 140px - var(--safe-top) - var(--safe-bottom));">
+    <div class="px-4 pt-1 pb-2.5 border-b border-white/10 shrink-0 bg-white/[0.02] space-y-2">
+      <button id="face-drag-handle" type="button" class="sheet-drag-handle" aria-label="Drag or tap to resize Character panel" title="Drag or tap to resize">
+        <span class="sheet-drag-pill" aria-hidden="true"></span>
+      </button>
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-2 min-w-0">
           <span class="text-base shrink-0" aria-hidden="true">👩🏻</span>
@@ -280,10 +284,10 @@
         </div>
         <button data-close-sheet type="button" aria-label="Close Character studio" class="tap-btn w-8 h-8 rounded-full bg-white/5 hover:bg-white/15 flex items-center justify-center text-xs text-amber-100/80 shrink-0">✕</button>
       </div>
-      <!-- 2-Tab Switcher: Face & Pack | Voice Pack -->
+      <!-- 2-Tab Switcher: Appearance & Poses | Voice Pack -->
       <div class="grid grid-cols-2 gap-1.5" role="tablist" aria-label="Studio sections">
         <button type="button" role="tab" aria-selected="true" data-studio-tab="face" class="studio-tab-btn tap-btn active py-1.5 px-2.5 rounded-xl border border-white/15 text-xs font-semibold flex items-center justify-center gap-1.5">
-          <span aria-hidden="true">🔒</span><span>Face &amp; Pack</span>
+          <span aria-hidden="true">🖼️</span><span>Appearance &amp; Poses</span>
         </button>
         <button type="button" role="tab" aria-selected="false" data-studio-tab="voice" class="studio-tab-btn tap-btn py-1.5 px-2.5 rounded-xl border border-white/15 text-xs font-semibold text-amber-100/75 flex items-center justify-center gap-1.5">
           <span aria-hidden="true">🎙️</span><span>Voice Pack</span>
@@ -458,11 +462,11 @@
           </div>
 
           <div class="space-y-2.5 pt-1">
-            <div class="space-y-1"><div class="flex justify-between text-xs text-amber-100/80"><label for="slider-tolerance">Chroma Tolerance</label><span id="val-tolerance" class="font-mono text-rose-200">48</span></div><input id="slider-tolerance" type="range" min="14" max="95" value="48" class="w-full" /></div>
-            <div class="space-y-1"><div class="flex justify-between text-xs text-amber-100/80"><label for="slider-feather">Edge Feather</label><span id="val-feather" class="font-mono text-rose-200">2</span></div><input id="slider-feather" type="range" min="0" max="4" step="1" value="2" class="w-full" /></div>
-            <div class="space-y-1"><div class="flex justify-between text-xs text-amber-100/80"><label for="slider-scale">Portrait Scale</label><span id="val-scale" class="font-mono text-rose-200">1.00×</span></div><input id="slider-scale" type="range" min="0.75" max="1.35" step="0.02" value="1.00" class="w-full" /></div>
-            <div class="space-y-1"><div class="flex justify-between text-xs text-amber-100/80"><label for="slider-voffset">Vertical Offset</label><span id="val-voffset" class="font-mono text-rose-200">0.00</span></div><input id="slider-voffset" type="range" min="-0.18" max="0.18" step="0.01" value="0.00" class="w-full" /></div>
-            <div class="space-y-1"><div class="flex justify-between text-xs text-amber-100/80"><label for="slider-curve">2.5D Curve Depth</label><span id="val-curve" class="font-mono text-rose-200">0.08</span></div><input id="slider-curve" type="range" min="0.00" max="0.18" step="0.01" value="0.08" class="w-full" /></div>
+            <div class="space-y-1"><div class="flex justify-between text-xs text-amber-100/80"><label for="slider-tolerance">Chroma Tolerance</label><span id="val-tolerance" class="font-mono text-rose-200">48</span></div><input id="slider-tolerance" type="range" min="14" max="95" value="48" data-default="48" title="Double-tap to reset to 48" class="w-full" /></div>
+            <div class="space-y-1"><div class="flex justify-between text-xs text-amber-100/80"><label for="slider-feather">Edge Feather</label><span id="val-feather" class="font-mono text-rose-200">2</span></div><input id="slider-feather" type="range" min="0" max="4" step="1" value="2" data-default="2" title="Double-tap to reset to 2" class="w-full" /></div>
+            <div class="space-y-1"><div class="flex justify-between text-xs text-amber-100/80"><label for="slider-scale">Portrait Scale</label><span id="val-scale" class="font-mono text-rose-200">1.00×</span></div><input id="slider-scale" type="range" min="0.75" max="1.35" step="0.02" value="1.00" data-default="1.00" title="Double-tap to reset to 1.00" class="w-full" /></div>
+            <div class="space-y-1"><div class="flex justify-between text-xs text-amber-100/80"><label for="slider-voffset">Vertical Offset</label><span id="val-voffset" class="font-mono text-rose-200">0.00</span></div><input id="slider-voffset" type="range" min="-0.18" max="0.18" step="0.01" value="0.00" data-default="0.00" title="Double-tap to reset to 0.00" class="w-full" /></div>
+            <div class="space-y-1"><div class="flex justify-between text-xs text-amber-100/80"><label for="slider-curve">2.5D Curve Depth</label><span id="val-curve" class="font-mono text-rose-200">0.08</span></div><input id="slider-curve" type="range" min="0.00" max="0.18" step="0.01" value="0.08" data-default="0.08" title="Double-tap to reset to 0.08" class="w-full" /></div>
           </div>
 
           <button id="btn-reset-cutout" type="button" class="tap-btn w-full py-2 rounded-xl bg-white/[0.07] border border-white/10 text-xs font-medium text-amber-100/85">Reset Cutout &amp; 2.5D Defaults</button>
@@ -528,9 +532,11 @@
   <!-- ======================================================================= -->
   <!-- BOTTOM SHEET 3: 🏠 ROOM CONTROLS & QUICK HUB LINKS                      -->
   <!-- ======================================================================= -->
-  <section id="sheet-room" aria-label="Room Controls" class="bottom-sheet glass-surface flex flex-col overflow-hidden" style="max-height: min(48dvh, 430px);">
-    <div class="px-4 pt-2 pb-2.5 border-b border-white/10 shrink-0 bg-white/[0.02]">
-      <div class="w-9 h-1 rounded-full bg-white/25 mx-auto mb-2" aria-hidden="true"></div>
+  <section id="sheet-room" aria-label="Room Controls" class="bottom-sheet glass-surface flex flex-col overflow-hidden" style="height: min(46dvh, 420px); max-height: calc(100dvh - 140px - var(--safe-top) - var(--safe-bottom));">
+    <div class="px-4 pt-1 pb-2.5 border-b border-white/10 shrink-0 bg-white/[0.02]">
+      <button id="room-drag-handle" type="button" class="sheet-drag-handle" aria-label="Drag or tap to resize Room panel" title="Drag or tap to resize">
+        <span class="sheet-drag-pill" aria-hidden="true"></span>
+      </button>
       <div class="flex items-center justify-between">
         <div class="flex items-center gap-2">
           <span class="text-base" aria-hidden="true">🏠</span>

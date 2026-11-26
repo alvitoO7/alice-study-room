@@ -5,6 +5,7 @@
 
 export const CHAT_DETENTS = Object.freeze(['compact', 'half', 'expanded']);
 export const LANDSCAPE_WIDTH_PRESETS = Object.freeze(['narrow', 'standard', 'wide']);
+export const RESIZABLE_SHEET_IDS = Object.freeze(['chat', 'face', 'room']);
 
 export function normalizeChatDetent(raw, legacyExpanded = false) {
   const key = String(raw || '').trim().toLowerCase();
@@ -16,6 +17,31 @@ export function normalizeLandscapePreset(raw, legacyExpanded = false) {
   const key = String(raw || '').trim().toLowerCase();
   if (LANDSCAPE_WIDTH_PRESETS.includes(key)) return key;
   return legacyExpanded === true ? 'wide' : 'standard';
+}
+
+export function createDefaultSheetLayout() {
+  return {
+    detent: 'half',
+    heightPx: null,
+    heightRatio: null,
+    widthPx: null,
+    widthRatio: null,
+    landscapePreset: 'standard',
+  };
+}
+
+export function normalizeSheetLayout(raw = {}) {
+  const src = (raw && typeof raw === 'object') ? raw : {};
+  const toOptInt = (v) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Math.round(Number(v)) : null);
+  const toOptRatio = (v) => (Number.isFinite(Number(v)) && Number(v) > 0 && Number(v) <= 1 ? Number(v) : null);
+  return {
+    detent: normalizeChatDetent(src.detent, false),
+    heightPx: toOptInt(src.heightPx),
+    heightRatio: toOptRatio(src.heightRatio),
+    widthPx: toOptInt(src.widthPx),
+    widthRatio: toOptRatio(src.widthRatio),
+    landscapePreset: normalizeLandscapePreset(src.landscapePreset, false),
+  };
 }
 
 export function resolvePortraitDetentHeights({

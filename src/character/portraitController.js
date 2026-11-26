@@ -35,6 +35,7 @@ import {
 import {
   saveCharacterBasePhotoToDB,
   loadCharacterBasePhotoFromDB,
+  deleteCharacterBasePhotoFromDB,
   saveCharacterPortraitToDB,
   loadCharacterPortraitFromDB,
   loadCharacterPortraitsFromDB,
@@ -597,7 +598,7 @@ export async function selectExpression(exprKey, { generateIfMissing = false, sil
       try {
         await generateExpressionPortrait(targetOutfit, exprKey, { force: false, applyImmediately: true });
       } catch (_) {
-        appHooks.showToast?.(`⚠️ Couldn't generate ${EXPRESSION_MAP[exprKey].label} — tap Retry in Face & Pack`);
+        appHooks.showToast?.(`⚠️ Couldn't generate ${EXPRESSION_MAP[exprKey].label} — tap Retry in Character`);
       }
     }
   }
@@ -815,3 +816,26 @@ export async function attachUploadedPhotoToActiveCharacter(file) {
   }
   return getActiveCharacterProfile();
 }
+
+export async function removeReferencePhotoFromActiveCharacter() {
+  const activeId = getActiveCharacterId();
+  if (activeId === 'alice') {
+    await switchActiveCharacterAndHydrate('alice');
+    appHooks.showToast?.('👩🏻 Restored Alice\'s default reference photo');
+    return { characterId: 'alice', action: 'restored_alice_default' };
+  }
+  const prof = getActiveCharacterProfile();
+  await deleteCharacterBasePhotoFromDB(activeId).catch(() => {});
+  directCutoutCache = null;
+  state.referencePhoto = null;
+  if ('referenceObj' in state) state.referenceObj = null;
+  state.refUseMode = 'ai';
+  updateActiveCharacterProfile({ photoName: '', referencePhotoDataUrl: '' });
+  saveSessionState();
+  await selectExpression(state.expression, { generateIfMissing: false, silent: true });
+  appHooks.updateReferenceUI?.();
+  appHooks.renderAllExpressionUIs?.();
+  appHooks.showToast?.(`🖼️ Removed reference photo for ${prof?.name || 'companion'} (Appearance mode active)`);
+  return { characterId: activeId, action: 'removed_custom_photo' };
+}
+

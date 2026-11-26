@@ -80,7 +80,45 @@ export function createVolumetricSunShafts(originPos) {
   return { group, uniforms };
 }
 
-// 2. STATELESS GPU MUG STEAM (Faint rim-safe idle wisps + soft billowing pre-Abyssal tap puff!)
+let _sharedFluffySteamTex = null;
+
+export function createFluffySteamCloudTexture() {
+  if (_sharedFluffySteamTex) return _sharedFluffySteamTex;
+  if (typeof document === 'undefined') return null;
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext?.('2d');
+  if (!ctx) return null;
+  ctx.clearRect(0, 0, 128, 128);
+  // Pre-allocated soft multi-lobe radial cloud puffs (zero per-frame allocations)
+  const lobes = [
+    { x: 64, y: 64, r: 46, a: 0.56 },
+    { x: 48, y: 58, r: 34, a: 0.42 },
+    { x: 80, y: 60, r: 32, a: 0.40 },
+    { x: 62, y: 46, r: 30, a: 0.36 },
+    { x: 66, y: 78, r: 31, a: 0.34 },
+  ];
+  for (const lobe of lobes) {
+    const grad = ctx.createRadialGradient(lobe.x, lobe.y, 2, lobe.x, lobe.y, lobe.r);
+    grad.addColorStop(0.0, `rgba(255, 250, 244, ${lobe.a})`);
+    grad.addColorStop(0.45, `rgba(255, 246, 238, ${(lobe.a * 0.55).toFixed(3)})`);
+    grad.addColorStop(1.0, 'rgba(255, 244, 234, 0.0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(lobe.x, lobe.y, lobe.r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.generateMipmaps = false;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.needsUpdate = true;
+  _sharedFluffySteamTex = tex;
+  return tex;
+}
+
+// 2. STATELESS GPU MUG STEAM (Pre-Abyssal fluffy radial-cloud idle wisps + lush billowing tap puff!)
 export function createGpuMugSteam(originPos) {
   const idleCount = 16;
   const puffCount = 8;
@@ -97,7 +135,7 @@ export function createGpuMugSteam(originPos) {
     const maxRadius = isPuff ? 0.036 : 0.031; // Spread across the 0.042 ceramic mug tea opening
     seeds[i * 4] = isPuff ? (idx / puffCount) * 0.34 : i / idleCount;
     seeds[i * 4 + 1] = ((i * 73 + 19) % 100) / 100;
-    seeds[i * 4 + 2] = 0.20 + (((i * 37) % 100) / 100) * 0.16;
+    seeds[i * 4 + 2] = 0.19 + (((i * 37) % 100) / 100) * 0.14;
     seeds[i * 4 + 3] = isPuff ? 1.0 : 0.0;
     positions[i * 3] = originPos.x + Math.cos(goldenAng) * radFrac * maxRadius;
     positions[i * 3 + 1] = originPos.y + (((i * 41) % 10) * 0.0012);
@@ -107,12 +145,15 @@ export function createGpuMugSteam(originPos) {
   geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   geo.setAttribute('aSeed', new THREE.BufferAttribute(seeds, 4));
 
+  const cloudTex = createFluffySteamCloudTexture();
   const uniforms = {
     uTime: { value: 0 },
     uPuffTime: { value: -100.0 },
     uBoost: { value: 0 },
     uPixelRatio: { value: 1 },
-    uTint: { value: new THREE.Color(0xfff4ea) },
+    uTint: { value: new THREE.Color(0xfff6ed) },
+    uCloudTex: { value: cloudTex },
+    uUseCloudTex: { value: cloudTex ? 1.0 : 0.0 },
   };
 
   const mat = new THREE.ShaderMaterial({
@@ -135,7 +176,7 @@ export function createGpuMugSteam(originPos) {
 
         if (vIsPuff > 0.5) {
           float age = uTime - uPuffTime - aSeed.x;
-          float dur = 2.15;
+          float dur = 2.30;
           float p = age / dur;
           if (p < 0.0 || p >= 1.0) {
             vActive = 0.0;
@@ -149,18 +190,18 @@ export function createGpuMugSteam(originPos) {
           vLife = p;
           vCurl = angle;
 
-          float spread = 0.014 + p * 0.056;
-          float driftPhase = angle + sin(uTime * 0.45 + angle * 1.7) * 0.55;
+          float spread = 0.015 + p * 0.064;
+          float driftPhase = angle + sin(uTime * 0.42 + angle * 1.7) * 0.55;
           vec3 pos = position;
-          pos.x += cos(driftPhase + p * 2.9 + uTime * 0.65) * spread;
-          pos.z += sin(driftPhase + p * 2.4 - uTime * 0.52) * spread;
-          // Strictly start above ceramic rim & expand softly across mug opening
-          pos.y += 0.012 + p * 0.265;
+          pos.x += cos(driftPhase + p * 2.7 + uTime * 0.58) * spread;
+          pos.z += sin(driftPhase + p * 2.2 - uTime * 0.48) * spread;
+          // Strictly start above ceramic rim & billow softly across mug opening
+          pos.y += 0.014 + p * 0.285;
 
           vec4 mvPos = modelViewMatrix * vec4(pos, 1.0);
           gl_Position = projectionMatrix * mvPos;
-          float puffSize = (27.0 + p * 40.0);
-          gl_PointSize = clamp((puffSize * uPixelRatio) / max(0.35, -mvPos.z), 4.0, 96.0);
+          float puffSize = 36.0 + p * 54.0;
+          gl_PointSize = clamp((puffSize * uPixelRatio) / max(0.35, -mvPos.z), 6.0, 118.0);
           return;
         }
 
@@ -170,24 +211,26 @@ export function createGpuMugSteam(originPos) {
         vLife = life;
         vCurl = angle;
 
-        float spread = 0.011 + life * 0.036;
-        float meander = sin(uTime * 0.42 + angle * 2.1) * 0.5;
+        float spread = 0.011 + life * 0.042;
+        float meander = sin(uTime * 0.38 + angle * 2.1) * 0.52;
         vec3 p = position;
-        p.x += cos(angle + life * 3.4 + uTime * 0.78 + meander) * spread;
-        p.z += sin(angle + life * 2.9 - uTime * 0.66 - meander) * spread;
-        // Clear ceramic rim lip completely even with billboard sprite radius
-        p.y += 0.014 + life * 0.175;
+        p.x += cos(angle + life * 3.1 + uTime * 0.68 + meander) * spread;
+        p.z += sin(angle + life * 2.6 - uTime * 0.58 - meander) * spread;
+        // Clear ceramic rim lip completely even with fluffy billboard sprite radius
+        p.y += 0.016 + life * 0.195;
 
         vec4 mvPos = modelViewMatrix * vec4(p, 1.0);
         gl_Position = projectionMatrix * mvPos;
-        float baseSize = 15.0 + life * 22.0;
-        gl_PointSize = clamp((baseSize * uPixelRatio) / max(0.35, -mvPos.z), 3.0, 64.0);
+        float baseSize = 24.0 + life * 34.0;
+        gl_PointSize = clamp((baseSize * uPixelRatio) / max(0.35, -mvPos.z), 5.0, 82.0);
       }
     `,
     fragmentShader: /* glsl */ `
       precision highp float;
       uniform vec3 uTint;
       uniform float uBoost;
+      uniform sampler2D uCloudTex;
+      uniform float uUseCloudTex;
       varying float vLife;
       varying float vCurl;
       varying float vIsPuff;
@@ -198,13 +241,32 @@ export function createGpuMugSteam(originPos) {
         vec2 uv = gl_PointCoord - 0.5;
         float r = length(uv);
         if (r > 0.5) discard;
-        float ang = atan(uv.y, uv.x) + vCurl + vLife * 2.0;
-        float wisp = 0.85 + 0.15 * sin(ang * 2.0);
-        float soft = exp(-r * r * (vIsPuff > 0.5 ? 12.5 : 16.5)) * wisp;
-        float env = sin(vLife * 3.14159) * (1.0 - vLife * 0.22);
-        // Idle wisps stay subtle (0.030) and tap-puff billows softly (~0.215 peak) across full mug width
-        float peakAlpha = vIsPuff > 0.5 ? 0.215 : (0.030 + uBoost * 0.024);
-        float alpha = soft * env * peakAlpha;
+
+        // Smoothly rotate each fluffy cloud puff as it curls upward
+        float rot = vCurl + vLife * 1.15;
+        float c = cos(rot);
+        float s = sin(rot);
+        vec2 ruv = vec2(uv.x * c - uv.y * s, uv.x * s + uv.y * c);
+
+        // Multi-lobe analytical fluffy cloud silhouette
+        float lobeA = exp(-dot(ruv - vec2(-0.11, 0.04), ruv - vec2(-0.11, 0.04)) * 15.0);
+        float lobeB = exp(-dot(ruv - vec2(0.11, -0.03), ruv - vec2(0.11, -0.03)) * 16.0);
+        float lobeC = exp(-dot(ruv - vec2(0.0, 0.10), ruv - vec2(0.0, 0.10)) * 18.0);
+        float core = exp(-r * r * (vIsPuff > 0.5 ? 9.5 : 11.5));
+        float analyticCloud = clamp(core * 0.65 + (lobeA + lobeB + lobeC) * 0.28, 0.0, 1.0);
+        float edgeMask = smoothstep(0.50, 0.20, r);
+
+        float cloudDensity = analyticCloud;
+        if (uUseCloudTex > 0.5) {
+          float texSample = texture2D(uCloudTex, ruv + 0.5).a;
+          cloudDensity = mix(analyticCloud, clamp(texSample * 1.45, 0.0, 1.0), 0.72);
+        }
+        cloudDensity *= edgeMask;
+
+        float env = smoothstep(0.0, 0.22, vLife) * (1.0 - smoothstep(0.45, 1.0, vLife));
+        // Idle wisps stay warm & softly visible; tap-puff billows lushly (~0.215 peak) across full mug width
+        float peakAlpha = vIsPuff > 0.5 ? 0.215 : ((0.030 + uBoost * 0.024) * 1.65);
+        float alpha = cloudDensity * env * peakAlpha;
         if (alpha < 0.003) discard;
         gl_FragColor = vec4(uTint, alpha);
       }
