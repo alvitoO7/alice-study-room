@@ -170,6 +170,13 @@
 - **How you hit it:** In `v2.9.1-beta`, the offline chat composer (`buildContextBridge`) injected stored memory entries straight into a sentence template (`"Remembering [memory word for word], we can weave that right into today's pace"`). Because memories are stored as **third-person database notes** (`"User's name is Alex"`, `"User likes matcha"`, `"Studying thermodynamics"`), pasting them verbatim into second-person dialogue sounded like broken mad-libs.
 - **The Rule:** Data schemas and human dialogue use different grammar. Before referencing stored facts in deterministic/template replies, **parse and grammaticalize** third-person notes into natural second-person phrasing (`"User likes X"` → `"you enjoy X"`, skipping redundant `"User's name is ..."` facts when `userName` is already known)—or fall back to clean context-free phrasing whenever a note doesn't map cleanly.
 
+### 3.11 Respect Cloud Image API Unit Economics & Verify Billing Setup Before Batch Runs
+- **How you hit it:** Generating ~70 custom expression portraits (`~2` full 37-pose outfits) burned roughly **\$5 USD**—and a billing-account/tier configuration mistake doubled the real-world charge from `~Rp 100,000` to **`Rp 200,000`** before it showed up!
+- **The Rule:**
+  1. **Image APIs cost ~200–500× more per call than text chat:** At `~\$0.04–\$0.08` per image, batch loops (`Full 32 Pack` × multiple outfits) add up to real money fast.
+  2. **Audit billing & set a hard monthly spend cap FIRST:** Before running any batch generator on a paid key, double-check which billing account, currency, tax/tier rules, and free-credit pool your API key belongs to, and set a hard budget cap (`\$2`–`\$5`).
+  3. **Test `1` pose → `Quick 5` → `Full 32`, and export `.zip` immediately:** Never batch-generate 32+ poses until 1 test pose nails face lock and chroma-keying; prototype in free Gemini Canvas when possible, and export `.zip` right away so paid generations are backed up forever.
+
 ---
 
 ## 4. Mobile, Android & Quality Assurance
@@ -232,12 +239,19 @@
   3. **Selfie download on Android Gemini mobile app:** Because Google's Android WebView lacks a `DownloadListener`, `<a href="data:..." download>` works on Desktop Canvas yet fails on the mobile app.
 - **The Rule:**
   1. Never select inside `display: none` for `execCommand('copy')`.
-  2. Expose **`@JavascriptInterface getClipboardText()`** on `AndroidBridge` so **1 tap on `📥 Paste Pack` in the APK reads `ClipboardManager.getPrimaryClip()` directly in Java** (bypassing Gboard's `20,000`-char chip limit completely for single-tap `135 KB+` pack transfers!), while capping browser-fallback multi-part chunks strictly **`≤ 18,000` chars** (`< 20,000`) with deterministic CRC32 `packId`s and in-memory part accumulation.
+  2. **Never render dynamic `Part 1..N` button walls** (74 poses spawned **81 buttons** that pushed the modal's `✕` close button completely off-screen!). Instead, use a clean **Method + Scope Dropdown** (`Download .zip` / `Share File` for multi-outfit packs; **1-tap single-clipboard `Copy Pack` scoped per outfit (`≤ 37` poses)** read directly via `@JavascriptInterface getClipboardText()` in the APK!).
   3. Keep `data:` `<a download>` active on desktop while routing mobile WebView selfies through `AndroidBridge` → `navigator.share({ files })` → **`✨ Clean Frame`**.
 
 ### 4.13 Low RAM Usage ≠ High FPS: Spot GPU Fill-Rate & `backdrop-filter` Bottlenecks on Legacy Phones
 - **How you hit it:** Testing `Lite` mode on a **2017 Samsung Galaxy A5** (`Exynos 7880` / 3-core `Mali-T830 MP3`, 3 GB RAM) stayed comfortably **under `300 MB` RAM** (proving texture/FBO memory caps worked!), yet still ran choppy even on the lowest setting.
 - **The Rule:** Memory pressure (RAM/VRAM) and **per-pixel fragment cost (fill-rate)** are completely separate bottlenecks. Even with `bypassHDR: true` (`0` HDR bloom FBOs), older mobile GPUs choke on **(a) multi-light GGX PBR (`MeshStandardMaterial` × 6 lights + shadow lookups at `1.1 MP`)**, **(b) procedural multi-octave FBM noise shaders**, and **(c) CSS `backdrop-filter: blur()`** over a live 1080p WebGL canvas (which forces a full-screen compositor blur pass every frame). True low-end `Lite` modes must cut **shader & compositor work per pixel** (`backdrop-filter: none`, baking/disabling secondary `PointLight`s & shadows, and dropping pixel budget to `~0.5 MP`), not just texture count.
+
+### 4.14 Never Skip `OrbitControls.update()` During Camera Lerps—and Always Cap Modal Height (`max-h-[85dvh]`)
+- **How you hit it:** Two sharp regressions in `v2.9.1-beta.4`: (1) changing `else { controls.update(); }` to `else if (!camAnim.active) { controls.update(); }` broke every camera transition (opening Chat/Character, rotating phone, pressing `R`) because Three.js **`OrbitControls.update()` is what calls `camera.lookAt(controls.target)`**—skipping it translated the camera while staring sideways off-bounds, then violently snapped on the final frame! And (2) `#pack-card-modal` lacked `max-h-[85dvh]` + scrollable body, trapping the user when content grew tall.
+- **The Rule:**
+  1. Keep `controls.update()` running every frame during `camAnim`; to flush leftover mouse damping before a preset transition, toggle `controls.enableDamping = false; controls.update(); controls.enableDamping = true;` **once** at transition start.
+  2. **Every** modal shell must have `max-h-[85dvh] flex flex-col` with a `shrink-0` header (`✕` always reachable!) and an `overflow-y-auto` body.
+
 
 
 
