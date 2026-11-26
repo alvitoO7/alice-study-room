@@ -30,8 +30,8 @@ const { code: bundledJs, graph } = bundleEntryModule(entryModulePath, {
 // Use function replacement so `$` sequences inside bundled JS are never interpreted as regex backreferences
 html = html.replace(moduleScriptTag, () => `<script type="module">\n${bundledJs}  </script>`);
 
-// 1. Switch from self-hosted proxy to native Gemini Canvas-only runtime (const apiKey = "" injection)
-html = html.replace('<html lang="en" data-api-proxy="/api/gemini">', '<html lang="en" data-canvas-only="true">');
+// 1. Switch from self-hosted proxy to Gemini Canvas fallback runtime (const apiKey = "" injection)
+html = html.replace('<html lang="en" data-api-proxy="/api/gemini">', '<html lang="en" data-canvas-fallback="true">');
 
 // 2. Inline precompiled Tailwind CSS (keeps zero runtime Tailwind CDN dependency) & extracted app.css
 const tailwindLink = '<link rel="stylesheet" href="./vendor/tailwind.css" />';

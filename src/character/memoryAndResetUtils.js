@@ -1,0 +1,225 @@
+// Pure enduring-memory extraction/filtering, in-place name updates, and granular reset planning
+
+const NAME_TRAILING_STOPWORDS = new Set([
+  'and', 'from', 'right', 'please', 'pls', 'ok', 'okay', 'thanks', 'thank',
+  'ya', 'nih', 'dong', 'kak', 'dan', 'dari', 'salam', 'kenal', 'lho', 'kok', 'aja', 'yah',
+]);
+
+const NON_NAME_WORDS = new Set([
+  'not', 'just', 'here', 'tired', 'bored', 'busy', 'fine', 'good', 'okay', 'ok',
+  'sad', 'happy', 'studying', 'working', 'capek', 'sibuk', 'baik', 'oke', 'lagi',
+  'mau', 'bisa', 'akan', 'sedang', 'sudah', 'belum', 'tidak', 'nggak', 'gak',
+]);
+
+const FLEETING_META_PATTERNS = [
+  /^(user|alice)\s+(issued|gave|sent|said|asked|greeted|complimented|thanked|tested|chatted|replied|responded|typed|clicked|tapped)\b/i,
+  /\b(issued\s+a\s+challenge|tested\s+(?:the|my)\s+(?:system|memory|mood|app)|greeted\s+alice|asked\s+a\s+question|said\s+(?:hello|hi|hey)|casual\s+greeting|in\s+this\s+turn|just\s+now)\b/i,
+  /^(?:user\s+is\s+)?(?:chatting|talking|saying\s+hi|saying\s+hello)\s+(?:right\s+now|today)?$/i,
+];
+
+export function normalizeMemoryKey(text) {
+  return String(text || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function sanitizeMemoryText(text) {
+  let clean = String(text || '')
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!clean) return '';
+  if (clean.length > 160) clean = clean.slice(0, 157).trimEnd() + '...';
+  return clean;
+}
+
+export function filterEnduringMemories(items) {
+  const list = Array.isArray(items) ? items : [items];
+  const out = [];
+  for (let i = 0; i < list.length; i++) {
+    const raw = typeof list[i] === 'string' ? list[i] : list[i]?.text;
+    const clean = sanitizeMemoryText(raw);
+    if (!clean || clean.length < 4) continue;
+    if (FLEETING_META_PATTERNS.some((re) => re.test(clean))) continue;
+    out.push(clean);
+  }
+  return out;
+}
+
+export function findNameMemoryIndex(memories) {
+  if (!Array.isArray(memories)) return -1;
+  for (let i = 0; i < memories.length; i++) {
+    const txt = String(memories[i]?.text || memories[i] || '').trim();
+    if (/^user(?:'s)?\s+name\s+is\s+/i.test(txt)) return i;
+  }
+  return -1;
+}
+
+function cleanCapturedName(rawName) {
+  const words = String(rawName || '')
+    .trim()
+    .replace(/[.,!?;:"'()]+$/g, '')
+    .split(/\s+/)
+    .filter(Boolean);
+  while (words.length > 1 && NAME_TRAILING_STOPWORDS.has(words[words.length - 1].toLowerCase())) {
+    words.pop();
+  }
+  if (words.length === 0) return '';
+  if (words.length === 1 && NON_NAME_WORDS.has(words[0].toLowerCase())) return '';
+  const joined = words
+    .slice(0, 2)
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+    .join(' ');
+  return joined.length >= 2 ? joined : '';
+}
+
+export function extractOfflineMemories(userText) {
+  const raw = String(userText || '').trim();
+  if (!raw || raw.length < 4) return [];
+  const found = [];
+
+  // Bilingual EN + ID self-introductions
+  const namePatterns = [
+    /\b(?:my\s+name\s+is|call\s+me|i['’]?m\s+called)\s+([A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ'’-]{1,24}(?:\s+[A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ'’-]{1,24})?)/i,
+    /\b(?:nama\s+(?:aku|saya|ku)|namaku|panggil\s+(?:aku|saya))\s+(?:itu\s+|adalah\s+)?([A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ'’-]{1,24}(?:\s+[A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ'’-]{1,24})?)/i,
+  ];
+  for (const re of namePatterns) {
+    const m = raw.match(re);
+    if (m && m[1]) {
+      const cleanName = cleanCapturedName(m[1]);
+      if (cleanName) {
+        found.push(`User's name is ${cleanName}`);
+        break;
+      }
+    }
+  }
+
+  // Explicit remember requests (EN + ID)
+  const remMatch = raw.match(/\b(?:remember\s+that|don['’]?t\s+forget(?:\s+that)?|ingat\s+(?:ya|bahwa)|tolong\s+ingat(?:\s+bahwa)?)\s+([^.!?\n]{4,120})/i);
+  if (remMatch && remMatch[1]) {
+    found.push(remMatch[1].trim());
+  }
+
+  // Major / study focus (EN + ID)
+  const majorMatch = raw.match(/\b(?:i\s+(?:am|['’]?m)\s+studying|my\s+major\s+is|jurusan\s+(?:aku|saya|ku)\s+(?:adalah\s+)?|aku\s+kuliah(?:\s+di|\s+jurusan)?)\s+([^.!?\n]{3,70})/i);
+  if (majorMatch && majorMatch[1]) {
+    found.push(`User is studying ${majorMatch[1].trim()}`);
+  }
+
+  // Favorite (EN)
+  const favMatch = raw.match(/\bmy\s+favorite\s+([a-z\s]{2,24})\s+is\s+([^.!?\n]{2,60})/i);
+  if (favMatch && favMatch[1] && favMatch[2]) {
+    found.push(`User's favorite ${favMatch[1].trim()} is ${favMatch[2].trim()}`);
+  }
+
+  // Pets / exams / deadlines (EN)
+  const hasMatch = raw.match(/\bi\s+have\s+(?:a|an)\s+((?:cat|dog|pet|exam|test|deadline|interview|project)[^.!?\n]{0,60})/i);
+  if (hasMatch && hasMatch[1]) {
+    found.push(`User has a ${hasMatch[1].trim()}`);
+  }
+
+  return filterEnduringMemories(found);
+}
+
+export function applyEnduringMemories(existingMemories, candidates, { maxMemories = 60, now = Date.now() } = {}) {
+  const next = Array.isArray(existingMemories) ? existingMemories.map((m) => ({ ...m })) : [];
+  const cleanList = filterEnduringMemories(candidates);
+  const existingKeys = new Set(next.map((m) => normalizeMemoryKey(m.text)));
+  const added = [];
+  const updated = [];
+
+  for (let i = 0; i < cleanList.length; i++) {
+    const clean = cleanList[i];
+    const key = normalizeMemoryKey(clean);
+    if (!key) continue;
+
+    // Update existing User's name entry in-place rather than duplicating
+    if (/^user(?:'s)?\s+name\s+is\s+/i.test(clean)) {
+      const idx = findNameMemoryIndex(next);
+      if (idx >= 0) {
+        const prevKey = normalizeMemoryKey(next[idx].text);
+        if (prevKey === key) continue;
+        existingKeys.delete(prevKey);
+        next[idx] = {
+          ...next[idx],
+          text: clean,
+          updatedAt: now + i,
+        };
+        existingKeys.add(key);
+        updated.push(next[idx]);
+        continue;
+      }
+    }
+
+    if (existingKeys.has(key)) continue;
+    existingKeys.add(key);
+    const entry = {
+      id: `mem_${now}_${i}_${Math.random().toString(36).slice(2, 6)}`,
+      text: clean,
+      createdAt: now + i,
+    };
+    next.push(entry);
+    added.push(entry);
+  }
+
+  while (next.length > maxMemories) {
+    next.shift();
+  }
+
+  return { memories: next, added, updated };
+}
+
+export function buildResetScopePlan({ scope = 'current', targets = {} } = {}) {
+  const cleanScope = scope === 'all' ? 'all' : 'current';
+  const plan = {
+    scope: cleanScope,
+    chat: !!targets.chat,
+    memories: !!targets.memories,
+    mood: !!targets.mood,
+    room: !!targets.room,
+    assets: !!targets.assets,
+  };
+  plan.hasAnyTarget = plan.chat || plan.memories || plan.mood || plan.room || plan.assets;
+  plan.isFullGlobalReset = cleanScope === 'all'
+    && plan.chat && plan.memories && plan.mood && plan.room && plan.assets;
+  return plan;
+}
+
+export function formatTimeAway(isoTimestamp, nowMs = Date.now()) {
+  if (!isoTimestamp) return '';
+  const thenMs = Date.parse(isoTimestamp);
+  if (!Number.isFinite(thenMs)) return '';
+  const diffMin = Math.floor((nowMs - thenMs) / 60000);
+  if (diffMin < 5) return '';
+  if (diffMin < 60) return `${diffMin} minutes ago`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr} hour${diffHr === 1 ? '' : 's'} ago`;
+  const diffDays = Math.floor(diffHr / 24);
+  return `${diffDays} day${diffDays === 1 ? '' : 's'} ago`;
+}
+
+export function selectRelevantMemories(userText = '', limit = 40, memories = []) {
+  if (!Array.isArray(memories) || memories.length === 0) return [];
+  if (memories.length <= limit) return memories.slice(-limit);
+  const qTokens = new Set(
+    String(userText || '')
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .filter((w) => w.length >= 3)
+  );
+  const scored = memories.map((m, idx) => {
+    const text = String(m?.text || '');
+    const words = text.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 3);
+    let score = 0;
+    if (/user(?:'s)?\s+name\s+is/i.test(text)) score += 3;
+    for (const w of words) {
+      if (qTokens.has(w)) score += 2;
+    }
+    score += (idx / Math.max(1, memories.length)) * 0.5;
+    return { m, score, idx };
+  });
+  scored.sort((a, b) => b.score - a.score || b.idx - a.idx);
+  return scored.slice(0, limit).map((s) => s.m);
+}

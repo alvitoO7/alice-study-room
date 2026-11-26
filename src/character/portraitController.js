@@ -13,7 +13,9 @@ import {
   getActiveCharacterId,
   getActiveCharacterProfile,
   isCustomCharacterActive,
+  listCharacterProfiles,
   createCustomCharacterSlot,
+  updateActiveCharacterProfile,
   switchCharacter,
   saveSessionState,
   expressionCache,
@@ -43,6 +45,7 @@ import {
   fetchGeminiWithBackoff,
   hasImageGenerationCapability,
 } from '../ai/providerEngine.js';
+import { generatePortraitImageDataUrl } from '../ai/imageProviderEngine.js';
 import { audioEngine, loadCustomVoicePackFromDB } from '../audio/voiceAndLofiAudio.js';
 import {
   getSceneHandles,
@@ -277,27 +280,8 @@ export async function generateExpressionPortrait(outfitKey, exprKey, { force = f
     characterProfile: getActiveCharacterProfile(),
   });
 
-  const parts = [];
-  if (refObj && refObj.base64) {
-    parts.push({ inlineData: { mimeType: refObj.mimeType, data: refObj.base64 } });
-  }
-  parts.push({ text: promptText });
-
   try {
-    const imgModel = (aiConfig?.imageModel || AI_PROVIDER_META.gemini.defaultImageModel).trim();
-    const result = await fetchGeminiWithBackoff(imgModel, {
-      contents: [{ role: 'user', parts }],
-      generationConfig: {
-        responseModalities: ['TEXT', 'IMAGE'],
-        imageConfig: { aspectRatio: '1:1' },
-      },
-    }, { maxRetries: 2, timeoutMs: 30000 });
-
-    const resParts = result?.candidates?.[0]?.content?.parts || [];
-    const imgPart = resParts.find((p) => p?.inlineData && !p.thought) || resParts.find((p) => p?.inlineData);
-    if (!imgPart?.inlineData?.data) throw new Error('No image returned');
-
-    const dataUrl = `data:${imgPart.inlineData.mimeType || 'image/png'};base64,${imgPart.inlineData.data}`;
+    const dataUrl = await generatePortraitImageDataUrl({ promptText, refObj, cfg: aiConfig });
     const img = await loadImageElement(dataUrl);
     const processed = processPortraitCutout(img, state.cutoutAlgo, state.tolerance, state.feather, outfitInfo.chromaKey);
 
@@ -788,4 +772,46 @@ export async function switchActiveCharacterAndHydrate(characterId) {
   await hydrateActiveCharacterAssets();
   appHooks.onCharacterSwitched?.(rec.profile.id, { isNew: false });
   return rec;
+}
+
+export async function createEmptyCompanionSlot(nameOverride = '') {
+  const existing = listCharacterProfiles();
+  const nextNum = existing.length + 1;
+  const cleanName = String(nameOverride || '').trim() || `Companion ${nextNum}`;
+  const rec = createCustomCharacterSlot({
+    name: cleanName,
+    photoName: '',
+  });
+  await switchActiveCharacterAndHydrate(rec.profile.id);
+  appHooks.showToast?.(`✨ Created ${rec.profile.name} — add a photo, describe appearance, or import a Pack`);
+  return rec;
+}
+
+export async function attachUploadedPhotoToActiveCharacter(file) {
+  if (!file) return null;
+  const activeId = getActiveCharacterId();
+  if (activeId === 'alice') {
+    return createCharacterFromUploadedPhoto(file);
+  }
+  const compressed = await compressMobilePhoto(file, 640);
+  compressed.id = `base_${activeId}`;
+  state.referencePhoto = compressed;
+  state.refUseMode = 'ai';
+  updateActiveCharacterProfile({ photoName: compressed.name });
+  await saveCharacterBasePhotoToDB(activeId, compressed);
+  applyDirectUploadedCutout();
+  saveSessionState();
+  appHooks.updateReferenceUI?.();
+  appHooks.renderAllExpressionUIs?.();
+
+  const targetExpr = EXPRESSION_MAP[state.expression] ? state.expression : 'warm';
+  if (hasImageGenerationCapability(aiConfig)) {
+    appHooks.showToast?.(`📷 Attached photo to ${getActiveCharacterProfile()?.name || 'Companion'}! Generating ${EXPRESSION_MAP[targetExpr].label}...`);
+    generateExpressionPortrait(state.outfit, targetExpr, { force: true, applyImmediately: true }).catch(() => {
+      appHooks.showToast?.('📷 Using uploaded photo cleanly across all 37 moods');
+    });
+  } else {
+    appHooks.showToast?.(`📷 Attached photo to ${getActiveCharacterProfile()?.name || 'Companion'}!`);
+  }
+  return getActiveCharacterProfile();
 }

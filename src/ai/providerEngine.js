@@ -5,8 +5,12 @@ import { storageGet, storageSet, storageRemove } from '../character/statePersist
 // =========================================================================
 export const GEMINI_KEY_STORAGE = 'alice_gemini_api_key';
 export const apiKey = ""; // Provided automatically at runtime by Gemini Canvas
+export function hasCanvasFallback() {
+  return document.documentElement?.dataset?.canvasFallback === 'true'
+    || document.documentElement?.dataset?.canvasOnly === 'true';
+}
 export function isCanvasOnlyMode() {
-  return document.documentElement?.dataset?.canvasOnly === 'true';
+  return hasCanvasFallback();
 }
 
 export const AI_CONFIG_STORAGE = 'alice_ai_config_v1';
@@ -45,11 +49,16 @@ export const OPENAI_QUICK_PRESETS = {
   ollama: { label: 'Ollama', baseUrl: 'http://127.0.0.1:11434/v1', model: 'llama3.2' },
 };
 
+export const IMAGE_PROVIDER_TYPES = ['gemini', 'openai', 'off'];
+
 export function createDefaultAiConfig() {
   return {
     provider: 'gemini',
     chatModel: AI_PROVIDER_META.gemini.defaultModel,
+    imageProvider: 'gemini', // 'gemini' | 'openai' | 'off'
     imageModel: AI_PROVIDER_META.gemini.defaultImageModel,
+    imageBaseUrl: '',
+    imageApiKey: '',
     baseUrl: '',
     apiKeys: { gemini: '', openai: '', anthropic: '' },
     temperature: 0.85,
@@ -69,22 +78,29 @@ export function loadAiConfig() {
     if (raw) {
       const parsed = JSON.parse(raw);
       if (parsed && typeof parsed === 'object') {
-        const canvasOnly = isCanvasOnlyMode();
-        if (!canvasOnly && AI_PROVIDER_META[parsed.provider]) defaults.provider = parsed.provider;
+        if (AI_PROVIDER_META[parsed.provider]) defaults.provider = parsed.provider;
         const storedChatModel = typeof parsed.chatModel === 'string' ? parsed.chatModel.trim().slice(0, 120) : '';
-        if (storedChatModel && (!canvasOnly || /^gemini-/i.test(storedChatModel))) {
-          defaults.chatModel = storedChatModel;
-        } else {
-          defaults.chatModel = AI_PROVIDER_META[defaults.provider].defaultModel;
+        defaults.chatModel = storedChatModel || AI_PROVIDER_META[defaults.provider].defaultModel;
+
+        if (IMAGE_PROVIDER_TYPES.includes(parsed.imageProvider)) {
+          defaults.imageProvider = parsed.imageProvider;
         }
         const storedImgModel = typeof parsed.imageModel === 'string' ? parsed.imageModel.trim().slice(0, 120) : '';
-        if (storedImgModel && (!canvasOnly || /^gemini-/i.test(storedImgModel))) {
+        if (storedImgModel) {
           defaults.imageModel = storedImgModel;
+        } else if (defaults.imageProvider === 'openai') {
+          defaults.imageModel = 'gpt-image-1';
         }
-        if (!canvasOnly && typeof parsed.baseUrl === 'string') {
+        if (typeof parsed.imageBaseUrl === 'string') {
+          defaults.imageBaseUrl = parsed.imageBaseUrl.trim().slice(0, 260);
+        }
+        if (typeof parsed.imageApiKey === 'string') {
+          defaults.imageApiKey = parsed.imageApiKey.trim();
+        }
+        if (typeof parsed.baseUrl === 'string') {
           defaults.baseUrl = parsed.baseUrl.trim().slice(0, 260);
         }
-        if (!canvasOnly && parsed.apiKeys && typeof parsed.apiKeys === 'object') {
+        if (parsed.apiKeys && typeof parsed.apiKeys === 'object') {
           for (const p of ['gemini', 'openai', 'anthropic']) {
             if (typeof parsed.apiKeys[p] === 'string') defaults.apiKeys[p] = parsed.apiKeys[p].trim();
           }
@@ -104,46 +120,44 @@ export function loadAiConfig() {
         if (typeof parsed.deepAppraisal === 'boolean') {
           defaults.deepAppraisal = parsed.deepAppraisal;
         }
-        if (!canvasOnly && typeof parsed.activeProfileId === 'string') {
+        if (typeof parsed.activeProfileId === 'string') {
           defaults.activeProfileId = parsed.activeProfileId.trim();
         }
       }
     }
   } catch (_) {}
 
-  // Keep legacy GEMINI_KEY_STORAGE synced with aiConfig.apiKeys.gemini (non-Canvas builds)
-  if (!isCanvasOnlyMode()) {
-    const legacyGeminiKey = storageGet(GEMINI_KEY_STORAGE).trim();
-    if (legacyGeminiKey && !defaults.apiKeys.gemini) {
-      defaults.apiKeys.gemini = legacyGeminiKey;
-    }
+  // Keep legacy GEMINI_KEY_STORAGE synced with aiConfig.apiKeys.gemini
+  const legacyGeminiKey = storageGet(GEMINI_KEY_STORAGE).trim();
+  if (legacyGeminiKey && !defaults.apiKeys.gemini) {
+    defaults.apiKeys.gemini = legacyGeminiKey;
   }
   aiConfig = defaults;
   return aiConfig;
 }
 
 export function saveAiConfig(nextCfg = aiConfig) {
-  const canvasOnly = isCanvasOnlyMode();
+  const imgProv = IMAGE_PROVIDER_TYPES.includes(nextCfg?.imageProvider) ? nextCfg.imageProvider : 'gemini';
   aiConfig = {
     ...createDefaultAiConfig(),
     ...nextCfg,
-    provider: canvasOnly ? 'gemini' : (AI_PROVIDER_META[nextCfg?.provider] ? nextCfg.provider : 'gemini'),
-    baseUrl: canvasOnly ? '' : String(nextCfg?.baseUrl || '').trim(),
-    activeProfileId: canvasOnly ? '' : String(nextCfg?.activeProfileId || '').trim(),
+    provider: AI_PROVIDER_META[nextCfg?.provider] ? nextCfg.provider : 'gemini',
+    imageProvider: imgProv,
+    imageModel: String(nextCfg?.imageModel || (imgProv === 'openai' ? 'gpt-image-1' : AI_PROVIDER_META.gemini.defaultImageModel)).trim().slice(0, 120),
+    imageBaseUrl: String(nextCfg?.imageBaseUrl || '').trim().slice(0, 260),
+    imageApiKey: String(nextCfg?.imageApiKey || '').trim(),
+    baseUrl: String(nextCfg?.baseUrl || '').trim(),
+    activeProfileId: String(nextCfg?.activeProfileId || '').trim(),
     promptProfile: ['auto', 'full', 'compact'].includes(nextCfg?.promptProfile) ? nextCfg.promptProfile : 'auto',
     deepAppraisal: Boolean(nextCfg?.deepAppraisal),
-    apiKeys: canvasOnly
-      ? { gemini: '', openai: '', anthropic: '' }
-      : {
-          gemini: String(nextCfg?.apiKeys?.gemini || '').trim(),
-          openai: String(nextCfg?.apiKeys?.openai || '').trim(),
-          anthropic: String(nextCfg?.apiKeys?.anthropic || '').trim(),
-        },
+    apiKeys: {
+      gemini: String(nextCfg?.apiKeys?.gemini || '').trim(),
+      openai: String(nextCfg?.apiKeys?.openai || '').trim(),
+      anthropic: String(nextCfg?.apiKeys?.anthropic || '').trim(),
+    },
   };
-  if (!canvasOnly) {
-    if (aiConfig.apiKeys.gemini) storageSet(GEMINI_KEY_STORAGE, aiConfig.apiKeys.gemini);
-    else storageRemove(GEMINI_KEY_STORAGE);
-  }
+  if (aiConfig.apiKeys.gemini) storageSet(GEMINI_KEY_STORAGE, aiConfig.apiKeys.gemini);
+  else storageRemove(GEMINI_KEY_STORAGE);
   return storageSet(AI_CONFIG_STORAGE, JSON.stringify(aiConfig));
 }
 
@@ -186,7 +200,10 @@ export function loadAiProfiles() {
         name: sanitizeProfileName(p.name, p),
         provider: p.provider,
         chatModel: String(p.chatModel || AI_PROVIDER_META[p.provider].defaultModel).trim().slice(0, 120),
+        imageProvider: IMAGE_PROVIDER_TYPES.includes(p.imageProvider) ? p.imageProvider : 'gemini',
         imageModel: String(p.imageModel || AI_PROVIDER_META.gemini.defaultImageModel).trim().slice(0, 120),
+        imageBaseUrl: String(p.imageBaseUrl || '').trim().slice(0, 260),
+        imageApiKey: String(p.imageApiKey || '').trim(),
         baseUrl: String(p.baseUrl || '').trim().slice(0, 260),
         apiKey: String(p.apiKey || '').trim(),
         temperature: Number.isFinite(Number(p.temperature)) ? Math.min(1.5, Math.max(0, Number(p.temperature))) : 0.85,
@@ -223,16 +240,20 @@ export function saveCurrentAsAiProfile(rawName, cfg = aiConfig) {
   const meta = AI_PROVIDER_META[prov];
   const name = sanitizeProfileName(rawName, cfg);
   const normName = name.toLowerCase();
-  const apiKey = String(cfg?.apiKeys?.[prov] ?? cfg?.apiKey ?? '').trim();
+  const profileKey = String(cfg?.apiKeys?.[prov] ?? cfg?.apiKey ?? '').trim();
+  const imgProv = IMAGE_PROVIDER_TYPES.includes(cfg?.imageProvider) ? cfg.imageProvider : 'gemini';
   const existingIdx = aiProfiles.findIndex((p) => p.name.toLowerCase() === normName);
   const profile = {
     id: existingIdx >= 0 ? aiProfiles[existingIdx].id : `prof_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
     name,
     provider: prov,
     chatModel: String(cfg?.chatModel || meta.defaultModel).trim().slice(0, 120),
-    imageModel: String(cfg?.imageModel || AI_PROVIDER_META.gemini.defaultImageModel).trim().slice(0, 120),
+    imageProvider: imgProv,
+    imageModel: String(cfg?.imageModel || (imgProv === 'openai' ? 'gpt-image-1' : AI_PROVIDER_META.gemini.defaultImageModel)).trim().slice(0, 120),
+    imageBaseUrl: String(cfg?.imageBaseUrl || '').trim().slice(0, 260),
+    imageApiKey: String(cfg?.imageApiKey || '').trim(),
     baseUrl: String(cfg?.baseUrl || '').trim().slice(0, 260),
-    apiKey,
+    apiKey: profileKey,
     temperature: Number.isFinite(Number(cfg?.temperature)) ? Math.min(1.5, Math.max(0, Number(cfg.temperature))) : 0.85,
     maxTokens: Number.isFinite(Number(cfg?.maxTokens)) ? Math.min(4096, Math.max(128, Math.round(Number(cfg.maxTokens)))) : 600,
     customSystemPrompt: String(cfg?.customSystemPrompt || '').trim().slice(0, 500),
@@ -257,7 +278,10 @@ export function saveCurrentAsAiProfile(rawName, cfg = aiConfig) {
     ...cfg,
     provider: profile.provider,
     chatModel: profile.chatModel,
+    imageProvider: profile.imageProvider,
     imageModel: profile.imageModel,
+    imageBaseUrl: profile.imageBaseUrl,
+    imageApiKey: profile.imageApiKey,
     baseUrl: profile.baseUrl,
     temperature: profile.temperature,
     maxTokens: profile.maxTokens,
@@ -284,7 +308,10 @@ export function applyAiProfileById(id) {
     ...aiConfig,
     provider: profile.provider,
     chatModel: profile.chatModel,
+    imageProvider: IMAGE_PROVIDER_TYPES.includes(profile.imageProvider) ? profile.imageProvider : 'gemini',
     imageModel: profile.imageModel || AI_PROVIDER_META.gemini.defaultImageModel,
+    imageBaseUrl: profile.imageBaseUrl || '',
+    imageApiKey: profile.imageApiKey || '',
     baseUrl: profile.baseUrl || '',
     temperature: profile.temperature,
     maxTokens: profile.maxTokens,
@@ -341,12 +368,20 @@ export function getProviderKeyInfo(provider = aiConfig.provider) {
  */
 export function hasImageGenerationCapability(cfg = aiConfig) {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
-  if (isCanvasOnlyMode()) return true;
+  const imgProv = cfg?.imageProvider || 'gemini';
+  if (imgProv === 'off') return false;
+  if (imgProv === 'openai') {
+    const key = String(cfg?.imageApiKey || cfg?.apiKeys?.openai || '').trim();
+    const base = String(cfg?.imageBaseUrl || (cfg?.provider === 'openai' ? cfg?.baseUrl : '') || '').trim();
+    return Boolean(key || base);
+  }
+  if (hasCanvasFallback()) return true;
+  if (String(cfg?.imageApiKey || '').trim()) return true;
   const { key } = getEffectiveGeminiKey();
   if (key) return true;
   const proxyBase = (window.ALICE_API_PROXY ?? document.documentElement.dataset.apiProxy ?? '').trim();
   if (proxyBase) return true;
-  const customGeminiBase = cfg?.provider === 'gemini' ? String(cfg.baseUrl || '').trim() : '';
+  const customGeminiBase = String(cfg?.imageBaseUrl || (cfg?.provider === 'gemini' ? cfg?.baseUrl : '') || '').trim();
   if (customGeminiBase) return true;
   return false;
 }
@@ -359,7 +394,7 @@ export function hasImageGenerationCapability(cfg = aiConfig) {
 export function shouldUseCompactPrompt(cfg = aiConfig) {
   if (cfg?.promptProfile === 'compact') return true;
   if (cfg?.promptProfile === 'full') return false;
-  const prov = isCanvasOnlyMode() ? 'gemini' : (cfg?.provider || 'gemini');
+  const prov = cfg?.provider || 'gemini';
   const model = String(cfg?.chatModel || '').toLowerCase();
   const baseUrl = String(cfg?.baseUrl || '').toLowerCase();
   const isLocalLoopback = prov === 'openai' && /^https?:\/\/(127\.0\.0\.1|localhost|10\.|192\.168\.)/i.test(baseUrl);
@@ -367,20 +402,14 @@ export function shouldUseCompactPrompt(cfg = aiConfig) {
   return isLocalLoopback || isSmallParamModel;
 }
 
-export function resolveGeminiRequest(model, surfaceOverride = null) {
-  if (isCanvasOnlyMode()) {
-    return {
-      url: `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${apiKey}`,
-      headers: { 'Content-Type': 'application/json' },
-      apiKey,
-      source: 'canvas',
-      surface: 'studio',
-    };
-  }
-
-  const { key, source } = getEffectiveGeminiKey();
+export function resolveGeminiRequest(model, surfaceOverride = null, overrides = {}) {
+  const overrideKey = String(overrides?.apiKey || '').trim();
+  const overrideBase = String(overrides?.baseUrl || '').trim().replace(/\/+$/, '');
+  const eff = overrideKey ? { key: overrideKey, source: 'image-override' } : getEffectiveGeminiKey();
+  const key = eff.key;
+  const source = eff.source;
   const proxyBase = (window.ALICE_API_PROXY ?? document.documentElement.dataset.apiProxy ?? '').trim();
-  const customBase = (aiConfig?.provider === 'gemini' ? (aiConfig.baseUrl || '').trim() : '').replace(/\/+$/, '');
+  const customBase = overrideBase || (aiConfig?.provider === 'gemini' ? (aiConfig.baseUrl || '').trim() : '').replace(/\/+$/, '');
 
   // Use server proxy when configured and no client-side key/APK bridge or custom base URL is active
   if (proxyBase && !key && !customBase) {
@@ -512,14 +541,15 @@ export async function fetchGeminiWithBackoff(model, payload, options = {}) {
   const normalized = typeof options === 'number' ? { maxRetries: options } : options;
   const maxRetries = Math.max(1, normalized.maxRetries ?? 3);
   const timeoutMs = Math.max(1000, normalized.timeoutMs ?? 15000);
-  const canvasOnly = isCanvasOnlyMode();
-  let reqInfo = resolveGeminiRequest(model);
+  const requestOverrides = normalized.requestOverrides || {};
+  let reqInfo = resolveGeminiRequest(model, null, requestOverrides);
+  const isCanvasReq = reqInfo.source === 'canvas';
   let triedVertexFallback = false;
   let triedCanvasModelFallback = false;
   let activePayload = payload;
   let triedSchemaFallback = false;
 
-  const canvasFallbackModel = canvasOnly
+  const canvasFallbackModel = isCanvasReq
     ? (/image/i.test(model)
         ? (model !== 'gemini-2.5-flash-image' ? 'gemini-2.5-flash-image' : null)
         : (model !== 'gemini-2.5-flash' ? 'gemini-2.5-flash' : null))
@@ -553,13 +583,13 @@ export async function fetchGeminiWithBackoff(model, payload, options = {}) {
 
       // If Gemini Canvas runtime rejects a preview model ID (404/403/400) or exhausts rate-limit (429/503), fall back once to GA gemini-2.5-flash
       if (
-        canvasOnly
+        isCanvasReq
         && canvasFallbackModel
         && !triedCanvasModelFallback
         && (response.status === 404 || response.status === 403 || response.status === 400 || ((response.status === 429 || response.status >= 500) && attempt === maxRetries - 1))
       ) {
         triedCanvasModelFallback = true;
-        const altReq = resolveGeminiRequest(canvasFallbackModel);
+        const altReq = resolveGeminiRequest(canvasFallbackModel, null, requestOverrides);
         const altRes = await postJsonTransport(altReq.url, altReq.headers, activePayload, { timeoutMs });
         if (altRes.ok) return await altRes.json();
       }
@@ -572,7 +602,7 @@ export async function fetchGeminiWithBackoff(model, payload, options = {}) {
         reqInfo.surface === 'studio'
       ) {
         triedVertexFallback = true;
-        const altReq = resolveGeminiRequest(model, 'vertex-express');
+        const altReq = resolveGeminiRequest(model, 'vertex-express', requestOverrides);
         const altRes = await postJsonTransport(altReq.url, altReq.headers, activePayload, { timeoutMs });
         if (altRes.ok) {
           cachedApiSurface = 'vertex-express';
@@ -639,16 +669,12 @@ export async function callActiveChatModel({
   maxRetries = 2,
   compactMode = false,
 }) {
-  const canvasOnly = isCanvasOnlyMode();
-  const provider = canvasOnly ? 'gemini' : (cfg.provider || 'gemini');
+  const provider = cfg.provider || 'gemini';
   const temperature = Number.isFinite(Number(cfg.temperature)) ? Number(cfg.temperature) : 0.85;
   const maxTokens = Number.isFinite(Number(cfg.maxTokens)) ? Math.round(Number(cfg.maxTokens)) : 600;
 
   if (provider === 'gemini') {
-    const rawModel = (cfg.chatModel || AI_PROVIDER_META.gemini.defaultModel).trim();
-    const model = canvasOnly && !/^gemini-/i.test(rawModel)
-      ? AI_PROVIDER_META.gemini.defaultModel
-      : rawModel;
+    const model = (cfg.chatModel || AI_PROVIDER_META.gemini.defaultModel).trim();
     const generationConfig = {
       temperature,
       maxOutputTokens: compactMode ? Math.min(maxTokens, 260) : maxTokens,

@@ -20,8 +20,9 @@ export function buildSecondaryModalsMarkup() {
       <p class="text-xs text-amber-100/75 text-center leading-snug">
         Tap <strong>Download PNG</strong> below, or <strong>long-press the photo</strong> to save straight to your Camera Roll.
       </p>
-      <div class="w-full grid grid-cols-2 gap-2">
+      <div class="w-full grid grid-cols-3 gap-1.5">
         <button id="btn-retake-selfie" type="button" class="tap-btn py-2.5 rounded-xl bg-white/10 text-xs font-semibold text-amber-50">Retake</button>
+        <button id="btn-preview-clean-frame" type="button" class="tap-btn py-2.5 rounded-xl bg-white/10 text-xs font-semibold text-amber-100">✨ Clean Frame</button>
         <a id="btn-download-selfie" href="#" download="alice-selfie-9x16.png" class="tap-btn py-2.5 rounded-xl bg-gradient-to-r from-rose-600 to-rose-500 text-xs font-semibold text-white text-center">Download PNG</a>
       </div>
     </div>
@@ -91,8 +92,8 @@ export function buildSecondaryModalsMarkup() {
         <div class="p-4 overflow-y-auto custom-scroll space-y-3.5 text-xs flex-1">
           <div id="ai-canvas-runtime-banner" class="hidden rounded-2xl border border-emerald-300/25 bg-emerald-500/10 p-3 flex items-center justify-between gap-2">
             <div>
-              <div class="font-semibold text-emerald-100">Gemini Canvas Runtime Active</div>
-              <div class="text-xs text-emerald-100/75 mt-0.5">Chat &amp; portrait generation authenticate automatically via Canvas.</div>
+              <div class="font-semibold text-emerald-100">✨ Gemini Canvas Fallback Ready</div>
+              <div class="text-xs text-emerald-100/75 mt-0.5">Leave Gemini API Key blank to authenticate automatically in Gemini Canvas, or configure any custom key / provider below.</div>
             </div>
             <span class="shrink-0 px-2 py-0.5 rounded-full bg-emerald-400/20 border border-emerald-300/35 text-xs font-mono text-emerald-100">Canvas</span>
           </div>
@@ -111,7 +112,7 @@ export function buildSecondaryModalsMarkup() {
           </div>
 
           <div id="ai-provider-section" class="space-y-1.5">
-            <span class="text-xs font-semibold uppercase tracking-wider text-amber-100/70 block">Provider</span>
+            <span class="text-xs font-semibold uppercase tracking-wider text-amber-100/70 block">Chat Provider</span>
             <div class="grid grid-cols-3 gap-1.5" role="tablist" aria-label="AI Provider">
               <button type="button" role="tab" aria-selected="true" data-ai-provider="gemini" class="ai-provider-btn tap-btn active py-2 px-2 rounded-xl border border-white/12 text-xs font-semibold">✨ Gemini</button>
               <button type="button" role="tab" aria-selected="false" data-ai-provider="openai" class="ai-provider-btn tap-btn py-2 px-2 rounded-xl border border-white/12 text-xs font-semibold text-amber-100/80">⚡ OpenAI / API</button>
@@ -136,9 +137,29 @@ export function buildSecondaryModalsMarkup() {
             <div id="ai-model-chips" class="flex flex-wrap gap-1"></div>
           </div>
 
-          <div id="ai-image-model-wrap" class="space-y-1.5">
-            <label for="ai-image-model-input" class="text-xs font-semibold uppercase tracking-wider text-amber-100/70 block">Image Generation Model (Optional)</label>
-            <input id="ai-image-model-input" type="text" autocomplete="off" spellcheck="false" placeholder="gemini-3.1-flash-image" class="w-full bg-white/[0.08] border border-white/15 focus:border-rose-400/70 focus:outline-none rounded-xl px-3 py-2 text-xs font-mono text-amber-50 placeholder-amber-100/45" />
+          <div id="ai-image-model-wrap" class="rounded-2xl border border-white/10 bg-white/[0.03] p-3 space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-semibold uppercase tracking-wider text-amber-100/70">🎨 Portrait Image Generator</span>
+              <span class="text-xs text-amber-100/55">Decoupled</span>
+            </div>
+            <div class="grid grid-cols-3 gap-1.5" role="group" aria-label="Portrait image provider">
+              <button type="button" data-image-provider="gemini" class="ai-image-provider-btn tap-btn active py-1.5 px-2 rounded-xl border border-white/15 text-xs font-semibold">✨ Gemini</button>
+              <button type="button" data-image-provider="openai" class="ai-image-provider-btn tap-btn py-1.5 px-2 rounded-xl border border-white/15 text-xs font-semibold text-amber-100/80">🖼️ OpenAI / API</button>
+              <button type="button" data-image-provider="off" class="ai-image-provider-btn tap-btn py-1.5 px-2 rounded-xl border border-white/15 text-xs font-semibold text-amber-100/80">🚫 Off</button>
+            </div>
+            <div id="ai-image-active-fields" class="space-y-2">
+              <label for="ai-image-model-input" class="sr-only">Image Generation Model</label>
+              <input id="ai-image-model-input" type="text" autocomplete="off" spellcheck="false" placeholder="gemini-3.1-flash-image" class="w-full bg-white/[0.08] border border-white/15 focus:border-rose-400/70 focus:outline-none rounded-xl px-3 py-2 text-xs font-mono text-amber-50 placeholder-amber-100/45" />
+              <div id="ai-image-model-chips" class="flex flex-wrap gap-1"></div>
+              <button id="btn-toggle-image-overrides" type="button" class="tap-btn w-full py-1 px-2 rounded-lg bg-white/[0.05] border border-white/10 text-xs text-amber-100/75 flex items-center justify-between">
+                <span>Optional Image Endpoint / Key Override</span>
+                <span id="ai-image-override-chevron">▾</span>
+              </button>
+              <div id="ai-image-override-panel" class="hidden space-y-1.5 pt-1">
+                <input id="ai-image-baseurl-input" type="url" autocomplete="off" spellcheck="false" placeholder="Optional Image Base URL (inherits OpenAI URL if blank)" class="w-full bg-white/[0.08] border border-white/15 focus:border-rose-400/70 focus:outline-none rounded-xl px-3 py-1.5 text-xs font-mono text-amber-50 placeholder-amber-100/45" />
+                <input id="ai-image-apikey-input" type="password" autocomplete="off" spellcheck="false" placeholder="Optional Image API Key (inherits provider key / Canvas if blank)" class="w-full bg-white/[0.08] border border-white/15 focus:border-rose-400/70 focus:outline-none rounded-xl px-3 py-1.5 text-xs font-mono text-amber-50 placeholder-amber-100/45" />
+              </div>
+            </div>
           </div>
 
           <div id="ai-baseurl-wrap" class="space-y-1.5">
@@ -317,6 +338,14 @@ export function buildSecondaryModalsMarkup() {
             <span id="memory-toggle-track" class="toggle-track on shrink-0" aria-hidden="true"><span class="toggle-thumb"></span></span>
           </button>
 
+          <button id="btn-toggle-offline-persist" type="button" role="switch" aria-checked="false" class="tap-btn w-full p-3 rounded-2xl border border-white/15 bg-white/[0.04] flex items-center justify-between gap-2.5 text-left">
+            <div class="min-w-0">
+              <div class="font-semibold text-amber-50">Allow offline chats to save to history &amp; memory</div>
+              <div class="text-xs text-amber-100/65 mt-0.5">Opt-in: keep fallback replies (badged Offline) &amp; extract memories without an API key</div>
+            </div>
+            <span id="offline-persist-track" class="toggle-track shrink-0" aria-hidden="true"><span class="toggle-thumb"></span></span>
+          </button>
+
           <form id="memory-add-form" class="flex items-center gap-1.5">
             <input
               id="memory-add-input"
@@ -391,12 +420,75 @@ export function buildSecondaryModalsMarkup() {
               </div>
             </div>
           </div>
+          <div class="p-3 rounded-2xl border border-rose-300/25 bg-rose-500/[0.06] space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <div class="font-semibold text-rose-100">Customizable Reset</div>
+              <button id="btn-reset-select-all" type="button" class="tap-btn px-2 py-0.5 rounded-lg bg-white/10 border border-white/15 text-xs font-semibold text-amber-100">Select All</button>
+            </div>
+            <div class="grid grid-cols-2 gap-1.5" role="group" aria-label="Reset scope">
+              <button id="btn-reset-scope-current" type="button" data-reset-scope="current" class="reset-scope-btn tap-btn py-1.5 px-2 rounded-xl border border-rose-300/50 bg-rose-500/25 text-xs font-semibold text-white truncate">
+                <span id="reset-scope-current-name">Current Companion (Alice)</span>
+              </button>
+              <button id="btn-reset-scope-all" type="button" data-reset-scope="all" class="reset-scope-btn tap-btn py-1.5 px-2 rounded-xl border border-white/15 bg-white/[0.05] text-xs font-semibold text-amber-100/80">
+                All Companions / Everything
+              </button>
+            </div>
+            <div class="grid grid-cols-2 gap-1.5 text-xs text-amber-50/90">
+              <label class="flex items-center gap-2 px-2 py-1.5 rounded-xl bg-black/20 border border-white/10 cursor-pointer">
+                <input type="checkbox" data-reset-target="chat" class="reset-target-cb accent-rose-400" checked />
+                <span>Chat History</span>
+              </label>
+              <label class="flex items-center gap-2 px-2 py-1.5 rounded-xl bg-black/20 border border-white/10 cursor-pointer">
+                <input type="checkbox" data-reset-target="memories" class="reset-target-cb accent-rose-400" />
+                <span>Long-Term Memories</span>
+              </label>
+              <label class="flex items-center gap-2 px-2 py-1.5 rounded-xl bg-black/20 border border-white/10 cursor-pointer">
+                <input type="checkbox" data-reset-target="mood" class="reset-target-cb accent-rose-400" />
+                <span>Mood / Affective State</span>
+              </label>
+              <label class="flex items-center gap-2 px-2 py-1.5 rounded-xl bg-black/20 border border-white/10 cursor-pointer">
+                <input type="checkbox" data-reset-target="room" class="reset-target-cb accent-rose-400" />
+                <span>Room &amp; Schedule</span>
+              </label>
+              <label class="col-span-2 flex items-center gap-2 px-2 py-1.5 rounded-xl bg-black/20 border border-white/10 cursor-pointer">
+                <input type="checkbox" data-reset-target="assets" class="reset-target-cb accent-rose-400" />
+                <span>Custom Portraits &amp; Voices</span>
+              </label>
+            </div>
+            <button id="btn-execute-reset" type="button" class="tap-btn w-full py-2 px-3 rounded-xl bg-rose-500/25 border border-rose-300/45 text-xs font-semibold text-rose-100">🗑 Reset Selected Data</button>
+          </div>
         </div>
+      </div>
+    </div>
+  </div>
 
-        <div class="px-4 py-3 border-t border-white/10 bg-black/25 grid grid-cols-2 gap-2 shrink-0">
-          <button id="btn-clear-chat" type="button" class="tap-btn py-2 px-3 rounded-xl bg-white/[0.08] border border-white/12 text-xs font-semibold text-amber-100/90">Clear Chat Only</button>
-          <button id="btn-reset-session" type="button" class="tap-btn py-2 px-3 rounded-xl bg-rose-500/20 border border-rose-300/35 text-xs font-semibold text-rose-200">Reset All Data</button>
+  <!-- Portrait Pack Export Modal (Scroll-Safe Scope + Method Dropdown UI) -->
+  <div id="pack-card-modal" role="dialog" aria-modal="true" aria-label="Export Portrait Pack" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-4">
+    <div class="glass-panel rounded-3xl w-full max-w-sm max-h-[85dvh] border border-amber-300/30 shadow-2xl overflow-hidden flex flex-col">
+      <div class="px-4 py-3 border-b border-white/10 flex items-center justify-between shrink-0">
+        <div class="min-w-0 pr-2">
+          <h3 class="text-sm font-semibold text-amber-50">📦 Export Portrait Pack</h3>
+          <p id="pack-card-subtitle" class="text-xs text-amber-100/65 truncate">Choose outfit scope &amp; export method</p>
         </div>
+        <button id="btn-close-pack-card" type="button" aria-label="Close Export Portrait Pack" class="tap-btn shrink-0 w-8 h-8 rounded-full bg-white/10 text-amber-100 flex items-center justify-center text-sm">✕</button>
+      </div>
+      <div class="p-4 overflow-y-auto custom-scroll flex flex-col items-center gap-3">
+        <img id="pack-card-preview-img" alt="Portrait Pack Card" style="-webkit-touch-callout: default;" class="w-36 h-36 rounded-2xl border border-amber-300/30 shadow-xl object-contain bg-black/30 select-auto shrink-0" />
+        <div class="w-full space-y-1">
+          <label for="pack-export-scope-select" class="text-xs font-semibold uppercase tracking-wider text-amber-100/70 block">Outfit Scope</label>
+          <select id="pack-export-scope-select" class="w-full bg-white/[0.08] border border-white/15 focus:border-amber-300/70 focus:outline-none rounded-xl px-3 py-2 text-xs text-amber-50"></select>
+        </div>
+        <div class="w-full space-y-1">
+          <label for="pack-export-method-select" class="text-xs font-semibold uppercase tracking-wider text-amber-100/70 block">Export Method</label>
+          <select id="pack-export-method-select" class="w-full bg-white/[0.08] border border-white/15 focus:border-amber-300/70 focus:outline-none rounded-xl px-3 py-2 text-xs text-amber-50">
+            <option value="zip">📦 Download .zip File (Desktop Canvas / Browser / APK)</option>
+            <option value="clipboard">📋 Copy to Clipboard (Mobile Canvas → 1-Tap APK Paste)</option>
+            <option value="share">📤 Share .zip File (Drive / Files)</option>
+            <option value="card">🖼️ Download Character Card (.png)</option>
+          </select>
+        </div>
+        <p id="pack-export-hint" class="hidden w-full rounded-xl bg-amber-500/15 border border-amber-300/30 px-3 py-2 text-xs text-amber-100/90 leading-snug"></p>
+        <button id="btn-run-pack-export" type="button" class="tap-btn w-full py-2.5 px-3 rounded-xl bg-emerald-500/30 border border-emerald-300/45 text-xs font-semibold text-emerald-50 shrink-0">📦 Export Portrait Pack</button>
       </div>
     </div>
   </div>

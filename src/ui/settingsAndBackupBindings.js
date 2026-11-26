@@ -3,6 +3,7 @@
 // ============================================================================
 import {
   MODE_META,
+  OUTFIT_META,
   PERSONALITY_ARCHETYPES,
   getScheduleItemForDate,
 } from '../character/aliceCatalog.js';
@@ -13,10 +14,12 @@ import {
   MEMORY_STORAGE_KEY,
   storageRemove,
   expressionCache,
+  getActiveCharacterId,
   getActiveCharacterProfile,
   listCharacterProfiles,
   resetActiveCharacterMoodToBaseline,
   setActiveCharacterArchetype,
+  executeGranularResetState,
   restorePersistedState,
   saveMemoriesToStorage,
   addMemories,
@@ -27,6 +30,18 @@ import {
   mapExprForMode,
 } from '../character/statePersistence.js';
 import { deleteCharacterPortraitsFromDB } from '../character/portraitStore.js';
+import {
+  getGeneratedPoseCountsByOutfit,
+  buildActiveCharacterPackZip,
+  buildCompactClipboardPackZip,
+  renderPackCardPngDataUrl,
+  importPortraitPackFromSource,
+} from '../character/portraitPackBridge.js';
+import {
+  bytesToBase64,
+  utf8ToBase64,
+  ingestPackClipboardText,
+} from '../character/portraitPackZip.js';
 import {
   isCanvasOnlyMode,
   AI_PROVIDER_META,
@@ -275,22 +290,63 @@ export function bindSettingsAndBackupEvents() {
   const transferTextarea = document.getElementById('memory-transfer-textarea');
   const importFileInput = document.getElementById('memory-import-file-input');
 
-  const copyTextWithFallback = async (value) => {
-    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+  const triggerDataUrlDownload = (dataUrl, filename) => {
+    try {
+      const a = document.createElement('a');
+      a.href = dataUrl;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  };
+
+  const isElementVisible = (el) => Boolean(el && el.offsetParent !== null && getComputedStyle(el).display !== 'none');
+
+  const copyTextWithFallback = async (value, visibleTextarea = null) => {
+    const str = String(value || '');
+    if (window.AndroidBridge && typeof window.AndroidBridge.setClipboardText === 'function') {
       try {
-        await navigator.clipboard.writeText(value);
-        return true;
+        if (window.AndroidBridge.setClipboardText('AliceStudyRoom', str)) return true;
       } catch (_) {}
     }
+    let copied = false;
+    // 1. Synchronous non-hidden selection copy FIRST inside user gesture (never select inside display:none!)
     try {
-      if (transferTextarea) {
-        transferTextarea.value = value;
-        transferTextarea.focus();
-        transferTextarea.select();
-        return document.execCommand('copy');
+      if (isElementVisible(visibleTextarea)) {
+        visibleTextarea.value = str;
+        visibleTextarea.focus();
+        visibleTextarea.select();
+        visibleTextarea.setSelectionRange(0, str.length);
+        if (visibleTextarea.selectionEnd > visibleTextarea.selectionStart) {
+          copied = document.execCommand('copy');
+        }
+      } else {
+        const tmp = document.createElement('textarea');
+        tmp.value = str;
+        tmp.setAttribute('readonly', '');
+        tmp.style.cssText = 'position:fixed;top:0;left:-9999px;width:2px;height:2px;opacity:0;';
+        document.body.appendChild(tmp);
+        tmp.focus();
+        tmp.select();
+        tmp.setSelectionRange(0, str.length);
+        if (tmp.selectionEnd > tmp.selectionStart) {
+          copied = document.execCommand('copy');
+        }
+        tmp.remove();
       }
     } catch (_) {}
-    return false;
+    // 2. Also invoke async navigator.clipboard.writeText
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      try {
+        await navigator.clipboard.writeText(str);
+        copied = true;
+      } catch (_) {}
+    }
+    return copied;
   };
 
   transferToggleBtn?.addEventListener('click', () => {
@@ -301,7 +357,7 @@ export function bindSettingsAndBackupEvents() {
     audioEngine.playClick(640);
   });
 
-  document.getElementById('btn-export-memory')?.addEventListener('click', () => {
+  document.getElementById('btn-export-memory')?.addEventListener('click', async () => {
     const fullJson = JSON.stringify(buildBackupPayload(), null, 2);
     const compact = buildCompactBackupJson();
     if (transferTextarea) transferTextarea.value = compact.json;
@@ -314,28 +370,34 @@ export function bindSettingsAndBackupEvents() {
       return;
     }
 
-    let downloaded = false;
-    try {
-      const blob = new Blob([fullJson], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1500);
-      downloaded = true;
-    } catch (_) {}
-
+    // Open paste/copy drawer FIRST so visible transferTextarea is non-hidden for synchronous copy, AND fire data: download!
     if (transferPanel?.classList.contains('hidden')) {
       transferPanel.classList.remove('hidden');
       if (transferChevron) transferChevron.textContent = '▴';
     }
+    const copied = await copyTextWithFallback(compact.json, transferTextarea);
+    const downloaded = triggerDataUrlDownload(`data:application/json;base64,${utf8ToBase64(fullJson)}`, filename);
+    const kb = Math.max(1, Math.round(compact.byteLength / 1024));
     audioEngine.playChime();
-    showToast(downloaded
-      ? `⬇ Exported ${state.memories.length} memories & ${state.chatLog.length} messages`
-      : '📋 Compact backup JSON ready below — tap Copy JSON');
+    if (downloaded && copied) {
+      showToast(`⬇ Exported ${filename} & copied compact JSON (${kb} KB)`);
+    } else if (downloaded) {
+      showToast(`⬇ Exported ${state.memories.length} memories & ${state.chatLog.length} messages`);
+    } else if (copied) {
+      showToast(`📋 Copied compact backup (${kb} KB · ${state.memories.length} mem)`);
+    } else {
+      showToast('📋 Compact backup JSON ready below — tap Copy JSON');
+    }
+  });
+
+  document.getElementById('btn-toggle-offline-persist')?.addEventListener('click', () => {
+    state.allowOfflinePersistence = !state.allowOfflinePersistence;
+    saveSessionState();
+    renderMemoryModal();
+    audioEngine.playClick(state.allowOfflinePersistence ? 760 : 580);
+    showToast(state.allowOfflinePersistence
+      ? '💾 Offline chats will now save to history & memory'
+      : '🔒 Offline chats stay ephemeral (won’t save to history)');
   });
 
   document.getElementById('btn-copy-memory-json')?.addEventListener('click', async () => {
@@ -394,113 +456,505 @@ export function bindSettingsAndBackupEvents() {
     }
   });
 
-  document.getElementById('btn-clear-chat')?.addEventListener('click', () => {
-    state.chatLog = [];
-    state.chatHistory = [];
-    if (chatMessagesEl) chatMessagesEl.innerHTML = '';
-    const prof = getActiveCharacterProfile();
-    const greeting = prof.id === 'alice'
-      ? MODE_META[state.mode].greeting
-      : `Fresh chat ready! Hi again, I'm ${prof.name}.`;
-    appendChatMessage('model', greeting, mapExprForMode('warm'));
-    saveSessionState();
-    renderMemoryModal();
-    updateMemoryBadgeUI();
-    audioEngine.playClick(600);
-    showToast('💬 Chat cleared (long-term memories kept)');
-  });
-
+  // Customizable Granular Reset (Current Companion vs All Companions)
+  let resetScope = 'current';
   let resetConfirmArmed = false;
   let resetConfirmTimer = null;
-  const resetSessionBtn = document.getElementById('btn-reset-session');
-  if (resetSessionBtn) {
-    resetSessionBtn.addEventListener('click', async () => {
+  const executeResetBtn = document.getElementById('btn-execute-reset');
+  const resetScopeBtns = Array.from(document.querySelectorAll('.reset-scope-btn'));
+  const resetCheckboxes = Array.from(document.querySelectorAll('.reset-target-cb'));
+
+  const syncResetScopeUI = () => {
+    resetScopeBtns.forEach((btn) => {
+      const active = btn.dataset.resetScope === resetScope;
+      btn.classList.toggle('bg-rose-500/25', active);
+      btn.classList.toggle('border-rose-300/50', active);
+      btn.classList.toggle('text-white', active);
+      btn.classList.toggle('bg-white/[0.05]', !active);
+      btn.classList.toggle('border-white/15', !active);
+      btn.classList.toggle('text-amber-100/80', !active);
+    });
+  };
+  syncResetScopeUI();
+
+  resetScopeBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      resetScope = btn.dataset.resetScope === 'all' ? 'all' : 'current';
+      resetConfirmArmed = false;
+      clearTimeout(resetConfirmTimer);
+      if (executeResetBtn) executeResetBtn.textContent = '🗑 Reset Selected Data';
+      audioEngine.playClick(640);
+      syncResetScopeUI();
+    });
+  });
+
+  document.getElementById('btn-reset-select-all')?.addEventListener('click', () => {
+    const allChecked = resetCheckboxes.every((cb) => cb.checked);
+    resetCheckboxes.forEach((cb) => { cb.checked = !allChecked; });
+    audioEngine.playClick(680);
+  });
+
+  if (executeResetBtn) {
+    executeResetBtn.addEventListener('click', async () => {
+      const targets = {};
+      resetCheckboxes.forEach((cb) => {
+        if (cb.dataset.resetTarget) targets[cb.dataset.resetTarget] = cb.checked;
+      });
+      const anyChecked = Object.values(targets).some(Boolean);
+      if (!anyChecked) {
+        showToast('Select at least one category to reset');
+        return;
+      }
       if (!resetConfirmArmed) {
         resetConfirmArmed = true;
-        resetSessionBtn.textContent = 'Tap again to confirm';
+        executeResetBtn.textContent = '⚠️ Tap Again to Confirm Reset';
         clearTimeout(resetConfirmTimer);
         resetConfirmTimer = setTimeout(() => {
           resetConfirmArmed = false;
-          resetSessionBtn.textContent = 'Reset All Data';
-        }, 3500);
+          executeResetBtn.textContent = '🗑 Reset Selected Data';
+        }, 4000);
         return;
       }
       resetConfirmArmed = false;
       clearTimeout(resetConfirmTimer);
-      resetSessionBtn.textContent = 'Reset All Data';
-      const existingCharIds = listCharacterProfiles().map((p) => p.id);
-      storageRemove(CHARACTERS_STORAGE_KEY);
-      storageRemove(SESSION_STORAGE_KEY);
-      storageRemove(MEMORY_STORAGE_KEY);
-      audioEngine.stopVoice();
-      expressionCache.clear?.({ clearThumbs: true, clearGenerated: true });
-      await Promise.all(existingCharIds.map(async (cid) => {
-        await deleteCharacterPortraitsFromDB(cid).catch(() => {});
-        await clearCustomVoicePackFromDB(cid).catch(() => {});
-      }));
-      for (const k of Array.from(voiceBufferCache.keys())) {
-        if (k.startsWith('custom:')) voiceBufferCache.delete(k);
+      executeResetBtn.textContent = '🗑 Reset Selected Data';
+
+      const existingCharIds = resetScope === 'all'
+        ? listCharacterProfiles().map((p) => p.id)
+        : [getActiveCharacterId()];
+
+      const { plan } = executeGranularResetState({ scope: resetScope, targets });
+
+      if (plan.assets) {
+        audioEngine.stopVoice();
+        if (plan.scope === 'all') {
+          expressionCache.clear?.({ clearThumbs: true, clearGenerated: true });
+          for (const k of Array.from(voiceBufferCache.keys())) {
+            if (k.startsWith('custom:')) voiceBufferCache.delete(k);
+          }
+        } else {
+          const cid = getActiveCharacterId();
+          for (const [k, entry] of Array.from(expressionCache.entries?.() || [])) {
+            const entryCid = entry?.characterId || (k.split('::').length >= 4 ? k.split('::')[0] : 'alice');
+            if (entryCid === cid) expressionCache.delete(k);
+          }
+          for (const k of Array.from(voiceBufferCache.keys())) {
+            if (k.startsWith(`custom:${cid}:`)) voiceBufferCache.delete(k);
+          }
+        }
+        await Promise.all(existingCharIds.map(async (cid) => {
+          await deleteCharacterPortraitsFromDB(cid).catch(() => {});
+          await clearCustomVoicePackFromDB(cid).catch(() => {});
+        }));
       }
-      restorePersistedState();
-      state.memories = [];
-      state.memoryEnabled = true;
-      state.chatLog = [];
-      state.chatHistory = [];
-      state.lastVisitAt = null;
-      state.userToggledLamp = false;
-      state.userToggledFairy = false;
-      state.chatDetent = 'half';
-      state.chatExpanded = false;
-      state.chatHeightPx = null;
-      state.chatHeightRatio = null;
-      state.chatWidthPx = null;
-      state.chatWidthRatio = null;
-      state.chatLandscapePreset = 'standard';
-      state.settingsTab = 'av';
-      state.autoSchedule = true;
-      state.lastAutoSlotId = '';
-      state.outfit = 'red';
-      state.expandedEmotions = true;
-      state.expression = 'warm';
-      state.wheelFilter = 'primary';
-      state.cameraPreset = 'desk';
-      state.trackingMode = 'follow';
-      state.cutoutAlgo = 'chroma';
-      state.tolerance = 48; state.feather = 2; state.portraitScale = 1.0; state.verticalOffset = 0.0; state.curveDepth = 0.08;
-      state.voiceEnabled = true;
-      state.voiceVolume = 0.50;
-      state.musicEnabled = true;
-      state.musicVolume = 0.85;
-      state.rainVolume = 0.70;
-      state.foleyVolume = 0.75;
-      state.lofiChannel = 'auto';
-      state.graphicsQuality = 'auto';
-      state.lastManualQuality = 'balanced';
-      state.telemetryVisible = false;
-      audioEngine.setVolumes({ musicVolume: 0.85, rainVolume: 0.70, voiceVolume: 0.50, foleyVolume: 0.75 });
-      audioEngine.setLofiChannel('auto');
-      resetActiveCharacterMoodToBaseline();
-      await switchActiveCharacterAndHydrate('alice');
-      if (chatMessagesEl) chatMessagesEl.innerHTML = '';
-      applyRestoredControlsUI();
-      applyChatExpandedUI();
+
+      if (plan.isFullGlobalReset) {
+        state.voiceEnabled = true; state.voiceVolume = 0.50;
+        state.musicEnabled = true; state.musicVolume = 0.85;
+        state.rainVolume = 0.70; state.foleyVolume = 0.75;
+        state.lofiChannel = 'auto';
+        state.graphicsQuality = 'auto'; state.lastManualQuality = 'balanced';
+        state.telemetryVisible = false;
+        audioEngine.setVolumes({ musicVolume: 0.85, rainVolume: 0.70, voiceVolume: 0.50, foleyVolume: 0.75 });
+        audioEngine.setLofiChannel('auto');
+        await switchActiveCharacterAndHydrate('alice');
+        applyGraphicsQualityPreset('auto', { announce: false });
+        toggleTelemetryHud(false, { announce: false });
+        closeSettingsModal();
+      } else if (plan.assets) {
+        await switchActiveCharacterAndHydrate(getActiveCharacterId());
+      }
+
+      if (plan.chat) {
+        if (chatMessagesEl) chatMessagesEl.innerHTML = '';
+        const prof = getActiveCharacterProfile();
+        const greeting = prof.id === 'alice'
+          ? MODE_META[state.mode].greeting
+          : `Fresh chat ready! Hi again, I'm ${prof.name}.`;
+        appendChatMessage('model', greeting, mapExprForMode('warm'));
+        scrollChatToBottom();
+      }
+      if (plan.room) {
+        applyRestoredControlsUI();
+        applyChatExpandedUI();
+        syncAudioMixerUI();
+        transitionCamera(state.cameraPreset || 'desk', false);
+        rebuildAliceGeometry();
+        syncAutoSchedule(new Date(), { force: true, announce: false });
+      }
+      renderAllExpressionUIs();
       updateVoiceControlsUI();
       renderVoiceStudioUI();
-      applyGraphicsQualityPreset('auto', { announce: false });
-      toggleTelemetryHud(false, { announce: false });
-      syncAudioMixerUI();
-      transitionCamera('desk', false);
-      rebuildAliceGeometry();
-      syncAutoSchedule(new Date(), { force: true, announce: false });
-      appendChatMessage('model', MODE_META[state.mode].greeting, state.expression);
-      renderAllExpressionUIs();
       renderMemoryModal();
       updateMemoryBadgeUI();
-      closeSettingsModal();
-      scrollChatToBottom();
-      showToast('🧹 Reset chat, memories, companions, voice & room preferences');
+      renderMoodInspectorUI();
+      audioEngine.playChime();
+      const clearedParts = ['chat', 'memories', 'mood', 'room', 'assets'].filter((k) => plan[k]);
+      showToast(`🧹 Reset (${plan.scope === 'all' ? 'All' : getActiveCharacterProfile()?.name || 'Current'}): ${clearedParts.join(', ')}`);
     });
   }
+
+  // Portrait Pack Bridge (.zip / .png Card / ALICEPACK1)
+  const MAX_SINGLE_CLIPBOARD_CHARS = 380000;
+  const CLIPBOARD_GUARDRAIL_HINT = 'Android clipboard holds ~1 full outfit (37 poses) per copy. Copy each outfit once → tap 📥 Paste Pack in the APK to merge them!';
+  const packModalCache = new Map();
+  let activePackOutfits = [];
+  const exportPackBtn = document.getElementById('btn-export-portrait-pack');
+  const importPackBtn = document.getElementById('btn-import-portrait-pack');
+  const packImportInput = document.getElementById('pack-import-file-input');
+  const pastePackBtn = document.getElementById('btn-paste-portrait-pack');
+  const packPastePanel = document.getElementById('pack-paste-panel');
+  const packPasteTextarea = document.getElementById('pack-paste-textarea');
+  const packCardModal = document.getElementById('pack-card-modal');
+  const packCardImg = document.getElementById('pack-card-preview-img');
+  const packCardSub = document.getElementById('pack-card-subtitle');
+  const packScopeSelect = document.getElementById('pack-export-scope-select');
+  const packMethodSelect = document.getElementById('pack-export-method-select');
+  const packExportHint = document.getElementById('pack-export-hint');
+  const runPackExportBtn = document.getElementById('btn-run-pack-export');
+
+  const triggerZipDownload = (zipBytes, filename) => {
+    if (window.AndroidBridge && typeof window.AndroidBridge.saveZipToDownloads === 'function') {
+      window.AndroidBridge.saveZipToDownloads(bytesToBase64(zipBytes), filename);
+      showToast('📦 Saving Portrait Pack to Downloads/AliceStudyRoom...');
+      return true;
+    }
+    const ok = triggerDataUrlDownload(`data:application/zip;base64,${bytesToBase64(zipBytes)}`, filename);
+    if (ok) showToast(`📦 Exported ${filename}`);
+    return ok;
+  };
+
+  const updateRunPackButtonLabel = () => {
+    if (!runPackExportBtn) return;
+    const method = packMethodSelect?.value || 'zip';
+    const labels = {
+      zip: '📦 Download .zip File',
+      clipboard: '📋 Copy to Clipboard',
+      share: '📤 Share .zip File',
+      card: '🖼️ Download Character Card (.png)',
+    };
+    runPackExportBtn.textContent = labels[method] || '📦 Export Portrait Pack';
+  };
+
+  const getCachedPackScope = async (scope, { needCompact = false, needCard = false } = {}) => {
+    let entry = packModalCache.get(scope);
+    if (!entry) {
+      entry = { full: null, compact: null, card: null };
+      packModalCache.set(scope, entry);
+    }
+    if (!entry.full) {
+      entry.full = await buildActiveCharacterPackZip({ outfitFilter: scope });
+    }
+    if (needCompact && !entry.compact) {
+      entry.compact = await buildCompactClipboardPackZip({ outfitFilter: scope });
+    }
+    if (needCard && !entry.card) {
+      entry.card = await renderPackCardPngDataUrl(
+        entry.full.manifest,
+        entry.full.baseDataUrl,
+        entry.full.zipBytes,
+        entry.compact?.clipboardCode || null
+      );
+    }
+    return entry;
+  };
+
+  const syncPackExportModalState = async ({ allowAutoScope = true } = {}) => {
+    let scope = packScopeSelect?.value || 'all';
+    const method = packMethodSelect?.value || 'zip';
+    updateRunPackButtonLabel();
+    let showGuardrailHint = false;
+
+    if (method === 'clipboard') {
+      let entry = await getCachedPackScope(scope, { needCompact: true, needCard: true });
+      if (entry.compact.clipboardCode.length > MAX_SINGLE_CLIPBOARD_CHARS) {
+        showGuardrailHint = true;
+        if (allowAutoScope && scope === 'all' && activePackOutfits.length > 0) {
+          const preferred = activePackOutfits.includes(state.outfit) ? state.outfit : activePackOutfits[0];
+          scope = preferred;
+          if (packScopeSelect) packScopeSelect.value = scope;
+          entry = await getCachedPackScope(scope, { needCompact: true, needCard: true });
+        }
+      }
+      if (packCardImg && entry.card?.cardDataUrl) packCardImg.src = entry.card.cardDataUrl;
+      if (packCardSub) {
+        packCardSub.textContent = `${entry.full.manifest.characterName} · ${entry.full.manifest.poseCount} poses`;
+      }
+    } else {
+      const entry = await getCachedPackScope(scope, { needCard: true });
+      if (packCardImg && entry.card?.cardDataUrl) packCardImg.src = entry.card.cardDataUrl;
+      if (packCardSub) {
+        packCardSub.textContent = `${entry.full.manifest.characterName} · ${entry.full.manifest.poseCount} poses`;
+      }
+    }
+
+    if (packExportHint) {
+      if (showGuardrailHint) {
+        packExportHint.textContent = CLIPBOARD_GUARDRAIL_HINT;
+        packExportHint.classList.remove('hidden');
+      } else {
+        packExportHint.textContent = '';
+        packExportHint.classList.add('hidden');
+      }
+    }
+  };
+
+  exportPackBtn?.addEventListener('click', async () => {
+    try {
+      audioEngine.playClick(720);
+      packModalCache.clear();
+      const charId = getActiveCharacterId();
+      const counts = await getGeneratedPoseCountsByOutfit(charId);
+      activePackOutfits = Object.keys(counts.byOutfit).filter((k) => counts.byOutfit[k] > 0);
+
+      if (packScopeSelect) {
+        packScopeSelect.innerHTML = '';
+        const allOpt = document.createElement('option');
+        allOpt.value = 'all';
+        allOpt.textContent = counts.total > 0
+          ? `All Outfits (${counts.total} poses)`
+          : 'Reference Photo Only';
+        packScopeSelect.appendChild(allOpt);
+        activePackOutfits.forEach((outfitKey) => {
+          const opt = document.createElement('option');
+          opt.value = outfitKey;
+          const label = OUTFIT_META[outfitKey]?.short || outfitKey;
+          opt.textContent = `${label} (${counts.byOutfit[outfitKey]} poses)`;
+          packScopeSelect.appendChild(opt);
+        });
+        packScopeSelect.value = 'all';
+      }
+
+      if (packMethodSelect) {
+        const canShare = typeof navigator.share === 'function';
+        const shareOpt = packMethodSelect.querySelector('option[value="share"]');
+        if (shareOpt) {
+          shareOpt.hidden = !canShare;
+          shareOpt.disabled = !canShare;
+        }
+        const isNativeApk = Boolean(window.AndroidBridge && typeof window.AndroidBridge.saveZipToDownloads === 'function');
+        const isMobileUa = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '') || window.innerWidth <= 820;
+        packMethodSelect.value = (!isNativeApk && isMobileUa) ? 'clipboard' : 'zip';
+      }
+
+      await syncPackExportModalState({ allowAutoScope: true });
+      packCardModal?.classList.remove('hidden');
+      audioEngine.playChime();
+    } catch (err) {
+      showToast(err?.message || 'Could not export Portrait Pack');
+    }
+  });
+
+  packScopeSelect?.addEventListener('change', async () => {
+    try {
+      await syncPackExportModalState({ allowAutoScope: false });
+    } catch (err) {
+      showToast(err?.message || 'Could not update Portrait Pack scope');
+    }
+  });
+
+  packMethodSelect?.addEventListener('change', async () => {
+    try {
+      await syncPackExportModalState({ allowAutoScope: true });
+    } catch (err) {
+      showToast(err?.message || 'Could not switch export method');
+    }
+  });
+
+  const closePackCardModal = () => {
+    packCardModal?.classList.add('hidden');
+    audioEngine.playClick(560);
+  };
+
+  document.getElementById('btn-close-pack-card')?.addEventListener('click', closePackCardModal);
+  packCardModal?.addEventListener('click', (e) => {
+    if (e.target === packCardModal) closePackCardModal();
+  });
+
+  runPackExportBtn?.addEventListener('click', async () => {
+    const scope = packScopeSelect?.value || 'all';
+    const method = packMethodSelect?.value || 'zip';
+    try {
+      audioEngine.playClick(760);
+      if (method === 'zip') {
+        const entry = await getCachedPackScope(scope);
+        triggerZipDownload(entry.full.zipBytes, entry.full.filename);
+        audioEngine.playChime();
+        return;
+      }
+      if (method === 'clipboard') {
+        const entry = await getCachedPackScope(scope, { needCompact: true });
+        const copied = await copyTextWithFallback(entry.compact.clipboardCode);
+        showToast(copied
+          ? `📋 Copied ${entry.compact.manifest.poseCount} poses to clipboard — tap 📥 Paste Pack in APK!`
+          : 'Could not copy automatically — try Download .zip or Share');
+        return;
+      }
+      if (method === 'share') {
+        if (typeof navigator.share !== 'function') {
+          showToast('Share is unavailable here — choose Download .zip or Copy to Clipboard');
+          return;
+        }
+        const entry = await getCachedPackScope(scope);
+        const zipFile = new File([entry.full.zipBytes], entry.full.filename, { type: 'application/zip' });
+        if (navigator.canShare?.({ files: [zipFile] })) {
+          await navigator.share({ files: [zipFile], title: 'Alice Study Room Portrait Pack' });
+          return;
+        }
+        showToast('Device does not support sharing .zip files — choose Download .zip');
+        return;
+      }
+      if (method === 'card') {
+        const entry = await getCachedPackScope(scope, { needCard: true });
+        const ok = triggerDataUrlDownload(entry.card.cardDataUrl, entry.card.filename);
+        if (ok) showToast(`🖼️ Exported ${entry.card.filename}`);
+      }
+    } catch (err) {
+      showToast(err?.message || 'Could not export Portrait Pack');
+    }
+  });
+
+  importPackBtn?.addEventListener('click', () => {
+    audioEngine.playClick(680);
+    if (packImportInput) {
+      packImportInput.value = '';
+      packImportInput.click();
+    }
+  });
+
+  packImportInput?.addEventListener('change', async (e) => {
+    const file = e.target?.files?.[0];
+    if (!file) return;
+    try {
+      const buf = new Uint8Array(await file.arrayBuffer());
+      const res = await importPortraitPackFromSource(buf);
+      renderAllExpressionUIs();
+      audioEngine.playChime();
+      showToast(`✅ Imported ${res.importedCount} poses for ${getActiveCharacterProfile()?.name || 'Companion'}!`);
+    } catch (err) {
+      showToast(`Pack import failed: ${err?.message || 'Invalid .zip or .png Card'}`);
+    }
+  });
+
+  const packPasteStatusEl = document.getElementById('pack-paste-status');
+  const handlePackTextIngest = async (rawText, { event = null } = {}) => {
+    const ingestRes = ingestPackClipboardText(rawText);
+    if (event) event.preventDefault();
+    if (!ingestRes.complete) {
+      if (packPasteTextarea) packPasteTextarea.value = '';
+      const nextPart = ingestRes.missingParts[0];
+      const statusMsg = `📥 Saved Part ${ingestRes.receivedCount}/${ingestRes.total} ✓ — now copy & paste Part ${nextPart}/${ingestRes.total}`;
+      if (packPasteStatusEl) {
+        packPasteStatusEl.textContent = statusMsg;
+        packPasteStatusEl.classList.remove('hidden');
+      }
+      audioEngine.playClick(740);
+      showToast(`📥 Saved Part ${ingestRes.receivedCount}/${ingestRes.total} — paste Part ${nextPart}/${ingestRes.total} to finish!`);
+      return false;
+    }
+    const res = await importPortraitPackFromSource(ingestRes.zipBytes);
+    if (packPasteTextarea) packPasteTextarea.value = '';
+    if (packPasteStatusEl) {
+      packPasteStatusEl.textContent = '';
+      packPasteStatusEl.classList.add('hidden');
+    }
+    packPastePanel?.classList.add('hidden');
+    renderAllExpressionUIs();
+    audioEngine.playChime();
+    showToast(`✅ Imported ${res.importedCount} poses for ${getActiveCharacterProfile()?.name || 'Companion'}!`);
+    return true;
+  };
+
+  pastePackBtn?.addEventListener('click', async () => {
+    audioEngine.playClick(700);
+    packPastePanel?.classList.remove('hidden');
+    packPasteTextarea?.focus();
+    try {
+      const nativeClip = (window.AndroidBridge && typeof window.AndroidBridge.getClipboardText === 'function')
+        ? window.AndroidBridge.getClipboardText()
+        : '';
+      const clipText = nativeClip || (navigator.clipboard?.readText ? await navigator.clipboard.readText() : '');
+      const trimmed = (clipText || '').trim();
+      if (trimmed.startsWith('ALICEPACK1:') || trimmed.startsWith('ALICEPACK1P:')) {
+        await handlePackTextIngest(trimmed);
+        return;
+      }
+    } catch (err) {
+      if (err?.message) {
+        showToast(`Pack paste failed: ${err.message}`);
+        return;
+      }
+    }
+    showToast('Paste ALICEPACK1 text or a Pack Card PNG below');
+  });
+
+  packPasteTextarea?.addEventListener('paste', async (e) => {
+    const files = Array.from(e.clipboardData?.files || []);
+    const imgFile = files.find((f) => f.type === 'image/png' || f.name.endsWith('.png'));
+    if (imgFile) {
+      e.preventDefault();
+      try {
+        const buf = new Uint8Array(await imgFile.arrayBuffer());
+        const res = await importPortraitPackFromSource(buf);
+        if (packPasteStatusEl) { packPasteStatusEl.textContent = ''; packPasteStatusEl.classList.add('hidden'); }
+        packPastePanel?.classList.add('hidden');
+        renderAllExpressionUIs();
+        audioEngine.playChime();
+        showToast(`✅ Imported ${res.importedCount} poses from pasted Card PNG!`);
+      } catch (err) {
+        showToast(`Pack paste failed: ${err?.message || 'Invalid Pack Card PNG'}`);
+      }
+      return;
+    }
+    const text = (e.clipboardData?.getData('text/plain') || '').trim();
+    if (text.startsWith('ALICEPACK1:') || text.startsWith('ALICEPACK1P:')) {
+      try {
+        await handlePackTextIngest(text, { event: e });
+      } catch (err) {
+        showToast(`Pack paste failed: ${err?.message || 'Invalid ALICEPACK1 code'}`);
+      }
+    }
+  });
+
+  document.getElementById('btn-load-pasted-pack')?.addEventListener('click', async () => {
+    const raw = (packPasteTextarea?.value || '').trim();
+    if (!raw) {
+      showToast('Paste an ALICEPACK1:... code first');
+      return;
+    }
+    try {
+      await handlePackTextIngest(raw);
+    } catch (err) {
+      showToast(`Pack paste failed: ${err?.message || 'Invalid ALICEPACK1 code'}`);
+    }
+  });
+
+  // Decoupled Portrait Image Provider Controls
+  document.querySelectorAll('.ai-image-provider-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const nextImgProv = btn.dataset.imageProvider;
+      if (!['gemini', 'openai', 'off'].includes(nextImgProv)) return;
+      audioEngine.playClick(680);
+      commitDraftInputsToMemory();
+      aiSettingsDraft.imageProvider = nextImgProv;
+      if (nextImgProv === 'openai' && (!aiSettingsDraft.imageModel || /^gemini-/i.test(aiSettingsDraft.imageModel))) {
+        aiSettingsDraft.imageModel = 'gpt-image-1';
+      } else if (nextImgProv === 'gemini' && (!aiSettingsDraft.imageModel || !/^gemini-/i.test(aiSettingsDraft.imageModel))) {
+        aiSettingsDraft.imageModel = AI_PROVIDER_META.gemini.defaultImageModel;
+      }
+      renderAiSettingsModal();
+    });
+  });
+
+  document.getElementById('btn-toggle-image-overrides')?.addEventListener('click', () => {
+    const panel = document.getElementById('ai-image-override-panel');
+    const chev = document.getElementById('ai-image-override-chevron');
+    if (!panel) return;
+    const willOpen = panel.classList.contains('hidden');
+    panel.classList.toggle('hidden', !willOpen);
+    if (chev) chev.textContent = willOpen ? '▴' : '▾';
+    audioEngine.playClick(640);
+  });
 
   // AI Model & Provider Configuration Controls
   document.querySelectorAll('.ai-provider-btn').forEach((btn) => {

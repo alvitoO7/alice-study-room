@@ -29,6 +29,8 @@ import {
   applyDirectUploadedCutout,
   reprocessVisibleCutoutSettings,
   createCharacterFromUploadedPhoto,
+  createEmptyCompanionSlot,
+  attachUploadedPhotoToActiveCharacter,
   switchActiveCharacterAndHydrate,
 } from '../character/portraitController.js';
 import {
@@ -291,6 +293,16 @@ export function bindEvents() {
   document.getElementById('btn-top-selfie')?.addEventListener('click', enterSelfieMode);
 
   // Reference Photo Upload & Companion Profile
+  document.getElementById('btn-create-companion-slot')?.addEventListener('click', async () => {
+    audioEngine.playClick(720);
+    await createEmptyCompanionSlot();
+    const editor = document.getElementById('char-profile-editor');
+    editor?.classList.remove('hidden');
+    const nameInp = document.getElementById('char-name-input');
+    nameInp?.focus();
+    nameInp?.select();
+  });
+
   document.getElementById('ref-file-input')?.addEventListener('change', async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -300,8 +312,8 @@ export function bindEvents() {
       return;
     }
     try {
-      showToast('🔒 Normalizing 640×640 1:1 photo & creating companion slot...');
-      await createCharacterFromUploadedPhoto(file);
+      showToast('🔒 Normalizing 640×640 1:1 photo...');
+      await attachUploadedPhotoToActiveCharacter(file);
     } catch (_) {
       showToast('⚠️ Could not read that photo');
     }
@@ -310,11 +322,14 @@ export function bindEvents() {
   document.getElementById('btn-save-char-profile')?.addEventListener('click', () => {
     const nameInp = document.getElementById('char-name-input');
     const personaInp = document.getElementById('char-persona-input');
+    const appearInp = document.getElementById('char-appearance-input');
     const nextName = (nameInp?.value || '').trim();
     const nextPersona = (personaInp?.value || '').trim();
+    const nextAppear = (appearInp?.value || '').trim();
     const updated = updateActiveCharacterProfile({
       ...(nextName ? { name: nextName } : {}),
       personaPrompt: nextPersona,
+      appearancePrompt: nextAppear,
     });
     updateCharacterIdentityUI();
     renderMemoryModal();
@@ -555,29 +570,77 @@ export function bindEvents() {
   document.getElementById('btn-close-selfie-preview')?.addEventListener('click', closePreview);
   document.getElementById('btn-retake-selfie')?.addEventListener('click', closePreview);
 
+  const enterCleanFrame = () => {
+    closePreview();
+    document.body.classList.add('clean-frame-mode');
+    showToast('✨ Clean Frame — tap anywhere to restore UI');
+    const restore = (ev) => {
+      ev.stopPropagation();
+      document.body.classList.remove('clean-frame-mode');
+      window.removeEventListener('pointerdown', restore, true);
+    };
+    setTimeout(() => {
+      window.addEventListener('pointerdown', restore, true);
+    }, 150);
+  };
+  document.getElementById('btn-selfie-clean-frame')?.addEventListener('click', enterCleanFrame);
+  document.getElementById('btn-preview-clean-frame')?.addEventListener('click', enterCleanFrame);
+
   const downloadSelfieBtn = document.getElementById('btn-download-selfie');
   if (downloadSelfieBtn) {
     if (window.AndroidBridge && typeof window.AndroidBridge.saveSelfiePng === 'function') {
       downloadSelfieBtn.textContent = 'Save to Gallery';
     }
-    downloadSelfieBtn.addEventListener('click', (e) => {
+    downloadSelfieBtn.addEventListener('click', async (e) => {
+      const href = downloadSelfieBtn.getAttribute('href') || '';
+      const filename = downloadSelfieBtn.getAttribute('download') || 'alice-selfie-9x16.png';
       if (window.AndroidBridge && typeof window.AndroidBridge.saveSelfiePng === 'function') {
         e.preventDefault();
-        const href = downloadSelfieBtn.getAttribute('href') || '';
         if (!href.startsWith('data:image/png;base64,')) {
           showToast('⚠️ No selfie ready to save');
           return;
         }
         const b64 = href.slice('data:image/png;base64,'.length);
-        const filename = downloadSelfieBtn.getAttribute('download') || 'alice-selfie-9x16.png';
         window.AndroidBridge.saveSelfiePng(b64, filename);
         showToast('💾 Saving to Gallery...');
+        return;
+      }
+      const isMobileWeb = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '') || navigator.maxTouchPoints > 1;
+      if (isMobileWeb && href.startsWith('data:image/png;base64,')) {
+        e.preventDefault();
+        try {
+          const bin = atob(href.slice('data:image/png;base64,'.length));
+          const u8 = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+          const pngFile = new File([u8], filename, { type: 'image/png' });
+          if (navigator.canShare?.({ files: [pngFile] })) {
+            await navigator.share({ files: [pngFile], title: 'Alice 9:16 Selfie' });
+            return;
+          }
+        } catch (_) {}
+        // Fallback: trigger data: download + clear toast pointing to Clean Frame
+        const a = document.createElement('a');
+        a.href = href;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        showToast('📸 If blocked in Gemini app, tap ✨ Clean Frame to screenshot cleanly!');
       }
     });
   }
 
   // Unified Back Handler (Keyboard Escape + Android Back) & Desktop Keyboard Controls
   const handleBackAction = () => {
+    if (document.body.classList.contains('clean-frame-mode')) {
+      document.body.classList.remove('clean-frame-mode');
+      return true;
+    }
+    const packCardModal = document.getElementById('pack-card-modal');
+    if (packCardModal && !packCardModal.classList.contains('hidden')) {
+      packCardModal.classList.add('hidden');
+      return true;
+    }
     const previewModal = document.getElementById('selfie-preview-modal');
     if (previewModal && !previewModal.classList.contains('hidden')) {
       closePreview();

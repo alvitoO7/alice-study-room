@@ -72,23 +72,23 @@
 
 ---
 
-## Milestone 4b (`v2.9.1`) — `feat/memory-reset-zip-bridge` *(Next Up · Pre-Milestone Review Completed)*
+## Milestone 4b (`v2.9.1` / `vc30`) — `feat/memory-reset-zip-bridge` *(Completed & merged to `main`, tagged `v2.9.1`)*
 
-- [ ] **[P1 - Memory Accuracy] Auto-Memory Explicit Facts & Bilingual Self-Intro Safety Net**
+- [x] **[P1 - Memory Accuracy] Auto-Memory Explicit Facts & Bilingual Self-Intro Safety Net**
   - Tighten the `MEMORY RULE` prompt in `src/affective/chatMoodEngine.js` & filter fleeting behavioral meta-notes (`"user issued a challenge"`, `"user greeted..."`) so memories prioritize concrete enduring facts (name, nickname, preferences, studies/work, goals, pets).
   - Run the local bilingual EN/ID safety-net detector (`"my name is ..."`, `"call me ..."`, `"nama aku ..."`, `"namaku ..."`, `"nama saya ..."`, `"panggil aku ..."`) in **both** full JSON and compact `[tag]` modes (updating prior name entries cleanly rather than duplicating).
-- [ ] **[P2 - Offline Memory] Optional Toggle to Save Offline Chats to History & Memory**
+- [x] **[P2 - Offline Memory] Optional Toggle to Save Offline Chats to History & Memory**
   - Add an opt-in toggle **"Allow offline chats to save to chat history & memory"** inside `⚙️ Settings → Memory & Data` (OFF by default to preserve `v2.4.0`'s safe default; when ON, offline turns persist to `chatLog`/`chatHistory` and run `extractOfflineMemories`).
-- [ ] **[P2 - Reset UX] Granular Customizable Reset Checklist**
+- [x] **[P2 - Reset UX] Granular Customizable Reset Checklist**
   - Replace all-or-nothing reset inside `⚙️ Settings → Memory & Data` with a customizable checklist: **Chat History**, **Long-Term Memories**, **Mood/Affective State**, **Room/Schedule State**, **Custom Portraits/Voices**, or **All Data**, scoped to **Current Companion** vs. **All Companions / Everything**.
-- [ ] **[P2 - Affective Tuning] Tone Down Plutchik `love` Threshold**
+- [x] **[P2 - Affective Tuning] Tone Down Plutchik `love` Threshold**
   - Raise the `love` (`joy + trust`) dyad floor in `src/affective/affectiveEngine.js` (`moodToExpressionKey` & prompt guidance) above Alice's baseline (`joy >= 0.68 && trust >= 0.72`) so polite `"thanks!"` stays `warm`/`happy`/`serenity` instead of jumping prematurely to `love`.
-- [ ] **[P0 Bridge - Packaging] `.zip` Portrait Pack Bridge, `data:` Desktop Canvas Downloads & Mobile Clipboard Bridge**
-  - Build a zero-dependency uncompressed `STORE`-mode `.zip` packer/unpacker (`src/character/portraitPackZip.js`, CRC32) + native `AndroidBridge.saveZipToDownloads()` + `.zip`/`.png` chooser support in `MainActivity.java` (`Downloads/AliceStudyRoom/`).
+- [x] **[P0 Bridge - Packaging] `.zip` Portrait Pack Bridge, `data:` Desktop Canvas Downloads & Mobile Clipboard Bridge**
+  - Build a zero-dependency uncompressed `STORE`-mode `.zip` packer/unpacker (`src/character/portraitPackZip.js`, CRC32) + native `AndroidBridge.saveZipToDownloads()` + `.zip`/`.png` chooser support in `MainActivity.java` (`Downloads/AliceStudyRoom/`), plus native `AndroidBridge.getClipboardText()` / `setClipboardText()`.
   - **Desktop Canvas (`data:` `<a download>`) + Mobile Gemini WebView Bridge:**
     1. Trigger **`data:application/json;base64,...`** and **`data:application/zip;base64,...`** `<a download>` (avoiding `blob:null/...` opaque-origin drops so Desktop Gemini Canvas downloads immediately just like Selfie!) **and** simultaneously copy/populate clipboard fallback for mobile in-app WebViews lacking `DownloadListener`.
-    2. Fix `copyTextWithFallback` (never select hidden `display: none` inputs) + compact `≤ 90 KB` WebP clipboard pack (`ALICEPACK1` / auto-split `ALICEPACK1P` only above `90 KB`) + Pack Card `.png` (`alPk` chunk) + **`✨ Clean Frame`** Selfie mode for mobile Gemini WebView.
-- [ ] **[P0 - AI & Character Unification] Unified HTML/APK AI Settings (With Canvas Fallback), Decoupled Chat vs. Image Provider & Slot-First Companion Creation**
+    2. Fix `copyTextWithFallback` (never select hidden `display: none` inputs) + scroll-safe (`max-h-[85dvh]`) 2-dropdown **Outfit Scope + Export Method** modal (`380k` single-clipboard guardrail) + Pack Card `.png` (`alPk` chunk) + **`✨ Clean Frame`** Selfie mode for mobile Gemini WebView.
+- [x] **[P0 - AI & Character Unification] Unified HTML/APK AI Settings (With Canvas Fallback), Decoupled Chat vs. Image Provider & Slot-First Companion Creation**
   - Unify standalone `.html` and `.apk` `AI & API` Settings (removing `data-canvas-only` UI lockouts so `.html` supports full API Profiles, OpenAI/OpenRouter/Groq/Claude/Ollama, and custom keys, while automatically falling back to Gemini Canvas runtime when Gemini key is blank).
   - **Decouple Chat (Text) Provider from Portrait Image Provider** (`Gemini` multimodal Face Lock, `OpenAI / OpenRouter / Custom Image API` via `/images/generations` & multimodal `/chat/completions`, or `Off`) so users can chat on any text provider while generating portraits via Gemini API, Gemini Canvas fallback, or an OpenAI/OpenRouter image model.
   - Allow creating **Companion Slots first without requiring a photo upfront** (`+ New Companion`), attaching/updating a reference photo or generating from Appearance Prompt afterward.

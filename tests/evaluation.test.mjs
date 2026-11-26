@@ -37,10 +37,14 @@ const PURE_LOGIC_MODULES = [
   path.join(rootDir, 'src', 'character', 'aliceCatalog.js'),
   path.join(rootDir, 'src', 'ui', 'chatSheetLayout.js'),
   path.join(rootDir, 'src', 'scene', 'keyboardOrbit.js'),
+  path.join(rootDir, 'src', 'character', 'memoryAndResetUtils.js'),
+  path.join(rootDir, 'src', 'character', 'portraitPackZip.js'),
+  path.join(rootDir, 'src', 'character', 'portraitLandmarks.js'),
   path.join(rootDir, 'src', 'character', 'statePersistence.js'),
   path.join(rootDir, 'src', 'character', 'portraitPipeline.js'),
   path.join(rootDir, 'src', 'character', 'portraitStore.js'),
   path.join(rootDir, 'src', 'ai', 'providerEngine.js'),
+  path.join(rootDir, 'src', 'ai', 'imageProviderEngine.js'),
   path.join(rootDir, 'src', 'audio', 'lofiChannels.js'),
   path.join(rootDir, 'src', 'audio', 'abyssalLoFiAudio.js'),
   path.join(rootDir, 'src', 'audio', 'voiceAndLofiAudio.js'),
@@ -162,6 +166,9 @@ function loadRealAppHelpers({
       querySelectorAll: () => [],
     },
     console,
+    TextEncoder,
+    TextDecoder,
+    Buffer,
     __appliedTextures: [],
   };
 
@@ -285,6 +292,32 @@ function loadRealAppHelpers({
       CHARACTERS_STORAGE_KEY,
       SESSION_STORAGE_KEY,
       MEMORY_STORAGE_KEY,
+      createDefaultSessionSlice,
+      buildSessionPayload,
+      migrateSessionPayload,
+      filterEnduringMemories,
+      applyEnduringMemories,
+      buildResetScopePlan,
+      executeGranularResetState,
+      encodeStoreZip,
+      decodeZipEntries,
+      embedZipInPngCard,
+      extractZipFromPngCard,
+      encodePackClipboardText,
+      decodePackClipboardText,
+      splitPackClipboardText,
+      ingestPackClipboardText,
+      resetPendingPackParts,
+      createKeyboardOrbitState,
+      resetKeyboardOrbitVelocity,
+      bytesToBase64,
+      base64ToBytes,
+      utf8ToBase64,
+      detectAndUnpackPortraitContainer,
+      sanitizeZipEntryName,
+      hasCanvasFallback,
+      generatePortraitImageDataUrl,
+      humanizeMemoryForDialogue,
       SAFE_CLIPBOARD_BACKUP_BYTES,
       storageGet,
       storageSet,
@@ -1528,7 +1561,7 @@ test('Memory/Session JSON Export & Import backup and Native Gemini Canvas-only H
   let capturedUrl = '';
   const canvasApp = loadRealAppHelpers({
     canvasOnly: true,
-    storedKey: 'should-be-ignored-in-canvas',
+    storedKey: '',
     fetchImpl: async (url) => {
       capturedUrl = String(url);
       return {
@@ -1547,13 +1580,13 @@ test('Memory/Session JSON Export & Import backup and Native Gemini Canvas-only H
     sysPrompt: 'Test',
     history: [{ role: 'user', parts: [{ text: 'Hello' }] }],
     allowedExprKeys: ['warm'],
-    cfg: { provider: 'openai', chatModel: 'gemini-3-flash-preview', temperature: 0.7, maxTokens: 256 },
+    cfg: { provider: 'gemini', chatModel: 'gemini-3-flash-preview', temperature: 0.7, maxTokens: 256 },
   });
   assert.ok(reply.includes('Hi from Canvas!'));
   assert.equal(capturedUrl, 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=');
 
-  // 4. Verify single-file Canvas HTML build sets data-canvas-only="true", declares const apiKey = "", and includes Export/Import UI
-  assert.ok(distHtml.includes('<html lang="en" data-canvas-only="true">'), 'dist single-file enables Gemini Canvas-only mode');
+  // 4. Verify single-file Canvas HTML build sets data-canvas-fallback="true", declares const apiKey = "", and includes Export/Import UI
+  assert.ok(distHtml.includes('<html lang="en" data-canvas-fallback="true">'), 'dist single-file enables Gemini Canvas fallback mode');
   assert.ok(distHtml.includes('const apiKey = "";'), 'dist single-file exposes const apiKey = "" for Canvas runtime injection');
   for (const [name, html] of [['public/index.html + src/', publicAppSource], ['dist single-file', distHtml]]) {
     assert.ok(html.includes('id="btn-export-memory"'), `${name}: Export JSON button present`);
@@ -2744,10 +2777,10 @@ test('AbyssalLoFiAudioEngine uses cozy 0.7-1.0s dorm reverb, 5-8% voice wet, dec
   if (audio.rainStopTimer) clearTimeout(audio.rainStopTimer);
 });
 
-test('Milestone 4a release outputs (v2.9.0 / vc24), extracted app.css, Milestones 1-8 docs & <1,200-line acyclic module graph', () => {
+test('Milestone 4b (v2.9.1 / vc30), extracted app.css, Milestones 1-8 docs & <1,200-line acyclic module graph', () => {
   // 1. Exact versioned build files exist
-  assert.equal(path.basename(distHtmlPath), 'alice_study_room_v2.9.0.html');
-  assert.equal(path.basename(distApkPath), 'AliceStudyRoom-v2.9.0-vc24.apk');
+  assert.equal(path.basename(distHtmlPath), 'alice_study_room_v2.9.1.html');
+  assert.equal(path.basename(distApkPath), 'AliceStudyRoom-v2.9.1-vc30.apk');
   assert.ok(fs.existsSync(distHtmlPath), 'versioned single-file HTML must exist');
   assert.ok(fs.existsSync(distApkPath), 'versioned signed APK must exist');
 
@@ -2768,6 +2801,12 @@ test('Milestone 4a release outputs (v2.9.0 / vc24), extracted app.css, Milestone
   const apkAscii = fs.readFileSync(distApkPath).toString('latin1');
   assert.ok(apkAscii.includes('assets/www/styles/app.css'), 'APK bundles assets/www/styles/app.css');
   for (const rel of [
+    'src/character/memoryAndResetUtils.js',
+    'src/character/portraitPackZip.js',
+    'src/character/portraitPackBridge.js',
+    'src/character/portraitLandmarks.js',
+    'src/character/statePersistence.js',
+    'src/ai/imageProviderEngine.js',
     'src/engine/portraitCacheManager.js',
     'src/engine/postProcessing.js',
     'src/engine/proceduralGeometry.js',
@@ -3239,8 +3278,7 @@ test('Stabilization Pass v2.8.0 (vc20): decoupled generated-status/LRU persisten
     },
   });
   const loadedCfg = canvasResilient.exports.loadAiConfig();
-  assert.equal(loadedCfg.provider, 'gemini');
-  assert.equal(loadedCfg.chatModel, 'gemini-3-flash-preview', 'Canvas loadAiConfig sanitizes stale non-Gemini chatModel');
+  assert.equal(loadedCfg.provider, 'openai', 'Unified HTML preserves stored custom chat provider');
 
   const fallbackReply = await canvasResilient.exports.callActiveChatModel({
     sysPrompt: 'Test',
@@ -3775,6 +3813,536 @@ test('Milestone 4a Stabilization (v2.9.0-beta.2): Continuous free-drag chat, 3 l
     'shortcuts disabled while a dialog modal is open',
   );
 });
+
+test('Milestone 4b: bilingual EN/ID self-intro memories, in-place name update, and fleeting meta-note filtering', () => {
+  const { exports: ex } = loadRealAppHelpers();
+
+  // 1. Bilingual EN & ID self-intro extraction
+  assert.deepEqual(Array.from(ex.extractOfflineMemories('Hi Alice, my name is Alvito and I am studying Computer Science.')), [
+    "User's name is Alvito",
+    'User is studying Computer Science',
+  ]);
+  assert.deepEqual(Array.from(ex.extractOfflineMemories('Halo, nama aku Rina ya')), ["User's name is Rina"]);
+  assert.deepEqual(Array.from(ex.extractOfflineMemories('Namaku Budi, panggil aku Budi aja')), ["User's name is Budi"]);
+  assert.deepEqual(Array.from(ex.extractOfflineMemories('Nama saya Sari')), ["User's name is Sari"]);
+  assert.deepEqual(Array.from(ex.extractOfflineMemories('Panggil aku Alex')), ["User's name is Alex"]);
+
+  // 2. Fleeting turn meta-notes are filtered out
+  const filtered = Array.from(ex.filterEnduringMemories([
+    'User greeted Alice politely',
+    'User issued a challenge to Alice',
+    "User's name is Alvito",
+    'Alice replied warmly in this turn',
+    'User has a calculus exam on Friday',
+  ]));
+  assert.deepEqual(filtered, ["User's name is Alvito", 'User has a calculus exam on Friday']);
+
+  // 3. In-place name replacement rather than duplicating
+  let list = ex.applyEnduringMemories([], ["User's name is Alvito"]).memories;
+  assert.equal(list.length, 1);
+  assert.equal(list[0].text, "User's name is Alvito");
+  const updatedRes = ex.applyEnduringMemories(list, ["User's name is Alex"]);
+  assert.equal(updatedRes.memories.length, 1, 'updating name must replace in-place, not duplicate');
+  assert.equal(updatedRes.memories[0].text, "User's name is Alex");
+  assert.equal(updatedRes.updated.length, 1);
+
+  // 4. chatMoodEngine prompt rules forbid meta-notes and reserve [love]
+  const fullPrompt = ex.buildFullSystemPrompt({
+    profile: ex.createCharacterProfile({ id: 'alice', name: 'Alice' }),
+    affective: ex.createInitialAffectiveState(),
+    modeDesc: 'evening',
+    outfitDesc: 'red turtleneck',
+    memoryEnabled: true,
+  });
+  assert.ok(fullPrompt.includes('NEVER log fleeting turn meta-notes'), 'MEMORY RULE forbids fleeting meta-notes');
+  assert.ok(fullPrompt.includes('Reserve "love" ONLY for genuinely heartfelt'), 'prompt reserves love for heartfelt moments');
+});
+
+test('Milestone 4b: opt-in offline persistence defaults to false and gates offline chatLog/memory saving', () => {
+  const { exports: ex } = loadRealAppHelpers();
+
+  assert.equal(ex.state.allowOfflinePersistence, false, 'allowOfflinePersistence defaults to false');
+  const defSlice = ex.createDefaultSessionSlice();
+  assert.equal(defSlice.allowOfflinePersistence, false);
+
+  // When false, buildSessionPayload strips isOffline messages
+  ex.state.chatLog = [
+    { role: 'user', text: 'hi', exprKey: null, isOffline: false, ts: 1 },
+    { role: 'model', text: 'offline reply', exprKey: 'warm', isOffline: true, ts: 2 },
+  ];
+  ex.state.allowOfflinePersistence = false;
+  assert.equal(ex.buildSessionPayload().chatLog.length, 1);
+
+  // When true, buildSessionPayload keeps isOffline messages and persists the toggle
+  ex.state.allowOfflinePersistence = true;
+  const payload = ex.buildSessionPayload();
+  assert.equal(payload.allowOfflinePersistence, true);
+  assert.equal(payload.chatLog.length, 2);
+
+  const migrated = ex.migrateSessionPayload({ allowOfflinePersistence: true });
+  assert.equal(migrated.allowOfflinePersistence, true);
+
+  // modalsAndChatUI.js wires deterministic safety net in both online modes & respects allowOfflinePersistence
+  const chatUiSrc = fs.readFileSync(path.join(rootDir, 'src', 'ui', 'modalsAndChatUI.js'), 'utf8');
+  assert.ok(chatUiSrc.includes('state.allowOfflinePersistence'), 'modalsAndChatUI checks allowOfflinePersistence');
+  assert.ok(chatUiSrc.includes('deterministicMems = extractOfflineMemories(trimmed)'), 'safety net runs in online modes');
+});
+
+test('Milestone 4b: granular per-companion vs global Reset and tuned Plutchik love threshold', () => {
+  const { exports: ex } = loadRealAppHelpers();
+
+  // 1. Tuned Plutchik love threshold: resting/mild warmth (joy=0.60, trust=0.65) must NOT trigger love
+  const mildWarmth = { ai_internal_mood: { joy: 0.60, trust: 0.65, fear: 0.05, surprise: 0.05, sadness: 0.05, disgust: 0.02, anger: 0.02, anticipation: 0.25 } };
+  assert.notEqual(ex.moodToExpressionKey(mildWarmth), 'love', 'ordinary kindness/thanks must not trigger love');
+
+  // Deep heartfelt affection (joy=0.72, trust=0.76) triggers love
+  const heartfelt = { ai_internal_mood: { joy: 0.72, trust: 0.76, fear: 0.05, surprise: 0.05, sadness: 0.05, disgust: 0.02, anger: 0.02, anticipation: 0.20 } };
+  assert.equal(ex.moodToExpressionKey(heartfelt), 'love', 'genuinely high joy+trust triggers love');
+
+  // 2. Granular Reset: current companion only leaves other companions intact
+  const custom = ex.createCustomCharacterSlot({ name: 'Maya', archetype: 'calm_counselor' });
+  ex.switchCharacter('alice');
+  ex.addMemories(["User's name is Alvito"], { respectToggle: false });
+  ex.state.chatLog = [{ role: 'user', text: 'hello alice', exprKey: null, isOffline: false, ts: 1 }];
+  ex.switchCharacter(custom.profile.id);
+  ex.addMemories(["Maya's favorite tea is matcha"], { respectToggle: false });
+  ex.state.chatLog = [{ role: 'user', text: 'hello maya', exprKey: null, isOffline: false, ts: 2 }];
+
+  const resCurrent = ex.executeGranularResetState({
+    scope: 'current',
+    targets: { chat: true, memories: false, mood: false, room: false, assets: false },
+  });
+  assert.equal(resCurrent.plan.scope, 'current');
+  assert.equal(ex.state.chatLog.length, 0, 'Maya chat cleared');
+  assert.equal(ex.state.memories.length, 1, 'Maya memories preserved when memories unchecked');
+  ex.switchCharacter('alice');
+  assert.equal(ex.state.chatLog.length, 1, 'Alice chat untouched by current-companion reset');
+
+  // Global full reset removes custom companions and restores Alice
+  const resAll = ex.executeGranularResetState({
+    scope: 'all',
+    targets: { chat: true, memories: true, mood: true, room: true, assets: true },
+  });
+  assert.equal(resAll.plan.isFullGlobalReset, true);
+  assert.equal(ex.listCharacterProfiles().length, 1);
+  assert.equal(ex.getActiveCharacterId(), 'alice');
+  assert.equal(ex.state.memories.length, 0);
+});
+
+test('Milestone 4b: zero-dep ZIP STORE, PNG alPk Card, ALICEPACK1 clipboard bridge & MainActivity.saveZipToDownloads', async () => {
+  const { exports: ex } = loadRealAppHelpers();
+
+  const manifestObj = { format: 'alice-portrait-pack-v1', characterName: 'Alice', poseCount: 1 };
+  const sampleImgBytes = new Uint8Array([0x52, 0x49, 0x46, 0x46, 1, 2, 3, 4]);
+  const zipBytes = ex.encodeStoreZip([
+    { name: 'manifest.json', data: JSON.stringify(manifestObj) },
+    { name: 'portraits/red/warm.webp', data: sampleImgBytes },
+  ]);
+
+  // 1. Direct .zip unpack round-trip
+  const unpackedZip = await ex.detectAndUnpackPortraitContainer(zipBytes);
+  assert.equal(JSON.parse(new TextDecoder().decode(unpackedZip.get('manifest.json'))).characterName, 'Alice');
+  assert.deepEqual(Array.from(unpackedZip.get('portraits/red/warm.webp')), Array.from(sampleImgBytes));
+
+  // 2. PNG alPk Card round-trip (minimal valid PNG signature + IHDR + IEND)
+  const minimalPng = new Uint8Array([
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+    0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+    0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00,
+    0x1f, 0x15, 0xc4, 0x89,
+    0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+  ]);
+  const cardPng = ex.embedZipInPngCard(minimalPng, zipBytes);
+  const unpackedPng = await ex.detectAndUnpackPortraitContainer(cardPng);
+  assert.deepEqual(Array.from(unpackedPng.get('portraits/red/warm.webp')), Array.from(sampleImgBytes));
+
+  // 3. ALICEPACK1 clipboard round-trip
+  const clipText = ex.encodePackClipboardText(zipBytes);
+  assert.ok(clipText.startsWith('ALICEPACK1:'));
+  const unpackedClip = await ex.detectAndUnpackPortraitContainer(clipText);
+  assert.equal(unpackedClip.size, 2);
+
+  // 4. Path-traversal rejection
+  assert.throws(() => ex.sanitizeZipEntryName('../etc/passwd'), /Unsafe ZIP/);
+  assert.throws(() => ex.sanitizeZipEntryName('/abs/path.webp'), /Unsafe ZIP/);
+
+  // 5. AndroidBridge.saveZipToDownloads, Canvas Export JSON fallback, and Pack Card modal wiring
+  const mainActivityJava = fs.readFileSync(path.join(rootDir, 'android', 'java', 'com', 'alicestudyroom', 'app', 'MainActivity.java'), 'utf8');
+  assert.ok(mainActivityJava.includes('saveZipToDownloads(String base64Zip, String filename)'), 'MainActivity exposes saveZipToDownloads');
+  assert.ok(mainActivityJava.includes('Choose Portrait Pack (.zip / .png)'), 'MainActivity file chooser supports .zip/.png packs');
+  const settingsBindingsSrc = fs.readFileSync(path.join(rootDir, 'src', 'ui', 'settingsAndBackupBindings.js'), 'utf8');
+  assert.ok(settingsBindingsSrc.includes('triggerDataUrlDownload(`data:application/json;base64,'), 'Export JSON uses data: URI download');
+  assert.ok(settingsBindingsSrc.includes('copyTextWithFallback(compact.json, transferTextarea)'), 'Export JSON also copies to visible textarea');
+  assert.ok(publicAppSource.includes('id="pack-card-modal"'), 'Pack Card modal is bundled in app');
+});
+
+test('v2.9.1-beta.2: slot-first companion creation, attach photo to active custom slot & reference UI overlap fix', () => {
+  const { exports: ex } = loadRealAppHelpers();
+
+  // 1. Slot-first companion creation (photoName: '') without requiring a photo
+  const rec = ex.createCustomCharacterSlot({ name: 'Companion 2', photoName: '' });
+  assert.equal(rec.profile.name, 'Companion 2');
+  assert.equal(rec.profile.photoName, '');
+  assert.notEqual(rec.profile.id, 'alice');
+
+  // 2. HTML + controller + UI wiring checks
+  assert.ok(publicHtml.includes('id="btn-create-companion-slot"'), 'public/index.html has #btn-create-companion-slot');
+  assert.ok(publicHtml.includes('id="char-appearance-input"'), 'public/index.html has #char-appearance-input');
+  const ctrlSrc = fs.readFileSync(path.join(rootDir, 'src', 'character', 'portraitController.js'), 'utf8');
+  assert.ok(ctrlSrc.includes('export async function createEmptyCompanionSlot'), 'portraitController exports createEmptyCompanionSlot');
+  assert.ok(ctrlSrc.includes('export async function attachUploadedPhotoToActiveCharacter'), 'portraitController exports attachUploadedPhotoToActiveCharacter');
+  const faceUiSrc = fs.readFileSync(path.join(rootDir, 'src', 'ui', 'faceAndVoiceStudioUI.js'), 'utf8');
+  assert.ok(faceUiSrc.includes("if (restoreBtn) restoreBtn.classList.add('hidden')"), 'updateReferenceUI hides restoreBtn when active reference card is visible');
+});
+
+test('v2.9.1-beta.2: unified HTML/APK AI & API Settings, data-canvas-fallback, and deepAppraisal=false default', () => {
+  const { exports: ex } = loadRealAppHelpers({ canvasOnly: true });
+
+  // 1. data-canvas-fallback="true" in single-file HTML
+  assert.ok(distHtml.includes('data-canvas-fallback="true"'), 'dist single-file HTML uses data-canvas-fallback="true"');
+  assert.equal(ex.hasCanvasFallback(), true, 'hasCanvasFallback detects canvasOnly/canvasFallback');
+
+  // 2. deepAppraisal defaults strictly to false
+  assert.equal(ex.aiConfig.deepAppraisal, false, 'aiConfig.deepAppraisal defaults to false');
+
+  // 3. OpenAI/Claude providers and keys persist even when Canvas fallback is present
+  ex.saveAiConfig({
+    provider: 'openai',
+    chatModel: 'gpt-4o-mini',
+    baseUrl: 'https://openrouter.ai/api/v1',
+    apiKeys: { gemini: '', openai: 'sk-test-123', anthropic: '' },
+  });
+  const reloaded = ex.loadAiConfig();
+  assert.equal(reloaded.provider, 'openai', 'HTML build persists non-Gemini chat provider');
+  assert.equal(reloaded.apiKeys.openai, 'sk-test-123', 'HTML build persists OpenAI API key');
+
+  // 4. Canvas fallback still resolves Gemini requests when Gemini key & custom URL are blank
+  ex.saveAiConfig({ provider: 'gemini', chatModel: 'gemini-3-flash-preview', baseUrl: '', apiKeys: { gemini: '', openai: '', anthropic: '' } });
+  const req = ex.resolveGeminiRequest('gemini-3-flash-preview');
+  assert.equal(req.source, 'canvas');
+});
+
+test('v2.9.1-beta.2: decoupled Portrait Image Provider (Gemini / OpenAI / OpenRouter / Off)', async () => {
+  const calls = [];
+  const sampleB64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  const mockFetch = async (url, init) => {
+    calls.push({ url, body: JSON.parse(init.body) });
+    if (url.includes('openrouter.ai/api/v1/chat/completions')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ choices: [{ message: { images: [{ image_url: { url: `data:image/png;base64,${sampleB64}` } }] } }] }),
+      };
+    }
+    if (url.includes('/images/generations')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ data: [{ b64_json: sampleB64 }] }),
+      };
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ candidates: [{ content: { parts: [{ inlineData: { mimeType: 'image/png', data: sampleB64 } }] } }] }),
+    };
+  };
+
+  const { exports: ex } = loadRealAppHelpers({ fetchImpl: mockFetch, canvasOnly: true });
+
+  // 1. Chat = OpenAI, Image = Gemini works
+  const geminiOut = await ex.generatePortraitImageDataUrl({
+    promptText: 'smile',
+    cfg: { provider: 'openai', imageProvider: 'gemini', imageModel: 'gemini-3.1-flash-image', apiKeys: { gemini: '', openai: 'sk-chat', anthropic: '' } },
+  });
+  assert.ok(geminiOut.startsWith('data:image/png;base64,'));
+  assert.ok(calls[0].url.includes('generativelanguage.googleapis.com'));
+
+  // 2. OpenAI /images/generations
+  const oaiOut = await ex.generatePortraitImageDataUrl({
+    promptText: 'smile',
+    cfg: { provider: 'openai', imageProvider: 'openai', imageModel: 'gpt-image-1', apiKeys: { gemini: '', openai: 'sk-img', anthropic: '' } },
+  });
+  assert.ok(oaiOut.startsWith('data:image/png;base64,'));
+  assert.ok(calls[1].url.endsWith('/images/generations'));
+
+  // 3. OpenRouter multimodal /chat/completions
+  const orOut = await ex.generatePortraitImageDataUrl({
+    promptText: 'smile',
+    refObj: { dataUrl: `data:image/png;base64,${sampleB64}` },
+    cfg: { provider: 'openai', imageProvider: 'openai', imageBaseUrl: 'https://openrouter.ai/api/v1', imageModel: 'google/gemini-2.5-flash-image-preview', apiKeys: { gemini: '', openai: 'or-key', anthropic: '' } },
+  });
+  assert.ok(orOut.startsWith('data:image/png;base64,'));
+  assert.ok(calls[2].url.includes('openrouter.ai/api/v1/chat/completions'));
+
+  // 4. Off disables image generation
+  assert.equal(ex.hasImageGenerationCapability({ imageProvider: 'off' }), false);
+});
+
+test('v2.9.1-beta.2: ALICEPACK1P multi-part <=90k char round-trip, non-hidden copyTextWithFallback & Clean Frame', async () => {
+  const { exports: ex } = loadRealAppHelpers();
+
+  const big = 'ALICEPACK1:' + 'A'.repeat(185000);
+  const parts = Array.from(ex.splitPackClipboardText(big, 90000));
+  assert.equal(parts.length, 3, '185k char payload splits into 3 parts <= 90k chars each');
+  assert.ok(parts.every((p) => p.length <= 90000), 'every part is <= 90,000 chars');
+
+  // Reassemble even when pasted out of order
+  const reordered = `${parts[2]}\n${parts[0]}\n${parts[1]}`;
+  const decoded = ex.decodePackClipboardText(reordered);
+  assert.ok(decoded instanceof Uint8Array || decoded.length > 0);
+
+  const settingsSrc = fs.readFileSync(path.join(rootDir, 'src', 'ui', 'settingsAndBackupBindings.js'), 'utf8');
+  assert.ok(settingsSrc.includes('isElementVisible(visibleTextarea)'), 'copyTextWithFallback checks visibility before selecting');
+  assert.ok(publicAppSource.includes('btn-selfie-clean-frame') && publicAppSource.includes('clean-frame-mode'), 'Clean Frame selfie toggle present');
+});
+
+test('v2.9.1-beta.2: off-center #portrait-loader, landmark invariance against waving/raised hands & humanized offline memories', () => {
+  const { exports: ex } = loadRealAppHelpers();
+
+  // 1. #portrait-loader is anchored top-left in CSS and NOT projected onto _overlayMidVec
+  assert.ok(publicCss.includes('top: calc(var(--safe-top) + 58px);'), 'portrait-loader anchored top-left below #top-hud');
+  const overlaysSrc = fs.readFileSync(path.join(rootDir, 'src', 'ui', 'toastAndOverlaysUI.js'), 'utf8');
+  assert.ok(!overlaysSrc.includes('_overlayMidVec.project'), 'update3DOverlays no longer projects portrait-loader over Alice center');
+
+  // 2. Synthetic alpha mask (64x64): torso centered at x=32, head dome at y=10..22, plus a thin raised hand finger at y=3..9, x=46
+  const w = 64; const h = 64;
+  const mask = new Float32Array(w * h);
+  for (let y = 10; y < 22; y++) {
+    for (let x = 23; x <= 41; x++) mask[y * w + x] = 1.0; // head
+  }
+  for (let y = 22; y < 56; y++) {
+    for (let x = 16; x <= 48; x++) mask[y * w + x] = 1.0; // shoulders & torso
+  }
+  // Thin raised finger above head outside torso corridor & asymmetric waving hand beside right cheek
+  for (let y = 3; y < 10; y++) mask[y * w + 50] = 1.0;
+  for (let y = 13; y < 18; y++) {
+    for (let x = 42; x <= 55; x++) mask[y * w + x] = 1.0;
+  }
+  const lm = ex.measurePortraitLandmarks(mask, w, h);
+  assert.ok(lm, 'landmarks detected');
+  assert.ok(lm.crownY >= 0.14 && lm.crownY <= 0.18, `raised finger did not hijack crownY (got ${lm.crownY})`);
+  assert.ok(lm.headW >= 0.20 && lm.headW <= 0.33, `bilateral clamp kept headW bounded (got ${lm.headW})`);
+
+  // 3. humanizeMemoryForDialogue grammaticalizes third-person DB facts and skips name declarations
+  assert.equal(ex.humanizeMemoryForDialogue("User's name is Alex", 'Alex'), '');
+  assert.equal(ex.humanizeMemoryForDialogue('User likes matcha lattes'), 'you enjoy matcha lattes');
+  assert.equal(ex.humanizeMemoryForDialogue('Studying calculus'), "you're studying calculus");
+  assert.equal(ex.humanizeMemoryForDialogue('User issued a challenge'), '');
+});
+
+test('v2.9.1-beta.3: deterministic 48k pack split, zero-newline concatenation, stateful ingestPackClipboardText & Reference Photo install', () => {
+  const { exports: ex } = loadRealAppHelpers();
+
+  // 1. Explicit 48,000-char split and deterministic packId across calls
+  const sampleBytes = new Uint8Array(42000);
+  for (let i = 0; i < sampleBytes.length; i++) sampleBytes[i] = (i * 31) & 0xff;
+  const clip = ex.encodePackClipboardText(sampleBytes);
+  const partsA = Array.from(ex.splitPackClipboardText(clip, 48000));
+  const partsB = Array.from(ex.splitPackClipboardText(clip, 48000));
+  assert.ok(partsA.length >= 2, `56k char clip splits into >=2 parts under 48k limit (got ${partsA.length})`);
+  assert.ok(partsA.every((p) => p.length <= 48000), 'every part <= 48,000 chars');
+  assert.deepEqual(partsA, partsB, 'packId and parts are deterministic across repeated calls');
+
+  // 2. Concatenating parts with ZERO whitespace/newlines decodes cleanly without greedy Base64 header swallowing
+  const zeroNewlineJoined = partsA.join('');
+  const decodedConcat = ex.decodePackClipboardText(zeroNewlineJoined);
+  assert.deepEqual(Array.from(decodedConcat), Array.from(sampleBytes));
+
+  // 3. Stateful ingestPackClipboardText: sequential (Part 1 -> Part 2) and out-of-order (Part 2 -> Part 1)
+  ex.resetPendingPackParts();
+  const r1 = ex.ingestPackClipboardText(partsA[0]);
+  assert.equal(r1.complete, false);
+  assert.equal(r1.receivedCount, 1);
+  assert.equal(r1.total, partsA.length);
+  const r2 = ex.ingestPackClipboardText(partsA[1]);
+  assert.equal(r2.complete, true);
+  assert.deepEqual(Array.from(r2.zipBytes), Array.from(sampleBytes));
+
+  // Out-of-order (Part 2 then Part 1)
+  ex.resetPendingPackParts();
+  const o1 = ex.ingestPackClipboardText(partsA[1]);
+  assert.equal(o1.complete, false);
+  const o2 = ex.ingestPackClipboardText(partsA[0]);
+  assert.equal(o2.complete, true);
+  assert.deepEqual(Array.from(o2.zipBytes), Array.from(sampleBytes));
+
+  // 4. importPortraitPackFromSource installs base/reference.* onto custom companions and calls updateReferenceUI
+  const bridgeSrc = fs.readFileSync(path.join(rootDir, 'src', 'character', 'portraitPackBridge.js'), 'utf8');
+  assert.ok(bridgeSrc.includes("charId !== 'alice'"), 'importPortraitPackFromSource installs base photo onto custom companions');
+  assert.ok(bridgeSrc.includes('appHooks.updateReferenceUI?.()'), 'importPortraitPackFromSource refreshes Reference UI');
+  assert.ok(publicHtml.includes('id="pack-paste-status"'), 'public/index.html includes #pack-paste-status');
+});
+
+test('v2.9.1-beta.4: 18k Gboard-safe pack parts, 20k truncation guard, AndroidBridge clipboard & single-press Key R camera reset', () => {
+  const { exports: ex } = loadRealAppHelpers();
+
+  // 1. Default splitPackClipboardText maxChars is 18,000 (< Gboard 20,000-char chip limit) with deterministic packId
+  const sampleBytes = new Uint8Array(42000);
+  for (let i = 0; i < sampleBytes.length; i++) sampleBytes[i] = (i * 19 + 7) & 0xff;
+  const clip = ex.encodePackClipboardText(sampleBytes);
+  const partsA = Array.from(ex.splitPackClipboardText(clip));
+  const partsB = Array.from(ex.splitPackClipboardText(clip));
+  assert.ok(partsA.length >= 3, `56k char clip splits into >=3 parts under 18k default (got ${partsA.length})`);
+  assert.ok(partsA.every((p) => p.length <= 18000), 'every default part <= 18,000 chars');
+  assert.deepEqual(partsA, partsB, '18k parts and packId remain deterministic');
+
+  ex.resetPendingPackParts();
+  let finalRes = null;
+  for (const part of partsA) finalRes = ex.ingestPackClipboardText(part);
+  assert.equal(finalRes?.complete, true);
+  assert.deepEqual(Array.from(finalRes.zipBytes), Array.from(sampleBytes));
+
+  // 2. Exact 20,000-char Gboard paste truncation throws actionable error
+  const truncSingle = `ALICEPACK1:${'A'.repeat(20000 - 'ALICEPACK1:'.length)}`;
+  assert.equal(truncSingle.length, 20000);
+  assert.throws(() => ex.decodePackClipboardText(truncSingle), /Gboard truncated paste at 20,000 chars/);
+  const truncPart = `ALICEPACK1P:deadbeef:1/3:${'B'.repeat(20000 - 'ALICEPACK1P:deadbeef:1/3:'.length)}`;
+  assert.equal(truncPart.length, 20000);
+  assert.throws(() => ex.ingestPackClipboardText(truncPart), /Gboard truncated paste at 20,000 chars/);
+
+  // 3. Native AndroidBridge clipboard methods + JS preference for AndroidBridge.getClipboardText()
+  const mainActivitySrc = fs.readFileSync(path.join(rootDir, 'android', 'java', 'com', 'alicestudyroom', 'app', 'MainActivity.java'), 'utf8');
+  assert.ok(mainActivitySrc.includes('public String getClipboardText()'), 'MainActivity exposes AndroidBridge.getClipboardText()');
+  assert.ok(mainActivitySrc.includes('public boolean setClipboardText(String label, String text)'), 'MainActivity exposes AndroidBridge.setClipboardText()');
+  const bindingsSrc = fs.readFileSync(path.join(rootDir, 'src', 'ui', 'settingsAndBackupBindings.js'), 'utf8');
+  assert.ok(bindingsSrc.includes('window.AndroidBridge.getClipboardText()'), 'pastePackBtn reads AndroidBridge.getClipboardText() first');
+  assert.ok(bindingsSrc.includes('window.AndroidBridge.setClipboardText('), 'copyTextWithFallback uses AndroidBridge.setClipboardText() first');
+
+  // 4. Single-press Key R camera reset clears keyboard orbit velocities and targets desk
+  const orbitState = ex.createKeyboardOrbitState();
+  orbitState.heldKeys.add('left');
+  orbitState.heldKeys.add('zoomIn');
+  orbitState.velAzimuth = 0.9;
+  orbitState.velPolar = -0.4;
+  orbitState.velZoom = 0.3;
+  ex.resetKeyboardOrbitVelocity(orbitState);
+  assert.equal(orbitState.heldKeys.size, 0, 'heldKeys cleared');
+  assert.equal(orbitState.velAzimuth, 0, 'velAzimuth zeroed');
+  assert.equal(orbitState.velPolar, 0, 'velPolar zeroed');
+  assert.equal(orbitState.velZoom, 0, 'velZoom zeroed');
+
+  const sceneSrc = fs.readFileSync(path.join(rootDir, 'src', 'scene', 'studyRoomV2.js'), 'utf8');
+  assert.ok(sceneSrc.includes('resetKeyboardOrbitVelocity(keyboardOrbit, controls)'), 'transitionCamera clears keyboard orbit velocity and flushes controls damping');
+  assert.ok(!sceneSrc.includes('else if (!camAnim.active)'), 'animate() must NEVER skip controls.update() during camAnim');
+  assert.ok(/function resetCameraToDefault\(\)[\s\S]*transitionCamera\('desk'/.test(sceneSrc), 'resetCameraToDefault() targets desk');
+});
+
+test('v2.9.1-beta.5: smooth OrbitControls.update(), damping flush, scroll-safe 2-dropdown pack modal & 74-pose 2-outfit merge', async () => {
+  const { exports: ex } = loadRealAppHelpers();
+
+  // 1. resetKeyboardOrbitVelocity flushes OrbitControls damping cleanly once and restores enableDamping
+  const orbitState = ex.createKeyboardOrbitState();
+  orbitState.heldKeys.add('right');
+  orbitState.velAzimuth = 0.6;
+  const dampingDuringUpdate = [];
+  const fakeControls = {
+    enableDamping: true,
+    update() {
+      dampingDuringUpdate.push(this.enableDamping);
+    },
+  };
+  ex.resetKeyboardOrbitVelocity(orbitState, fakeControls);
+  assert.deepEqual(dampingDuringUpdate, [false], 'controls.update() ran once with enableDamping=false to flush inertia');
+  assert.equal(fakeControls.enableDamping, true, 'enableDamping restored to true');
+  assert.equal(orbitState.heldKeys.size, 0);
+  assert.equal(orbitState.velAzimuth, 0);
+
+  // 2. studyRoomV2.js calls controls.update() unconditionally in non-keyboard branch and stays <= 1,195 lines
+  const sceneSrc = fs.readFileSync(path.join(rootDir, 'src', 'scene', 'studyRoomV2.js'), 'utf8');
+  const sceneLines = sceneSrc.split('\n').length;
+  assert.ok(sceneLines <= 1195, `studyRoomV2.js must stay <= 1195 lines (got ${sceneLines})`);
+  assert.ok(/if \(kbOrbitStep\.active\)[\s\S]*?\}\s*else\s*\{\s*controls\.update\(\);/.test(sceneSrc), 'animate() runs controls.update() during camAnim');
+
+  // 3. #pack-card-modal is scroll-safe (max-h-[85dvh] + overflow-y-auto), uses 2-dropdown + 1-action UI, and has ZERO multi-part button walls
+  const modalSrc = fs.readFileSync(path.join(rootDir, 'src', 'ui', 'secondaryModals.js'), 'utf8');
+  const bindingsSrc = fs.readFileSync(path.join(rootDir, 'src', 'ui', 'settingsAndBackupBindings.js'), 'utf8');
+  assert.ok(modalSrc.includes('max-h-[85dvh]'), '#pack-card-modal caps height at 85dvh');
+  assert.ok(modalSrc.includes('overflow-y-auto custom-scroll'), '#pack-card-modal body scrolls cleanly');
+  for (const id of ['pack-export-scope-select', 'pack-export-method-select', 'pack-export-hint', 'btn-run-pack-export', 'btn-close-pack-card']) {
+    assert.ok(modalSrc.includes(`id="${id}"`), `secondaryModals.js includes #${id}`);
+  }
+  assert.ok(!modalSrc.includes('id="pack-card-parts"'), 'multi-part button container removed from secondaryModals.js');
+  assert.ok(!bindingsSrc.includes('Gboard Part'), 'multi-part Gboard Part button wall removed from settingsAndBackupBindings.js');
+  assert.ok(bindingsSrc.includes('380000'), '380k single-clipboard guardrail active');
+
+  // 4. Outfit-scoped export (red 37 poses + cream 37 poses) imports & merges cleanly into 74 total poses
+  const bridgeSrc = fs.readFileSync(path.join(rootDir, 'src', 'character', 'portraitPackBridge.js'), 'utf8');
+  const mockDb = new Map();
+  const basePngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
+  const makeFakeDataUrl = (seed) => `data:image/webp;base64,${ex.bytesToBase64(new Uint8Array([0x52, 0x49, 0x46, 0x46, seed & 0xff, (seed >> 8) & 0xff, 1, 2]))}`;
+
+  const bridgeSandbox = {
+    TextEncoder,
+    TextDecoder,
+    Uint8Array,
+    Date,
+    Math,
+    JSON,
+    Array,
+    Object,
+    Map,
+    Promise,
+    state: ex.state,
+    appHooks: {},
+    getActiveCharacterId: () => 'custom_test',
+    getActiveCharacterProfile: () => ({ id: 'custom_test', name: 'Mina' }),
+    getCacheKey: (outfit, exprKey, refId, charId) => `${charId}::${refId}::${outfit}::${exprKey}`,
+    expressionCache: {
+      map: new Map(),
+      setGenerated(k, v) { this.map.set(k, v); },
+    },
+    saveCharacterBasePhotoToDB: async () => {},
+    loadCharacterBasePhotoFromDB: async () => ({ dataUrl: `data:image/png;base64,${ex.bytesToBase64(basePngBytes)}` }),
+    saveCharacterPortraitToDB: async (charId, outfit, exprKey, rec) => {
+      mockDb.set(`${charId}::${outfit}::${exprKey}`, { charId, outfit, exprKey, ...rec });
+    },
+    loadCharacterPortraitsFromDB: async (charId) => Array.from(mockDb.values()).filter((r) => r.charId === charId),
+    encodeStoreZip: ex.encodeStoreZip,
+    embedZipInPngCard: ex.embedZipInPngCard,
+    detectAndUnpackPortraitContainer: ex.detectAndUnpackPortraitContainer,
+    bytesToBase64: ex.bytesToBase64,
+    base64ToBytes: ex.base64ToBytes,
+    encodePackClipboardText: ex.encodePackClipboardText,
+    Image: class { set src(_) { if (this.onerror) this.onerror(); } },
+  };
+  const strippedBridge = stripModuleSyntax(bridgeSrc);
+  vm.runInNewContext(`${strippedBridge}\nglobalThis.__BRIDGE__ = { getGeneratedPoseCountsByOutfit, buildActiveCharacterPackZip, importPortraitPackFromSource };`, bridgeSandbox);
+  const bridge = bridgeSandbox.__BRIDGE__;
+
+  // Seed 37 red + 37 cream poses (74 total)
+  for (let i = 0; i < 37; i++) {
+    mockDb.set(`custom_test::red::pose_${i}`, { charId: 'custom_test', outfit: 'red', exprKey: `pose_${i}`, dataUrl: makeFakeDataUrl(i + 1) });
+    mockDb.set(`custom_test::cream::pose_${i}`, { charId: 'custom_test', outfit: 'cream', exprKey: `pose_${i}`, dataUrl: makeFakeDataUrl(i + 101) });
+  }
+  const counts = await bridge.getGeneratedPoseCountsByOutfit('custom_test');
+  assert.equal(counts.total, 74);
+  assert.equal(counts.byOutfit.red, 37);
+  assert.equal(counts.byOutfit.cream, 37);
+
+  const redPack = await bridge.buildActiveCharacterPackZip({ outfitFilter: 'red' });
+  const creamPack = await bridge.buildActiveCharacterPackZip({ outfitFilter: 'cream' });
+  assert.equal(redPack.manifest.poseCount, 37);
+  assert.equal(creamPack.manifest.poseCount, 37);
+  assert.ok(redPack.manifest.portraits.every((p) => p.outfit === 'red'));
+  assert.ok(creamPack.manifest.portraits.every((p) => p.outfit === 'cream'));
+
+  // Clear DB (simulating fresh target APK) and import red then cream -> verify 74 merged poses!
+  mockDb.clear();
+  bridgeSandbox.expressionCache.map.clear();
+  const resRed = await bridge.importPortraitPackFromSource(redPack.zipBytes);
+  assert.equal(resRed.importedCount, 37);
+  const resCream = await bridge.importPortraitPackFromSource(creamPack.zipBytes);
+  assert.equal(resCream.importedCount, 37);
+
+  const mergedCounts = await bridge.getGeneratedPoseCountsByOutfit('custom_test');
+  assert.equal(mergedCounts.total, 74, 'importing red then cream preserves all 74 poses without wiping earlier outfit');
+  assert.equal(mergedCounts.byOutfit.red, 37);
+  assert.equal(mergedCounts.byOutfit.cream, 37);
+});
+
+
+
 
 
 

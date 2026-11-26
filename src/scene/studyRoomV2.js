@@ -38,6 +38,7 @@ import {
   createKeyboardOrbitState,
   setOrbitActionPressed,
   clearOrbitActionKeys,
+  resetKeyboardOrbitVelocity,
   stepKeyboardOrbitState,
 } from './keyboardOrbit.js';
 
@@ -255,6 +256,7 @@ export function transitionCamera(presetName = state.cameraPreset, immediate = fa
   markActiveInteraction();
   state.cameraPreset = presetName;
   if (!camera || !controls) return;
+  resetKeyboardOrbitVelocity(keyboardOrbit, controls);
   const p = getResponsiveCameraPreset(presetName, !!state.activeSheet);
 
   if (immediate || state.reducedMotion) {
@@ -935,8 +937,8 @@ export function nudgeOrbitCamera({ dAzimuth = 0, dPolar = 0, dZoom = 0 } = {}) {
 }
 
 export function resetCameraToDefault() {
-  transitionCamera('default', false);
-  return 'default';
+  transitionCamera('desk', false);
+  return 'desk';
 }
 
 export function syncAffectiveToSceneAndAudio(affective = state.affective) {

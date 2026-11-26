@@ -5,8 +5,10 @@ import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.ContentResolver;
 import android.content.ContentValues;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
@@ -478,6 +480,115 @@ public class MainActivity extends Activity {
                 }
             });
         }
+
+        @JavascriptInterface
+        public void saveZipToDownloads(String base64Zip, String filename) {
+            if (base64Zip == null || base64Zip.trim().isEmpty()) {
+                notifyNativeSave(false, "⚠️ Empty Portrait Pack data");
+                return;
+            }
+            ioExecutor.execute(() -> {
+                try {
+                    byte[] bytes = Base64.decode(base64Zip, Base64.DEFAULT);
+                    String safeName = sanitizeZipFilename(filename);
+
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        ContentValues values = new ContentValues();
+                        values.put(MediaStore.Downloads.DISPLAY_NAME, safeName);
+                        values.put(MediaStore.Downloads.MIME_TYPE, "application/zip");
+                        values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/AliceStudyRoom");
+                        values.put(MediaStore.Downloads.IS_PENDING, 1);
+
+                        ContentResolver resolver = getContentResolver();
+                        Uri uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                        if (uri == null) {
+                            throw new IOException("MediaStore.Downloads insert returned null");
+                        }
+                        try (OutputStream out = resolver.openOutputStream(uri)) {
+                            if (out == null) {
+                                throw new IOException("Could not open zip output stream");
+                            }
+                            out.write(bytes);
+                        }
+                        values.clear();
+                        values.put(MediaStore.Downloads.IS_PENDING, 0);
+                        resolver.update(uri, values, null, null);
+                        notifyNativeSave(true, "📦 Saved Portrait Pack to Downloads/AliceStudyRoom/" + safeName);
+                    } else {
+                        File dir;
+                        if (checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED) {
+                            @SuppressWarnings("deprecation")
+                            File pub = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+                            dir = new File(pub, "AliceStudyRoom");
+                        } else {
+                            File appDl = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+                            dir = appDl != null ? new File(appDl, "AliceStudyRoom") : new File(getFilesDir(), "AliceStudyRoom");
+                        }
+                        if (!dir.exists() && !dir.mkdirs()) {
+                            throw new IOException("Failed to create Portrait Pack directory");
+                        }
+                        File outFile = new File(dir, safeName);
+                        try (FileOutputStream fos = new FileOutputStream(outFile)) {
+                            fos.write(bytes);
+                        }
+                        MediaScannerConnection.scanFile(
+                                getApplicationContext(),
+                                new String[]{outFile.getAbsolutePath()},
+                                new String[]{"application/zip"},
+                                null
+                        );
+                        notifyNativeSave(true, "📦 Saved Portrait Pack as " + safeName);
+                    }
+                } catch (Exception e) {
+                    notifyNativeSave(false, "⚠️ Could not save Portrait Pack .zip");
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public String getClipboardText() {
+            try {
+                final java.util.concurrent.FutureTask<String> task = new java.util.concurrent.FutureTask<>(() -> {
+                    ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                    if (cm == null || !cm.hasPrimaryClip()) return "";
+                    ClipData clip = cm.getPrimaryClip();
+                    if (clip == null || clip.getItemCount() == 0) return "";
+                    CharSequence text = clip.getItemAt(0).coerceToText(MainActivity.this);
+                    return text != null ? text.toString() : "";
+                });
+                if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+                    task.run();
+                } else {
+                    runOnUiThread(task);
+                }
+                String res = task.get(1500, java.util.concurrent.TimeUnit.MILLISECONDS);
+                return res != null ? res : "";
+            } catch (Exception e) {
+                return "";
+            }
+        }
+
+        @JavascriptInterface
+        public boolean setClipboardText(String label, String text) {
+            try {
+                final String safeLabel = (label == null || label.trim().isEmpty()) ? "AliceStudyRoom" : label.trim();
+                final String safeText = text != null ? text : "";
+                final java.util.concurrent.FutureTask<Boolean> task = new java.util.concurrent.FutureTask<>(() -> {
+                    ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                    if (cm == null) return false;
+                    cm.setPrimaryClip(ClipData.newPlainText(safeLabel, safeText));
+                    return true;
+                });
+                if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+                    task.run();
+                } else {
+                    runOnUiThread(task);
+                }
+                return Boolean.TRUE.equals(task.get(1500, java.util.concurrent.TimeUnit.MILLISECONDS));
+            } catch (Exception e) {
+                return false;
+            }
+        }
     }
 
     private static String sanitizeFilename(String raw) {
@@ -496,6 +607,16 @@ public class MainActivity extends Activity {
                 : raw.trim().replaceAll("[^a-zA-Z0-9._-]", "_");
         if (!base.toLowerCase(Locale.US).endsWith(".json")) {
             base = base + ".json";
+        }
+        return base;
+    }
+
+    private static String sanitizeZipFilename(String raw) {
+        String base = (raw == null || raw.trim().isEmpty())
+                ? "alice-portrait-pack.zip"
+                : raw.trim().replaceAll("[^a-zA-Z0-9._-]", "_");
+        if (!base.toLowerCase(Locale.US).endsWith(".zip")) {
+            base = base + ".zip";
         }
         return base;
     }
@@ -523,7 +644,10 @@ public class MainActivity extends Activity {
                 String[] accepts = fileChooserParams.getAcceptTypes();
                 if (accepts != null && accepts.length > 0) {
                     String joined = String.join(",", accepts).toLowerCase(Locale.US);
-                    if (joined.contains("image/")) {
+                    if (joined.contains(".zip") || joined.contains("zip")) {
+                        resolvedType = "*/*";
+                        pickerTitle = "Choose Portrait Pack (.zip / .png)";
+                    } else if (joined.contains("image/")) {
                         resolvedType = "image/*";
                         pickerTitle = "Choose Reference Photo";
                     } else if (joined.contains("audio/") || joined.contains(".mp3") || joined.contains(".wav") || joined.contains(".ogg")) {

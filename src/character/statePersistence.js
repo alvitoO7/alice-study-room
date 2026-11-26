@@ -31,10 +31,23 @@ import {
   resolveClosestChatDetent, resolveNextChatDetent, calculatePortraitChatSheetLayout,
   calculateLandscapeChatSheetLayout,
 } from '../ui/chatSheetLayout.js';
+import {
+  normalizeMemoryKey,
+  sanitizeMemoryText,
+  filterEnduringMemories,
+  extractOfflineMemories,
+  applyEnduringMemories,
+  buildResetScopePlan,
+  formatTimeAway,
+  selectRelevantMemories,
+} from './memoryAndResetUtils.js';
 
 export {
   CHAT_DETENTS, normalizeChatDetent, resolvePortraitDetentHeights,
   resolveClosestChatDetent, resolveNextChatDetent,
+  normalizeMemoryKey, sanitizeMemoryText, filterEnduringMemories,
+  extractOfflineMemories, applyEnduringMemories, buildResetScopePlan,
+  formatTimeAway, selectRelevantMemories,
 };
 
 // Runtime UI/scene hook registry wired by src/main.js to keep module dependencies strictly acyclic
@@ -68,6 +81,7 @@ export function createDefaultSessionSlice() {
     autoSchedule: true, lastAutoSlotId: '',
     musicEnabled: true, musicVolume: 0.85, rainVolume: 0.70,
     voiceEnabled: true, voiceVolume: 0.50, foleyVolume: 0.75, lofiChannel: 'auto',
+    allowOfflinePersistence: false,
     chatLog: [], chatHistory: [],
   };
 }
@@ -176,6 +190,7 @@ export const state = {
   chatLog: [],        // Persistent UI transcript [{ role, text, exprKey, isOffline, ts }]
   memories: [],       // Long-term memory items [{ id, text, createdAt }]
   memoryEnabled: true,
+  allowOfflinePersistence: false,
   lastVisitAt: null,  // ISO timestamp of previous saved session
   recentOfflineOpeners: [], // 8-turn anti-repeat ring buffer
   aliceVoiceFallbackWarned: new Set(),
@@ -242,22 +257,6 @@ export function storageRemove(key) {
   try {
     window.localStorage?.removeItem(key);
   } catch (_) {}
-}
-
-export function normalizeMemoryKey(text) {
-  return String(text || '')
-    .toLowerCase()
-    .replace(/[^a-z0-9\s]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-export function sanitizeMemoryText(text) {
-  return String(text || '')
-    .replace(/\s+/g, ' ')
-    .replace(/^[-•*\s]+/, '')
-    .trim()
-    .slice(0, MAX_MEMORY_LEN);
 }
 
 function sanitizeMemoriesArray(rawItems) {
@@ -330,7 +329,11 @@ export function buildSessionPayload() {
     voiceVolume: Number(state.voiceVolume),
     foleyVolume: Number(state.foleyVolume),
     lofiChannel: normalizeLofiChannel(state.lofiChannel),
-    chatLog: state.chatLog.filter((m) => m && !m.isOffline).slice(-MAX_CHAT_LOG),
+    allowOfflinePersistence: Boolean(state.allowOfflinePersistence),
+    chatLog: (state.allowOfflinePersistence
+      ? state.chatLog.filter(Boolean)
+      : state.chatLog.filter((m) => m && !m.isOffline)
+    ).slice(-MAX_CHAT_LOG),
     chatHistory: state.chatHistory.slice(-MAX_CHAT_HISTORY),
   };
 }
@@ -400,42 +403,12 @@ export function saveAffectiveState() {
 
 export function addMemories(candidates, { respectToggle = true } = {}) {
   if (respectToggle && !state.memoryEnabled) return [];
-  const list = Array.isArray(candidates) ? candidates : [candidates];
-  const existingKeys = new Set(state.memories.map((m) => normalizeMemoryKey(m.text)));
-  const added = [];
-
-  for (const rawItem of list) {
-    const clean = sanitizeMemoryText(rawItem);
-    if (clean.length < 3) continue;
-    const norm = normalizeMemoryKey(clean);
-    if (!norm || existingKeys.has(norm)) continue;
-    // Skip near-duplicate substrings already covered by an existing memory
-    let isNearDup = false;
-    for (const existing of existingKeys) {
-      if (existing.includes(norm) || norm.includes(existing)) {
-        if (Math.min(existing.length, norm.length) >= 12) {
-          isNearDup = true;
-          break;
-        }
-      }
-    }
-    if (isNearDup) continue;
-
-    const entry = {
-      id: `mem_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-      text: clean,
-      createdAt: new Date().toISOString(),
-    };
-    state.memories.push(entry);
-    existingKeys.add(norm);
-    added.push(entry);
+  const res = applyEnduringMemories(state.memories, candidates, { maxMemories: MAX_MEMORIES });
+  state.memories = res.memories;
+  if (res.added.length > 0 || res.updated.length > 0) {
+    saveMemoriesToStorage();
   }
-
-  if (state.memories.length > MAX_MEMORIES) {
-    state.memories = state.memories.slice(-MAX_MEMORIES);
-  }
-  if (added.length > 0) saveMemoriesToStorage();
-  return added;
+  return [...res.added, ...res.updated];
 }
 
 export function removeMemoryById(id) {
@@ -448,65 +421,71 @@ export function removeMemoryById(id) {
   return false;
 }
 
-export function extractOfflineMemories(userText) {
-  const text = String(userText || '').trim();
-  if (!text) return [];
-  const found = [];
+export function executeGranularResetState({ scope = 'current', targets = {} } = {}) {
+  const plan = buildResetScopePlan({ scope, targets });
+  if (!plan.hasAnyTarget) return { plan, affectedCharacterIds: [] };
 
-  const nameMatch = text.match(/\b(?:my name is|call me|nama(?:ku| saya))\s+([A-Za-z][A-Za-z' -]{1,24}?)(?=[.,!?]|$|\s+(?:and|dan|but|tapi|i'm|i am|from|studying))/i);
-  if (nameMatch?.[1]) {
-    found.push(`User's name is ${nameMatch[1].trim()}`);
+  syncActiveCharacterRecord();
+  const activeId = getActiveCharacterId();
+  const targetIds = plan.scope === 'all' ? Object.keys(state.characters) : [activeId];
+
+  if (plan.isFullGlobalReset) {
+    storageRemove(CHARACTERS_STORAGE_KEY);
+    storageRemove(SESSION_STORAGE_KEY);
+    storageRemove(MEMORY_STORAGE_KEY);
+    const freshAlice = createCharacterRecord({ id: 'alice', name: 'Alice', isDefault: true });
+    state.characters = { alice: freshAlice };
+    state.activeCharacterId = 'alice';
+    hydrateLiveStateFromCharacterRecord('alice');
+    state.recentOfflineOpeners = [];
+    saveAllCharactersToStorage();
+    saveSessionState();
+    saveMemoriesToStorage();
+    return { plan, affectedCharacterIds: targetIds };
   }
 
-  const rememberMatch = text.match(/\b(?:remember(?:\s+that)?|ingat(?:\s+kalau)?)\s+([^.!?\n]{4,110})/i);
-  if (rememberMatch?.[1]) {
-    found.push(rememberMatch[1].trim());
-  }
-
-  const majorMatch = text.match(/\b(?:i(?:'m| am)\s+studying|my major is|aku\s+kuliah|jurusan(?:ku| saya))\s+([^.!?\n]{3,60})/i);
-  if (majorMatch?.[1]) {
-    found.push(`Studying ${majorMatch[1].trim()}`);
-  }
-
-  return found.slice(0, 2);
-}
-
-export function formatTimeAway(isoTimestamp, nowMs = Date.now()) {
-  if (!isoTimestamp) return '';
-  const thenMs = Date.parse(isoTimestamp);
-  if (!Number.isFinite(thenMs)) return '';
-  const diffMin = Math.floor((nowMs - thenMs) / 60000);
-  if (diffMin < 5) return '';
-  if (diffMin < 60) return `${diffMin} minutes ago`;
-  const diffHr = Math.floor(diffMin / 60);
-  if (diffHr < 24) return `${diffHr} hour${diffHr === 1 ? '' : 's'} ago`;
-  const diffDays = Math.floor(diffHr / 24);
-  return `${diffDays} day${diffDays === 1 ? '' : 's'} ago`;
-}
-
-export function selectRelevantMemories(userText = '', limit = MAX_MEMORIES, memories = state.memories) {
-  if (!Array.isArray(memories) || memories.length === 0) return [];
-  if (memories.length <= limit) return memories.slice(-limit);
-  const qTokens = new Set(
-    String(userText || '')
-      .toLowerCase()
-      .split(/[^a-z0-9]+/)
-      .filter((w) => w.length >= 3)
-  );
-  const scored = memories.map((m, idx) => {
-    const text = String(m?.text || '');
-    const words = text.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 3);
-    let score = 0;
-    if (/user(?:'s)?\s+name\s+is/i.test(text)) score += 3;
-    for (const w of words) {
-      if (qTokens.has(w)) score += 2;
+  for (const cid of targetIds) {
+    const rec = state.characters[cid];
+    if (!rec) continue;
+    const defSess = createDefaultSessionSlice();
+    if (plan.chat) {
+      rec.session.chatLog = [];
+      rec.session.chatHistory = [];
+      if (cid === activeId) {
+        state.chatLog = [];
+        state.chatHistory = [];
+        state.recentOfflineOpeners = [];
+      }
     }
-    // Mild recency tiebreaker
-    score += (idx / Math.max(1, memories.length)) * 0.5;
-    return { m, score, idx };
-  });
-  scored.sort((a, b) => b.score - a.score || b.idx - a.idx);
-  return scored.slice(0, limit).map((s) => s.m);
+    if (plan.memories) {
+      rec.memory = { enabled: Boolean(rec.memory?.enabled ?? true), items: [] };
+      if (cid === activeId) state.memories = [];
+      if (cid === 'alice' || plan.scope === 'all') storageRemove(MEMORY_STORAGE_KEY);
+    }
+    if (plan.mood) {
+      rec.affective = createInitialAffectiveState(rec.profile);
+      if (cid === activeId) {
+        state.affective = rec.affective;
+        appHooks.onAffectiveStateChanged?.(state.affective);
+      }
+    }
+    if (plan.room) {
+      const roomKeys = [
+        'mode', 'outfit', 'expression', 'cameraPreset', 'lampOn', 'fairyOn',
+        'userToggledLamp', 'userToggledFairy', 'rainMode', 'autoSchedule', 'lastAutoSlotId',
+      ];
+      for (const k of roomKeys) rec.session[k] = defSess[k];
+      if (cid === activeId) {
+        for (const k of roomKeys) state[k] = defSess[k];
+        state.preSelfieCameraPreset = defSess.cameraPreset;
+      }
+    }
+  }
+
+  saveAllCharactersToStorage();
+  saveSessionState();
+  saveMemoriesToStorage();
+  return { plan, affectedCharacterIds: targetIds };
 }
 
 export function buildMemoryPromptBlock(nowMs = Date.now(), { maxItems = MAX_MEMORIES, userText = '' } = {}) {
@@ -585,6 +564,7 @@ export function migrateSessionPayload(rawSess = {}) {
     voiceVolume: Number.isFinite(Number(s.voiceVolume)) ? Math.min(1.0, Math.max(0.1, Number(s.voiceVolume))) : defaults.voiceVolume,
     foleyVolume: Number.isFinite(Number(s.foleyVolume)) ? Math.min(1.0, Math.max(0.0, Number(s.foleyVolume))) : defaults.foleyVolume,
     lofiChannel: normalizeLofiChannel(s.lofiChannel),
+    allowOfflinePersistence: typeof s.allowOfflinePersistence === 'boolean' ? s.allowOfflinePersistence : defaults.allowOfflinePersistence,
   };
 }
 
@@ -617,6 +597,7 @@ export function applySessionData(sess) {
   state.voiceVolume = migrated.voiceVolume;
   state.foleyVolume = migrated.foleyVolume;
   state.lofiChannel = migrated.lofiChannel;
+  state.allowOfflinePersistence = Boolean(migrated.allowOfflinePersistence);
   if (['signature', 'primary', 'mild', 'intense', 'dyad', 'all'].includes(migrated.wheelFilter)) {
     state.wheelFilter = migrated.wheelFilter;
   }
