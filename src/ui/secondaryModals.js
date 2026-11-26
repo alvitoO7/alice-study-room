@@ -477,7 +477,7 @@ export function buildSecondaryModalsMarkup() {
         <textarea id="pack-card-code-textarea" rows="2" readonly spellcheck="false" aria-label="Portrait Pack ALICEPACK1 code" class="w-full bg-black/35 border border-white/15 rounded-xl p-2 text-xs font-mono text-amber-50/90"></textarea>
         <div id="pack-card-parts" class="hidden w-full flex flex-wrap gap-1.5"></div>
         <div class="w-full grid grid-cols-3 gap-1.5">
-          <button id="btn-copy-pack-code" type="button" class="tap-btn py-2 px-2 rounded-xl bg-emerald-500/30 border border-emerald-300/45 text-xs font-semibold text-emerald-100">📋 Copy Pack</button>
+          <button id="btn-copy-pack-code" type="button" class="tap-btn py-2 px-2 rounded-xl bg-emerald-500/30 border border-emerald-300/45 text-xs font-semibold text-emerald-100">📋 Copy Full Pack (1-Tap APK / PC)</button>
           <button id="btn-download-pack-zip" type="button" class="tap-btn py-2 px-2 rounded-xl bg-rose-500/25 border border-rose-300/40 text-xs font-semibold text-rose-100">⬇ Save .zip</button>
           <button id="btn-share-pack-card" type="button" class="tap-btn py-2 px-2 rounded-xl bg-white/10 border border-white/15 text-xs font-semibold text-amber-50">📤 Share</button>
         </div>

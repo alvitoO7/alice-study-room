@@ -328,7 +328,9 @@ export function encodePackClipboardText(zipBytes) {
   return CLIPBOARD_PREFIX + bytesToBase64(zipBytes);
 }
 
-export function splitPackClipboardText(text, maxChars = 48000) {
+const GBOARD_TRUNCATION_MSG = 'Gboard truncated paste at 20,000 chars — tap 📥 Paste Pack directly in the APK, long-press → Android Paste, or use Gboard Parts!';
+
+export function splitPackClipboardText(text, maxChars = 18000) {
   const raw = String(text || '').trim();
   if (raw.length <= maxChars) return [raw];
   const body = raw.startsWith(CLIPBOARD_PREFIX) ? raw.slice(CLIPBOARD_PREFIX.length) : raw;
@@ -350,6 +352,15 @@ export function resetPendingPackParts() {
   pendingPackParts.clear();
 }
 
+function assertNotGboardTruncated(raw) {
+  const lines = String(raw || '').split(/[\r\n]+/).map((l) => l.trim()).filter(Boolean);
+  for (const line of lines) {
+    if (line.length === 20000 && (/^ALICEPACK1:/i.test(line) || /^ALICEPACK1P:/i.test(line))) {
+      throw new Error(GBOARD_TRUNCATION_MSG);
+    }
+  }
+}
+
 function parseMultiPartSegments(raw) {
   const segments = String(raw || '').split(/(?=ALICEPACK1P:)/i);
   const parsed = [];
@@ -369,6 +380,7 @@ function parseMultiPartSegments(raw) {
 
 export function ingestPackClipboardText(rawText) {
   const raw = String(rawText || '').trim();
+  assertNotGboardTruncated(raw);
   if (raw.startsWith(CLIPBOARD_PREFIX)) {
     return { complete: true, zipBytes: base64ToBytes(raw.slice(CLIPBOARD_PREFIX.length)) };
   }
@@ -411,6 +423,7 @@ export function ingestPackClipboardText(rawText) {
 
 export function decodePackClipboardText(text) {
   const raw = String(text || '').trim();
+  assertNotGboardTruncated(raw);
   if (raw.startsWith(CLIPBOARD_PREFIX)) {
     return base64ToBytes(raw.slice(CLIPBOARD_PREFIX.length));
   }

@@ -308,6 +308,11 @@ export function bindSettingsAndBackupEvents() {
 
   const copyTextWithFallback = async (value, visibleTextarea = null) => {
     const str = String(value || '');
+    if (window.AndroidBridge && typeof window.AndroidBridge.setClipboardText === 'function') {
+      try {
+        if (window.AndroidBridge.setClipboardText('AliceStudyRoom', str)) return true;
+      } catch (_) {}
+    }
     let copied = false;
     // 1. Synchronous non-hidden selection copy FIRST inside user gesture (never select inside display:none!)
     try {
@@ -633,18 +638,18 @@ export function bindSettingsAndBackupEvents() {
       lastPackBundle.cardFilename = card.filename;
       if (packCardImg) packCardImg.src = card.cardDataUrl;
       const copyPackCodeBtn = document.getElementById('btn-copy-pack-code');
-      const parts = splitPackClipboardText(card.clipboardCode, 48000);
-      if (packCardCodeTextarea) packCardCodeTextarea.value = parts.length > 1 ? parts[0] : card.clipboardCode;
+      const parts = splitPackClipboardText(card.clipboardCode, 18000);
+      if (packCardCodeTextarea) packCardCodeTextarea.value = card.clipboardCode;
+      copyPackCodeBtn?.classList.remove('hidden');
       if (packCardPartsEl) {
         packCardPartsEl.innerHTML = '';
         if (parts.length > 1) {
-          copyPackCodeBtn?.classList.add('hidden');
           packCardPartsEl.classList.remove('hidden');
           parts.forEach((partStr, idx) => {
             const pBtn = document.createElement('button');
             pBtn.type = 'button';
             pBtn.className = 'tap-btn px-2.5 py-1.5 rounded-lg bg-emerald-500/20 border border-emerald-300/35 text-xs font-semibold text-emerald-100';
-            pBtn.textContent = `📋 Copy Part ${idx + 1}/${parts.length}`;
+            pBtn.textContent = `📋 Gboard Part ${idx + 1}/${parts.length}`;
             pBtn.addEventListener('click', async () => {
               const ok = await copyTextWithFallback(partStr, packCardCodeTextarea);
               audioEngine.playClick(760);
@@ -654,7 +659,6 @@ export function bindSettingsAndBackupEvents() {
             packCardPartsEl.appendChild(pBtn);
           });
         } else {
-          copyPackCodeBtn?.classList.remove('hidden');
           packCardPartsEl.classList.add('hidden');
         }
       }
@@ -663,7 +667,7 @@ export function bindSettingsAndBackupEvents() {
       }
       if (packCardSub) {
         packCardSub.textContent = parts.length > 1
-          ? `${built.manifest.characterName} · ${built.manifest.poseCount} poses · Copy all ${parts.length} Parts or Save .zip`
+          ? `${built.manifest.characterName} · ${built.manifest.poseCount} poses · 1-Tap Copy Full Pack (APK/PC) or ${parts.length} Gboard Parts`
           : `${built.manifest.characterName} · ${built.manifest.poseCount} poses · Save .zip, Card, or Copy Pack`;
       }
       packCardModal?.classList.remove('hidden');
@@ -759,13 +763,21 @@ export function bindSettingsAndBackupEvents() {
     packPastePanel?.classList.remove('hidden');
     packPasteTextarea?.focus();
     try {
-      const clipText = navigator.clipboard?.readText ? await navigator.clipboard.readText() : '';
+      const nativeClip = (window.AndroidBridge && typeof window.AndroidBridge.getClipboardText === 'function')
+        ? window.AndroidBridge.getClipboardText()
+        : '';
+      const clipText = nativeClip || (navigator.clipboard?.readText ? await navigator.clipboard.readText() : '');
       const trimmed = (clipText || '').trim();
       if (trimmed.startsWith('ALICEPACK1:') || trimmed.startsWith('ALICEPACK1P:')) {
         await handlePackTextIngest(trimmed);
         return;
       }
-    } catch (_) {}
+    } catch (err) {
+      if (err?.message) {
+        showToast(`Pack paste failed: ${err.message}`);
+        return;
+      }
+    }
     showToast('Paste ALICEPACK1 text or a Pack Card PNG below');
   });
 

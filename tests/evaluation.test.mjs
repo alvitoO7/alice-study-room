@@ -308,6 +308,8 @@ function loadRealAppHelpers({
       splitPackClipboardText,
       ingestPackClipboardText,
       resetPendingPackParts,
+      createKeyboardOrbitState,
+      resetKeyboardOrbitVelocity,
       utf8ToBase64,
       detectAndUnpackPortraitContainer,
       sanitizeZipEntryName,
@@ -2773,10 +2775,10 @@ test('AbyssalLoFiAudioEngine uses cozy 0.7-1.0s dorm reverb, 5-8% voice wet, dec
   if (audio.rainStopTimer) clearTimeout(audio.rainStopTimer);
 });
 
-test('Milestone 4b Finish (v2.9.1-beta.3 / vc27), extracted app.css, Milestones 1-8 docs & <1,200-line acyclic module graph', () => {
+test('Milestone 4b Finish (v2.9.1-beta.4 / vc28), extracted app.css, Milestones 1-8 docs & <1,200-line acyclic module graph', () => {
   // 1. Exact versioned build files exist
-  assert.equal(path.basename(distHtmlPath), 'alice_study_room_v2.9.1-beta.3.html');
-  assert.equal(path.basename(distApkPath), 'AliceStudyRoom-v2.9.1-beta.3-vc27.apk');
+  assert.equal(path.basename(distHtmlPath), 'alice_study_room_v2.9.1-beta.4.html');
+  assert.equal(path.basename(distApkPath), 'AliceStudyRoom-v2.9.1-beta.4-vc28.apk');
   assert.ok(fs.existsSync(distHtmlPath), 'versioned single-file HTML must exist');
   assert.ok(fs.existsSync(distApkPath), 'versioned signed APK must exist');
 
@@ -4130,13 +4132,13 @@ test('v2.9.1-beta.2: off-center #portrait-loader, landmark invariance against wa
 test('v2.9.1-beta.3: deterministic 48k pack split, zero-newline concatenation, stateful ingestPackClipboardText & Reference Photo install', () => {
   const { exports: ex } = loadRealAppHelpers();
 
-  // 1. Default maxChars is 48,000 and packId is deterministic across calls
+  // 1. Explicit 48,000-char split and deterministic packId across calls
   const sampleBytes = new Uint8Array(42000);
   for (let i = 0; i < sampleBytes.length; i++) sampleBytes[i] = (i * 31) & 0xff;
   const clip = ex.encodePackClipboardText(sampleBytes);
-  const partsA = Array.from(ex.splitPackClipboardText(clip));
-  const partsB = Array.from(ex.splitPackClipboardText(clip));
-  assert.ok(partsA.length >= 2, `56k char clip splits into >=2 parts under 48k default (got ${partsA.length})`);
+  const partsA = Array.from(ex.splitPackClipboardText(clip, 48000));
+  const partsB = Array.from(ex.splitPackClipboardText(clip, 48000));
+  assert.ok(partsA.length >= 2, `56k char clip splits into >=2 parts under 48k limit (got ${partsA.length})`);
   assert.ok(partsA.every((p) => p.length <= 48000), 'every part <= 48,000 chars');
   assert.deepEqual(partsA, partsB, 'packId and parts are deterministic across repeated calls');
 
@@ -4168,6 +4170,60 @@ test('v2.9.1-beta.3: deterministic 48k pack split, zero-newline concatenation, s
   assert.ok(bridgeSrc.includes("charId !== 'alice'"), 'importPortraitPackFromSource installs base photo onto custom companions');
   assert.ok(bridgeSrc.includes('appHooks.updateReferenceUI?.()'), 'importPortraitPackFromSource refreshes Reference UI');
   assert.ok(publicHtml.includes('id="pack-paste-status"'), 'public/index.html includes #pack-paste-status');
+});
+
+test('v2.9.1-beta.4: 18k Gboard-safe pack parts, 20k truncation guard, AndroidBridge clipboard & single-press Key R camera reset', () => {
+  const { exports: ex } = loadRealAppHelpers();
+
+  // 1. Default splitPackClipboardText maxChars is 18,000 (< Gboard 20,000-char chip limit) with deterministic packId
+  const sampleBytes = new Uint8Array(42000);
+  for (let i = 0; i < sampleBytes.length; i++) sampleBytes[i] = (i * 19 + 7) & 0xff;
+  const clip = ex.encodePackClipboardText(sampleBytes);
+  const partsA = Array.from(ex.splitPackClipboardText(clip));
+  const partsB = Array.from(ex.splitPackClipboardText(clip));
+  assert.ok(partsA.length >= 3, `56k char clip splits into >=3 parts under 18k default (got ${partsA.length})`);
+  assert.ok(partsA.every((p) => p.length <= 18000), 'every default part <= 18,000 chars');
+  assert.deepEqual(partsA, partsB, '18k parts and packId remain deterministic');
+
+  ex.resetPendingPackParts();
+  let finalRes = null;
+  for (const part of partsA) finalRes = ex.ingestPackClipboardText(part);
+  assert.equal(finalRes?.complete, true);
+  assert.deepEqual(Array.from(finalRes.zipBytes), Array.from(sampleBytes));
+
+  // 2. Exact 20,000-char Gboard paste truncation throws actionable error
+  const truncSingle = `ALICEPACK1:${'A'.repeat(20000 - 'ALICEPACK1:'.length)}`;
+  assert.equal(truncSingle.length, 20000);
+  assert.throws(() => ex.decodePackClipboardText(truncSingle), /Gboard truncated paste at 20,000 chars/);
+  const truncPart = `ALICEPACK1P:deadbeef:1/3:${'B'.repeat(20000 - 'ALICEPACK1P:deadbeef:1/3:'.length)}`;
+  assert.equal(truncPart.length, 20000);
+  assert.throws(() => ex.ingestPackClipboardText(truncPart), /Gboard truncated paste at 20,000 chars/);
+
+  // 3. Native AndroidBridge clipboard methods + JS preference for AndroidBridge.getClipboardText()
+  const mainActivitySrc = fs.readFileSync(path.join(rootDir, 'android', 'java', 'com', 'alicestudyroom', 'app', 'MainActivity.java'), 'utf8');
+  assert.ok(mainActivitySrc.includes('public String getClipboardText()'), 'MainActivity exposes AndroidBridge.getClipboardText()');
+  assert.ok(mainActivitySrc.includes('public boolean setClipboardText(String label, String text)'), 'MainActivity exposes AndroidBridge.setClipboardText()');
+  const bindingsSrc = fs.readFileSync(path.join(rootDir, 'src', 'ui', 'settingsAndBackupBindings.js'), 'utf8');
+  assert.ok(bindingsSrc.includes('window.AndroidBridge.getClipboardText()'), 'pastePackBtn reads AndroidBridge.getClipboardText() first');
+  assert.ok(bindingsSrc.includes('window.AndroidBridge.setClipboardText('), 'copyTextWithFallback uses AndroidBridge.setClipboardText() first');
+
+  // 4. Single-press Key R camera reset clears keyboard orbit velocities and targets desk
+  const orbitState = ex.createKeyboardOrbitState();
+  orbitState.heldKeys.add('left');
+  orbitState.heldKeys.add('zoomIn');
+  orbitState.velAzimuth = 0.9;
+  orbitState.velPolar = -0.4;
+  orbitState.velZoom = 0.3;
+  ex.resetKeyboardOrbitVelocity(orbitState);
+  assert.equal(orbitState.heldKeys.size, 0, 'heldKeys cleared');
+  assert.equal(orbitState.velAzimuth, 0, 'velAzimuth zeroed');
+  assert.equal(orbitState.velPolar, 0, 'velPolar zeroed');
+  assert.equal(orbitState.velZoom, 0, 'velZoom zeroed');
+
+  const sceneSrc = fs.readFileSync(path.join(rootDir, 'src', 'scene', 'studyRoomV2.js'), 'utf8');
+  assert.ok(sceneSrc.includes('resetKeyboardOrbitVelocity(keyboardOrbit)'), 'transitionCamera clears keyboard orbit velocity');
+  assert.ok(/else if \(!camAnim\.active\)\s*\{\s*controls\.update\(\);/.test(sceneSrc), 'controls.update() skipped while camAnim.active');
+  assert.ok(/function resetCameraToDefault\(\)[\s\S]*transitionCamera\('desk'/.test(sceneSrc), 'resetCameraToDefault() targets desk');
 });
 
 

@@ -5,8 +5,10 @@ import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.ContentResolver;
 import android.content.ContentValues;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
@@ -541,6 +543,51 @@ public class MainActivity extends Activity {
                     notifyNativeSave(false, "⚠️ Could not save Portrait Pack .zip");
                 }
             });
+        }
+
+        @JavascriptInterface
+        public String getClipboardText() {
+            try {
+                final java.util.concurrent.FutureTask<String> task = new java.util.concurrent.FutureTask<>(() -> {
+                    ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                    if (cm == null || !cm.hasPrimaryClip()) return "";
+                    ClipData clip = cm.getPrimaryClip();
+                    if (clip == null || clip.getItemCount() == 0) return "";
+                    CharSequence text = clip.getItemAt(0).coerceToText(MainActivity.this);
+                    return text != null ? text.toString() : "";
+                });
+                if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+                    task.run();
+                } else {
+                    runOnUiThread(task);
+                }
+                String res = task.get(1500, java.util.concurrent.TimeUnit.MILLISECONDS);
+                return res != null ? res : "";
+            } catch (Exception e) {
+                return "";
+            }
+        }
+
+        @JavascriptInterface
+        public boolean setClipboardText(String label, String text) {
+            try {
+                final String safeLabel = (label == null || label.trim().isEmpty()) ? "AliceStudyRoom" : label.trim();
+                final String safeText = text != null ? text : "";
+                final java.util.concurrent.FutureTask<Boolean> task = new java.util.concurrent.FutureTask<>(() -> {
+                    ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                    if (cm == null) return false;
+                    cm.setPrimaryClip(ClipData.newPlainText(safeLabel, safeText));
+                    return true;
+                });
+                if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+                    task.run();
+                } else {
+                    runOnUiThread(task);
+                }
+                return Boolean.TRUE.equals(task.get(1500, java.util.concurrent.TimeUnit.MILLISECONDS));
+            } catch (Exception e) {
+                return false;
+            }
         }
     }
 

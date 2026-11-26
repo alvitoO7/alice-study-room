@@ -50,6 +50,10 @@ export function clearOrbitActionKeys(orbitState) {
   orbitState.velZoom = 0;
 }
 
+export function resetKeyboardOrbitVelocity(orbitState) {
+  clearOrbitActionKeys(orbitState);
+}
+
 export function stepKeyboardOrbitState(orbitState, dt = 1 / 60) {
   if (!orbitState?.heldKeys) return { active: false, dAzimuth: 0, dPolar: 0, dZoom: 0 };
   const safeDt = Math.max(0.001, Math.min(0.05, Number(dt) || 1 / 60));
