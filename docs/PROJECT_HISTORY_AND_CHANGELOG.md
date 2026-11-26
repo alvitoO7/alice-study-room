@@ -156,7 +156,10 @@ Before writing new features, the original `v1.0.0` prototype was audited statica
 | **`v2.5.0–2.5.3`** | `10–11` | Expanded multi-line rich-text chat (`**bold**`, `*italic*`, `~~strike~~`, `` `code` ``), physical 3D Wall Clock & Calendar station, feathered window sunbeam, and automated weekly schedule | `16 / 16` |
 | **`v2.6.0`** | `12` | 13-clip bundled Voice Pack mapped across 37 emotion slots + custom Voice Pack Studio, shoulder-locked `1:1` portrait normalization, outpainted `happy` portraits, and mobile landscape mode | `19 / 19` |
 | **`v2.6.1`** | `13` | Portable Memory/Session JSON Export & Import (File + Canvas-safe Copy/Paste) + native Gemini Canvas-only HTML mode (`data-canvas-only="true"`) | `20 / 20` |
-| **`v2.6.2`** | `14` *(Current)* | Universal side-by-side landscape layout extended to all landscape viewports (PC monitors, tablets, and mobile phones) | `20 / 20` |
+| **`v2.6.2`** | `14` | Universal side-by-side landscape layout extended to all landscape viewports (PC monitors, tablets, and mobile phones) | `20 / 20` |
+| **`v2.7.0–v2.8.1`** | `15–21` | Milestone 2 & 3: 37-Mood VAD/Plutchik affective core, 1-photo custom companions, enclosed Abyssal 3D room, 10/10 Window Sky & Rain shader, Single-MSAA HDR composer, dorm reverb, and landscape canvas resize fix | `39 / 39` |
+| **`v2.9.0`** | `24` | Milestone 4a: `<1,200`-line UI/CSS modularization, 3-tab Settings hub, Auto/Lite/Balanced/Ultra presets, `Key H` Telemetry HUD, 4-bus Audio Mixer, continuous free-drag chat capsule, and smooth `rAF`/`dt` desktop orbit | `42 / 42` |
+| **`v2.9.1`** | `30` *(Current)* | Milestone 4b: Enduring auto-memories + EN/ID self-intro safety net, opt-in offline persistence, granular Reset checklist, tuned `love` dyad, `.zip`/PNG Card/`ALICEPACK1` outfit-scoped 2-dropdown export modal + `AndroidBridge` clipboard, unified HTML/APK AI Settings (`data-canvas-fallback`), decoupled Image Provider, slot-first companions, and smooth `OrbitControls.update()` transitions | `54 / 54` |
 
 ---
 
