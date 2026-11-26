@@ -84,8 +84,9 @@
 | **Milestone 3** (`v2.8.0` + Hotfix `v2.8.1`) | Abyssal 3D Room, Shaders, Audio Engine & Landscape Resize Fix | ✅ Merged on `main`, tagged `v2.8.0` & `v2.8.1` (`vc21`) |
 | **Milestone 4a** (`v2.9.0`) | UI Modularization, Settings IA, Quality Presets, Volume Mixer & Controls (`refactor/settings-ia`) | ✅ Merged on `main`, tagged `v2.9.0` (`vc24`) |
 | **Milestone 4b** (`v2.9.1`) | Memory/Reset, `.zip` & `data:` Bridge, Unified HTML/APK AI Settings, Decoupled Image Gen & Slot-First Companions (`feat/memory-reset-zip-bridge`) | ✅ Merged on `main`, tagged `v2.9.1` (`vc30`) |
-| **Milestone 4c** (`v2.9.2`) | Universal Draggable Sheets, Shortcuts/Quick Guide, Desk Tuck, Fluffy Steam, Adaptive Icon & 2-Tap Props (`feat/room-sheet-icon-polish`) | 🔜 Next Up *(Pre-Milestone Review Required)* |
-| **Milestone 5a** (`v2.10.0`) | Character Studio v2: Manual Pack Uploads, `outfits[]` CRUD & Bio Card (`feat/character-studio-v2`) | ⏳ Queued |
+| **Milestone 4c** (`v2.9.2`) | Universal Draggable Sheets, HUD De-Duplication, Slider Reset, Shortcuts/Quick Guide, Desk Tuck, Fluffy Steam, Adaptive Icon & 2-Tap Props (`feat/room-sheet-icon-polish`) | 🔜 Next Up *(Pre-Milestone Review Complete — Ready to Branch)* |
+| **Milestone 4d** (`v2.9.3`) | Legacy-Phone `Lite` Fill-Rate Mode, Desktop `Auto` Tier Step-Down & Optional `30 FPS` Idle Pacing (`feat/perf-lite-fillrate-pacing`) | ⏳ Queued |
+| **Milestone 5a** (`v2.10.0`) | Character Studio v2: Chroma-Key & Pose Restraint, Manual Pack Uploads, `outfits[]` CRUD & Bio Card (`feat/character-studio-v2`) | ⏳ Queued |
 | **Milestone 5b** (`v2.10.1`) | Golden Hour / Robust Time System, Generic Schedule & Photo Mode (`feat/time-schedule-photo-mode`) | ⏳ Queued |
 | **Milestone 6** (`v2.11.0`) | Voice Library/TTS, Living Companion, Pomodoro & Guided Check-Ins (`feat/voice-living-pomodoro`) | ⏳ Queued |
 | **Milestone 7** (`v3.0.0`) | Room v2 (Door/Balcony), Multi-Spot Anchors & Affinity (`feat/room-v2-multispot-affinity`) | ⏳ Queued |

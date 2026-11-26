@@ -95,23 +95,41 @@
 
 ---
 
-## Milestone 4c (`v2.9.2`) — `feat/room-sheet-icon-polish` *(Queued · Pre-Milestone Review Required)*
+## Milestone 4c (`v2.9.2`) — `feat/room-sheet-icon-polish` *(Pre-Milestone Review Complete · Ready to Branch)*
 
+- [ ] **[P0 - Guardrail Prep (Step 0)] Extract `src/scene/scenePropsAndVisuals.js` (`< 1,200`-Line Headroom)**
+  - Extract ~230+ lines of scene prop/visual helpers (wall clock/calendar updates, lamp/fairy/radio light visuals, steam/emotion particle triggers, interactable hit resolution) out of `src/scene/studyRoomV2.js` (`1,194` → `~960` lines), and keep `settingsAndBackupBindings.js` / `statePersistence.js` / `abyssalLoFiAudio.js` safely `< 1,200` lines by placing new sheet/shortcut/slider bindings in `src/ui/sheetAndShortcutBindings.js` or `src/ui/secondaryModals.js`.
 - [ ] **[P2 - Sheet UX] Universal Draggable Bottom/Side Sheets**
-  - Extract `#chat-drag-handle`'s `rAF` free-drag + tap-to-cycle resize behavior into a shared `bindResizableSheet()` helper so **all** non-modal sheets (`Chat`, `Character`, and `Room`) resize dynamically in portrait & landscape.
-- [ ] **[P2 - Desktop & Onboarding UX] Expanded Desktop Keyboard Shortcuts + End-User Quick Guide**
-  - Add non-conflicting shortcuts (`P` Selfie + `Space` shutter, `C` Chat / `/` focus input, `K` Character, `O` Room, `,` Settings, `L` Lamp, `F` Fairy Lights, `N` Rain, `V` Voice mute, `?` Quick Guide) paired with a dismissible first-run / `?` **End-User Quick Guide** card covering controls & hidden prop interactions.
-- [ ] **[P2 - Staging Polish] Waist/Abdomen Desk Tuck + Chair & Close-Up/Orbit Camera Framing**
-  - Soft bottom-edge portrait feathering + desk tuck + desk chair clearance + `Close-Up`/orbit camera framing polish (verified in **both** portrait and universal side-by-side landscape modes).
+  - Generalize `#chat-drag-handle`'s `rAF` free-drag + tap-to-cycle resize behavior (`src/ui/chatSheetLayout.js`) into a shared `bindResizableSheet()` helper so **all** non-modal sheets (`Chat`, `Character`, and `Room`) resize dynamically and persist sizes cleanly in portrait & universal side-by-side landscape.
+- [ ] **[P2 - HUD & Studio UX] HUD De-Duplication, Top-Left Quick Guide / Companion Pill & Slider Double-Tap Reset**
+  - Unify `📸` Camera/Selfie exclusively under `#bottom-nav` (removing duplicate `#btn-top-selfie` while **keeping** `#btn-top-mode` `🌙/☀️/🌤️` quick time-cycle button in `#top-hud`).
+  - Rewire `#btn-top-identity` (top-left pill) to open the **`?` Quick Guide & Companion Status** modal (with quick active-companion switcher pills + controls/prop cheat-sheet) instead of duplicating the bottom `Character` tab.
+  - Update `#btn-clear-ref` on custom companions to **`Remove Photo`** (clearing only that custom slot's reference photo back to photo-less Appearance mode rather than switching active character back to Alice).
+  - Add delegated double-tap / `dblclick` reset on every `<input type="range" data-default>` slider (Audio 4-bus mixer, AI temp/tokens, and Cutout/2.5D fine-tune sliders).
+- [ ] **[P2 - Desktop & Onboarding UX] Expanded Desktop Keyboard Shortcuts + `?` End-User Quick Guide**
+  - Add non-conflicting shortcuts (`P` Selfie + `Space` shutter, `C` Chat / `/` focus input, `K` Character, `O` Room, `,` Settings, `L` Lamp, `F` Fairy Lights, `N` Rain, `V` Voice mute, `?` Quick Guide — strictly suppressed inside inputs/textareas and open modals unless closing/navigating) paired with a dismissible first-run / `?` **End-User Quick Guide & Companion Status** modal (`max-h-[85dvh] flex flex-col`).
+- [ ] **[P2 - Staging Polish] Waist/Abdomen Desk Tuck + Chair & `Close-Up`/Orbit Camera Framing**
+  - Soft bottom-edge portrait feathering (`src/shaders/alice25DShader.js`) + natural waist/abdomen desk tuck + ergonomic chair backrest clearance + `Close-Up`/orbit camera framing polish (verified in **both** portrait and universal side-by-side landscape modes).
 - [ ] **[P2 - Visual Polish] Pre-Abyssal Fluffy Coffee Steam**
-  - Restore the soft fluffy radial-cloud mug steam look & billowing tap-puff using a zero-GC pre-allocated cloud texture/pool.
-- [ ] **[P2 - Mobile Polish & Study Prep] Android Adaptive Icon + 2-Tap Laptop & Book Framework**
-  - Fix Samsung One UI squircle crop with a neutral cozy study-room Adaptive Icon emblem, and replace simple Laptop/Book voice stubs with a clean 2-tap interaction framework ready for Milestone 6 Pomodoro wiring.
+  - Restore the soft fluffy radial-cloud mug steam look & billowing tap-puff (`src/shaders/atmosphereShaders.js`) strictly above the `0.902` mug rim using a zero-GC pre-allocated cloud shader/texture pool.
+- [ ] **[P2 - Mobile Polish & Study Prep] Android Adaptive Icon + 2-Tap Laptop & Notebook Framework**
+  - Fix Samsung One UI squircle crop with a `72dp` safe-zone cozy study-room Adaptive Icon emblem across `android/res/mipmap-*`, and replace combined Laptop/Notebook stubs with a distinct, unit-tested 2-tap interaction framework (`'laptop'` vs. `'notebook'`, `450 ms` ghost-click guard) ready for Milestone 6 Pomodoro & Study Log wiring.
+
+---
+
+## Milestone 4d (`v2.9.3`) — `feat/perf-lite-fillrate-pacing` *(Queued · Pre-Milestone Review Required)*
+
+- [ ] **[P1 - Legacy Mobile GPU] True Legacy-Phone `Lite` Fill-Rate Mode**
+  - Validated against 2017 Samsung Galaxy A5 (`Mali-T830`, `< 300 MB` RAM yet fragment-shader bound): add `body.gfx-lite` (`backdrop-filter: none`), disable shadow maps + 3 secondary `PointLight`s in `Lite`, reduce `windowSky` FBM octaves, and allow `0.50 MP` (`~0.65×` DPR) pixel cap on legacy mobile GPUs.
+- [ ] **[P2 - Thermal & Battery Pacing] Adaptive Desktop `Auto` Tier Step-Down + Optional `30 FPS` Idle Pacing**
+  - Step Desktop `Auto` down (`Tier 0 → Tier 1 Balanced`) when sustained `< 48 FPS` on integrated GPUs, and add optional `30 FPS` idle ambient pacing (`> 5s` no input, instant `60 FPS` wake on pointer/key/touch/`camAnim`) to save laptop/phone battery & thermals.
 
 ---
 
 ## Milestone 5a (`v2.10.0`) — `feat/character-studio-v2` *(Queued · Pre-Milestone Review Required)*
 
+- [ ] **[P1 - Cutout & Prompt Quality] Chroma-Key & Tier-Proportional Pose Restraint Upgrade**
+  - Upgrade `processPortraitCutout()` with median/quartile border chroma sampling + interior enclosed-loop green/magenta island removal + reference-background ignore instruction so runtime Face-Lock cutouts match prebuilt Alice quality, and use calm arms-down facial-first prompts for Mild/Primary moods so poses don't jump theatrically between turns.
 - [ ] **[P1 - Character Assets] Manual Multi-File Expression Pack Uploads**
   - Add manual multi-file expression pack uploads in Face Studio (filename-matched by emotion key, mirroring Voice Studio's bulk uploader) for 100% offline pre-drawn or externally generated custom packs.
 - [ ] **[P1 - Quality] Custom Outfit Profiles (`outfits[]` Schema With `palette`) & Vision Auto-Describe**
@@ -192,11 +210,6 @@
 - [ ] **[Minor - Candidate for 5a]** Add-Character Onboarding Guide + Exportable Alice Reference & Starter Prompt Kit (allow exporting default Alice's `base/reference.jpg` + `PROMPT_GUIDE.txt` / JSON template containing identity/appearance prompt, outfit chroma-key hex rules `#00FF00` vs `#FF00FF`, framing specs, and all 37 emotion filenames so creators can generate packs externally or in Canvas).
 - [ ] **[Minor]** Custom ambient audio track file loading into the Lo-Fi player (deferred from Milestone 4a).
 - [ ] **[Minor]** Revisit Music vs. Voice volume contrast once the Unified Volume Mixer (Milestone 4a) & expanded Voice Library (Milestone 6) are live.
-- [ ] **[Minor - Candidate for 4c]** Double-tap / `dblclick` any `<input type="range">` slider (`data-default`) to snap that specific slider back to its default value.
-- [ ] **[Minor - Candidate for 4c]** HUD & Menu De-Duplication Pass: unify `📸` Camera/Selfie exclusively under `#bottom-nav` (removing duplicate `#btn-top-selfie` while **keeping** `#btn-top-mode` `🌙/☀️/🌤️` quick time-cycle shortcut in `#top-hud`), clarify `#btn-top-identity` vs. bottom `Character` tab, and rename `#btn-clear-ref` to `Remove Photo` on custom companions.
-- [ ] **[Major - Candidate for 4c / 5a]** Chroma-Key & Tier-Proportional Pose Restraint Upgrade: (a) median/quartile border chroma sampling + interior enclosed-loop green/magenta island removal + reference-background ignore instruction so runtime Face-Lock cutouts match prebuilt Alice quality; (b) calm arms-down facial-first prompts for Mild/Primary moods so poses don't jump theatrically between turns.
-- [ ] **[Minor - Candidate for 4c]** Adaptive Desktop `Auto` Tier Step-Down (`Tier 0 → Tier 1 Balanced` when `< 48 FPS` on integrated GPUs) + optional `30 FPS` idle ambient pacing (`> 5s` no input, instant `60 FPS` wake on interaction) to save laptop/phone battery & thermals.
-- [ ] **[Minor - Candidate for 4c / 8]** True Legacy-Phone `Lite` Fill-Rate Mode (validated on 2017 Samsung Galaxy A5 `Mali-T830` where RAM `< 300 MB` was fine but fragment shaders choked): add `body.gfx-lite` (`backdrop-filter: none`), disable shadow maps + 3 secondary `PointLight`s in `Lite`, reduce `windowSky` FBM octaves, and allow `0.50 MP` (`~0.65×` DPR) pixel cap on legacy mobile GPUs.
 - [ ] **[Major - Candidate for 5a]** Unified Companion Bundle Import/Export (`Import / Export Companion` `.zip`/`.png Card` bundling `character.json` profile + `outfits[]` + reference photo + portraits + custom voices into 1 slot, while keeping modular Pose/Voice merge actions inside Outfit/Voice sections) + optional long-press quick-export menu on companion pills.
 - [ ] **[Major - v4+ R&D]** True free-roam open world (explicitly parked beyond Milestone 8's Connected-Node architecture).
 
