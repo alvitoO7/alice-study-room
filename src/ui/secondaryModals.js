@@ -20,6 +20,7 @@ export function buildSecondaryModalsMarkup() {
       <p class="text-xs text-amber-100/75 text-center leading-snug">
         Tap <strong>Download PNG</strong> below, or <strong>long-press the photo</strong> to save straight to your Camera Roll.
       </p>
+      <div id="selfie-save-status" role="status" aria-live="polite" class="hidden w-full px-3 py-1.5 rounded-xl bg-emerald-500/20 border border-emerald-300/35 text-xs font-medium text-emerald-100 text-center"></div>
       <div class="w-full grid grid-cols-3 gap-1.5">
         <button id="btn-retake-selfie" type="button" class="tap-btn py-2.5 rounded-xl bg-white/10 text-xs font-semibold text-amber-50">Retake</button>
         <button id="btn-preview-clean-frame" type="button" class="tap-btn py-2.5 rounded-xl bg-white/10 text-xs font-semibold text-amber-100">✨ Clean Frame</button>

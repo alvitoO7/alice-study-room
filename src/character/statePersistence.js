@@ -911,6 +911,24 @@ export function getLandscapeSheetWidthPx() {
   }).widthPx;
 }
 
+export function getPortraitSheetHeightPx() {
+  const active = state.activeSheet;
+  if (active !== 'chat' && active !== 'face' && active !== 'room') return 0;
+  const layout = getSheetLayoutState(active);
+  const winH = (typeof window !== 'undefined' ? window.innerHeight : 800) || 800;
+  const vv = typeof window !== 'undefined' ? window.visualViewport : null;
+  return calculatePortraitChatSheetLayout({
+    windowHeight: winH,
+    visualViewportHeight: vv?.height || winH,
+    visualViewportOffsetTop: vv?.offsetTop || 0,
+    chatDetent: layout.detent || 'half',
+    chatExpanded: active === 'chat' ? Boolean(state.chatExpanded) : layout.detent === 'expanded',
+    chatHeightPx: layout.heightPx,
+    chatHeightRatio: layout.heightRatio,
+    inputFocused: false,
+  }).heightPx;
+}
+
 export function computePortraitChatSheetLayout(opts = {}) {
   const hasExplicit = opts && ('chatDetent' in opts || 'chatExpanded' in opts || 'chatHeightPx' in opts || 'chatHeightRatio' in opts);
   return calculatePortraitChatSheetLayout(
@@ -927,16 +945,8 @@ export function computePortraitChatSheetLayout(opts = {}) {
 }
 
 // Unified Always-On 37-Expression Pool (5 Signature Desk Poses + 32 Plutchik Emotions)
-export function getActiveExpressionList() {
-  return ALL_EXPRESSIONS;
-}
-
+export function getActiveExpressionList() { return ALL_EXPRESSIONS; }
 export function getPackTargetExpressions(packType = 'starter') {
-  if (packType === 'full32') return PLUTCHIK_EXPRESSIONS;
-  if (packType === 'all37') return ALL_EXPRESSIONS;
-  return EXPRESSIONS; // Quick Starter (5 Signature Desk Poses)
+  return packType === 'full32' ? PLUTCHIK_EXPRESSIONS : (packType === 'all37' ? ALL_EXPRESSIONS : EXPRESSIONS);
 }
-
-export function mapExprForMode(stdKey) {
-  return EXPRESSION_MAP[stdKey] ? stdKey : 'warm';
-}
+export function mapExprForMode(stdKey) { return EXPRESSION_MAP[stdKey] ? stdKey : 'warm'; }

@@ -30,10 +30,14 @@ import {
 import { mapKeyboardEventToOrbitAction } from '../scene/keyboardOrbit.js';
 import { mountSecondaryModals } from './secondaryModals.js';
 import {
+  CHAT_DETENTS,
+  LANDSCAPE_WIDTH_PRESETS,
   RESIZABLE_SHEET_IDS,
+  resolvePortraitDetentHeights,
+  resolveLandscapeWidthBounds,
   resolveClosestChatDetent,
-  resolveNextChatDetent,
-  resolveNextLandscapePreset,
+  resolveClosestLandscapePreset,
+  resolveNextDistinctPreset,
   clampPortraitChatHeight,
   clampLandscapeChatWidth,
   calculateLandscapeChatSheetLayout,
@@ -164,6 +168,7 @@ export function bindResizableSheet({
         document.body?.style?.setProperty('--active-side-width', `${clamped.widthPx}px`);
         if (isChat) {
           document.body?.style?.setProperty('--chat-side-width', `${clamped.widthPx}px`);
+          document.body?.classList?.toggle('chat-narrow', clamped.widthPx < 340);
           if (fmtBar) {
             const showFmt = shouldShowChatFormatBar({
               sideBySide: true,
@@ -224,9 +229,12 @@ export function bindResizableSheet({
           windowWidth: window.innerWidth,
         });
         if (clamped) {
+          const closestPreset = resolveClosestLandscapePreset(clamped.widthPx, { windowWidth: window.innerWidth });
           setSheetLayoutState(sheetId, {
             widthPx: clamped.widthPx,
             widthRatio: clamped.widthRatio,
+            landscapePreset: closestPreset,
+            ...(isChat ? { expanded: closestPreset === 'wide' } : {}),
           });
         }
       } else {
@@ -242,12 +250,13 @@ export function bindResizableSheet({
             heightPx: clamped.heightPx,
             heightRatio: clamped.heightRatio,
             detent: closestDetent,
+            ...(isChat ? { expanded: closestDetent === 'expanded' } : {}),
           });
         }
       }
       applySheetLayoutUI(sheetId);
       if (isChat) autoResizeChatInput();
-      if (sideBySide && state.activeSheet === sheetId && state.cameraPreset !== 'selfie') {
+      if (state.activeSheet === sheetId && state.cameraPreset !== 'selfie') {
         transitionCamera(state.cameraPreset, false);
       }
       saveSessionState();
@@ -303,8 +312,17 @@ export function bindResizableSheet({
     }
     const sideBySide = isSideBySideLandscape();
     const cur = getSheetLayoutState(sheetId);
+    const rect = sheetEl.getBoundingClientRect?.();
     if (sideBySide) {
-      const nextPreset = resolveNextLandscapePreset(cur.landscapePreset);
+      const bounds = resolveLandscapeWidthBounds({ windowWidth: window.innerWidth });
+      const renderedW = rect?.width > 0 ? Math.round(rect.width) : (cur.widthPx || bounds[cur.landscapePreset] || bounds.standard);
+      const nextPreset = resolveNextDistinctPreset(
+        renderedW,
+        bounds,
+        LANDSCAPE_WIDTH_PRESETS,
+        cur.landscapePreset,
+        24,
+      );
       setSheetLayoutState(sheetId, {
         widthPx: null,
         widthRatio: null,
@@ -312,7 +330,16 @@ export function bindResizableSheet({
         ...(isChat ? { expanded: nextPreset === 'wide' } : {}),
       });
     } else {
-      const nextDetent = resolveNextChatDetent(cur.detent, { sideBySide: false });
+      const vvH = window.visualViewport?.height || window.innerHeight;
+      const targets = resolvePortraitDetentHeights({ visualViewportHeight: vvH });
+      const renderedH = rect?.height > 0 ? Math.round(rect.height) : (cur.heightPx || targets[cur.detent] || targets.half);
+      const nextDetent = resolveNextDistinctPreset(
+        renderedH,
+        targets,
+        CHAT_DETENTS,
+        cur.detent,
+        24,
+      );
       setSheetLayoutState(sheetId, {
         heightPx: null,
         heightRatio: null,
@@ -324,7 +351,7 @@ export function bindResizableSheet({
     audioEngine.playClick((updated.detent === 'expanded' || updated.landscapePreset === 'wide') ? 740 : 620);
     applySheetLayoutUI(sheetId);
     if (isChat) autoResizeChatInput();
-    if (sideBySide && state.activeSheet === sheetId && state.cameraPreset !== 'selfie') {
+    if (state.activeSheet === sheetId && state.cameraPreset !== 'selfie') {
       transitionCamera(state.cameraPreset, false);
     }
     saveSessionState();

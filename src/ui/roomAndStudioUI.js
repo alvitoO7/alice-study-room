@@ -104,20 +104,16 @@ export function resolveTwoTapPropAction(tracker, propId, nowMs = performance.now
   }
   const key = String(propId);
   const lastMs = Number(tracker[key]) || 0;
-  const sameProp = !tracker.activePropId || tracker.activePropId === key;
-  const withinWindow = sameProp && lastMs > 0 && (nowMs - lastMs) >= 0 && (nowMs - lastMs) <= windowMs;
+  const withinWindow = lastMs > 0 && (nowMs - lastMs) >= 0 && (nowMs - lastMs) <= windowMs;
   if (withinWindow) {
     tracker[key] = 0;
-    tracker.activePropId = null;
     return { step: 2, propId: key, openModal: true };
   }
   tracker[key] = Number(nowMs) || 0;
-  tracker.activePropId = key;
   return { step: 1, propId: key, openModal: false };
 }
 
 const twoTapPropTracker = {
-  activePropId: null,
   laptop: 0,
   notebook: 0,
   time_calendar: 0,
@@ -552,7 +548,7 @@ export function handleInteractableTap(id) {
     const hrs = now.getHours();
     const mood = mapExprForMode(hrs >= 23 || hrs < 5 ? 'cozy' : (item.expr || 'happy'));
     selectExpression(mood, { generateIfMissing: false, silent: true });
-    spawnEmotionParticles('sparkle', 5, new THREE.Vector3(-0.33, 1.98, -2.48));
+    spawnEmotionParticles('sparkle', 5, new THREE.Vector3(-0.13, 1.98, -2.48));
     showSpeechBubble(buildTimeAndDateSpeechLine(now), mood, 9000);
     if (state.voiceEnabled) audioEngine.playEmotionVoice(mood);
     else audioEngine.playClockChime();
@@ -693,6 +689,11 @@ export function capture916Selfie() {
   if (dl) {
     dl.href = pngUrl;
     dl.download = `alice-selfie-9x16-${state.expression}-${ts}.png`;
+  }
+  const statusEl = document.getElementById('selfie-save-status');
+  if (statusEl) {
+    statusEl.textContent = '';
+    statusEl.classList.add('hidden');
   }
 
   const modal = document.getElementById('selfie-preview-modal');

@@ -86,29 +86,18 @@ export function createFluffySteamCloudTexture() {
   if (_sharedFluffySteamTex) return _sharedFluffySteamTex;
   if (typeof document === 'undefined') return null;
   const c = document.createElement('canvas');
-  c.width = 128;
-  c.height = 128;
+  c.width = 96;
+  c.height = 96;
   const ctx = c.getContext?.('2d');
   if (!ctx) return null;
-  ctx.clearRect(0, 0, 128, 128);
-  // Pre-allocated soft multi-lobe radial cloud puffs (zero per-frame allocations)
-  const lobes = [
-    { x: 64, y: 64, r: 46, a: 0.56 },
-    { x: 48, y: 58, r: 34, a: 0.42 },
-    { x: 80, y: 60, r: 32, a: 0.40 },
-    { x: 62, y: 46, r: 30, a: 0.36 },
-    { x: 66, y: 78, r: 31, a: 0.34 },
-  ];
-  for (const lobe of lobes) {
-    const grad = ctx.createRadialGradient(lobe.x, lobe.y, 2, lobe.x, lobe.y, lobe.r);
-    grad.addColorStop(0.0, `rgba(255, 250, 244, ${lobe.a})`);
-    grad.addColorStop(0.45, `rgba(255, 246, 238, ${(lobe.a * 0.55).toFixed(3)})`);
-    grad.addColorStop(1.0, 'rgba(255, 244, 234, 0.0)');
-    ctx.fillStyle = grad;
-    ctx.beginPath();
-    ctx.arc(lobe.x, lobe.y, lobe.r, 0, Math.PI * 2);
-    ctx.fill();
-  }
+  ctx.clearRect(0, 0, 96, 96);
+  // Pre-Abyssal ultra-soft radial cloud gradient (cached once, zero per-frame allocations)
+  const grad = ctx.createRadialGradient(48, 48, 2, 48, 48, 46);
+  grad.addColorStop(0.0, 'rgba(255, 248, 240, 1)');
+  grad.addColorStop(0.35, 'rgba(255, 248, 240, 0.42)');
+  grad.addColorStop(1.0, 'rgba(255, 220, 150, 0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 96, 96);
   const tex = new THREE.CanvasTexture(c);
   tex.generateMipmaps = false;
   tex.minFilter = THREE.LinearFilter;
@@ -118,172 +107,182 @@ export function createFluffySteamCloudTexture() {
   return tex;
 }
 
-// 2. STATELESS GPU MUG STEAM (Pre-Abyssal fluffy radial-cloud idle wisps + lush billowing tap puff!)
+// 2. PRE-ALLOCATED ZERO-GC SPRITE MUG STEAM (Pre-Abyssal billowing idle wisps + 3x7 stacked tap puffs!)
 export function createGpuMugSteam(originPos) {
-  const idleCount = 16;
-  const puffCount = 8;
-  const totalCount = idleCount + puffCount;
-  const geo = new THREE.BufferGeometry();
-  const seeds = new Float32Array(totalCount * 4);
-  const positions = new Float32Array(totalCount * 3);
+  const idleCount = 10;
+  const puffBurstSize = 7;
+  const puffPoolCount = puffBurstSize * 3; // 21 ring-buffer sprites so rapid multi-taps stack with zero GC
+  const group = new THREE.Group();
+  const cloudTex = createFluffySteamCloudTexture();
+  const origin = originPos ? originPos.clone() : new THREE.Vector3(0.49, 0.922, 0.34);
 
-  for (let i = 0; i < totalCount; i++) {
-    const isPuff = i >= idleCount;
-    const idx = isPuff ? (i - idleCount) : i;
-    const goldenAng = (i * 2.39996323) + (isPuff ? 0.6 : 0.0);
-    const radFrac = Math.sqrt((idx + 0.45) / (isPuff ? puffCount : idleCount));
-    const maxRadius = isPuff ? 0.036 : 0.031; // Spread across the 0.042 ceramic mug tea opening
-    seeds[i * 4] = isPuff ? (idx / puffCount) * 0.34 : i / idleCount;
-    seeds[i * 4 + 1] = ((i * 73 + 19) % 100) / 100;
-    seeds[i * 4 + 2] = 0.19 + (((i * 37) % 100) / 100) * 0.14;
-    seeds[i * 4 + 3] = isPuff ? 1.0 : 0.0;
-    positions[i * 3] = originPos.x + Math.cos(goldenAng) * radFrac * maxRadius;
-    positions[i * 3 + 1] = originPos.y + (((i * 41) % 10) * 0.0012);
-    positions[i * 3 + 2] = originPos.z + Math.sin(goldenAng) * radFrac * maxRadius;
+  const makeSprite = () => {
+    const mat = new THREE.SpriteMaterial({
+      map: cloudTex,
+      color: 0xfff8f0,
+      transparent: true,
+      opacity: 0,
+      depthTest: true,
+      depthWrite: false,
+      toneMapped: false,
+    });
+    const sprite = new THREE.Sprite(mat);
+    sprite.renderOrder = 6;
+    sprite.frustumCulled = false;
+    sprite.visible = false;
+    group.add(sprite);
+    return sprite;
+  };
+
+  const resetIdleSlot = (slot, stagger = false) => {
+    const idx = slot.idx;
+    const goldenAng = idx * 2.39996323;
+    const radFrac = Math.sqrt((idx + 0.45) / idleCount);
+    const maxRadius = 0.031; // Spread across the 0.042 ceramic mug tea opening
+    slot.life = 2.1 + Math.random() * 0.8;
+    slot.age = stagger ? Math.random() * slot.life : 0;
+    slot.vy = 0.075 + Math.random() * 0.030;
+    slot.vx = (Math.random() - 0.5) * 0.016;
+    slot.vz = (Math.random() - 0.5) * 0.016;
+    slot.baseScale = 0.09;
+    slot.maxOpacity = 0.22;
+    slot.startX = origin.x + Math.cos(goldenAng) * radFrac * maxRadius;
+    slot.startY = origin.y + 0.006 + (idx % 4) * 0.0015;
+    slot.startZ = origin.z + Math.sin(goldenAng) * radFrac * maxRadius;
+    slot.x = slot.startX + slot.vx * slot.age;
+    slot.y = slot.startY + slot.vy * slot.age;
+    slot.z = slot.startZ + slot.vz * slot.age;
+    slot.sprite.position.set(slot.x, slot.y, slot.z);
+    slot.sprite.visible = true;
+  };
+
+  const idlePool = [];
+  for (let i = 0; i < idleCount; i++) {
+    const slot = { idx: i, sprite: makeSprite() };
+    resetIdleSlot(slot, true);
+    idlePool.push(slot);
   }
 
-  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  geo.setAttribute('aSeed', new THREE.BufferAttribute(seeds, 4));
+  const puffPool = [];
+  for (let i = 0; i < puffPoolCount; i++) {
+    puffPool.push({
+      idx: i,
+      sprite: makeSprite(),
+      active: false,
+      delay: 0,
+      age: 0,
+      life: 2.4,
+      vx: 0,
+      vy: 0.15,
+      vz: 0,
+      x: origin.x,
+      y: origin.y,
+      z: origin.z,
+      baseScale: 0.14,
+      maxOpacity: 0.42,
+    });
+  }
 
-  const cloudTex = createFluffySteamCloudTexture();
+  let puffCursor = 0;
+  let burstCounter = 0;
+
+  const triggerPuff = () => {
+    burstCounter++;
+    const angleOffset = burstCounter * 0.85;
+    for (let j = 0; j < puffBurstSize; j++) {
+      const slot = puffPool[puffCursor];
+      puffCursor = (puffCursor + 1) % puffPoolCount;
+      const goldenAng = (j * 2.39996323) + angleOffset;
+      const radFrac = Math.sqrt((j + 0.45) / puffBurstSize);
+      const maxRadius = 0.036; // Full ceramic mug mouth spread
+      slot.active = true;
+      slot.delay = j * 0.035;
+      slot.age = 0;
+      slot.life = 2.1 + Math.random() * 0.8;
+      slot.vy = 0.14 + Math.random() * 0.03;
+      slot.vx = Math.cos(goldenAng) * (0.012 + Math.random() * 0.010);
+      slot.vz = Math.sin(goldenAng) * (0.012 + Math.random() * 0.010);
+      slot.baseScale = 0.14;
+      slot.maxOpacity = 0.42;
+      slot.x = origin.x + Math.cos(goldenAng) * radFrac * maxRadius;
+      slot.y = origin.y + 0.010 + (j % 3) * 0.002;
+      slot.z = origin.z + Math.sin(goldenAng) * radFrac * maxRadius;
+      slot.sprite.position.set(slot.x, slot.y, slot.z);
+      slot.sprite.material.opacity = 0;
+      slot.sprite.scale.set(slot.baseScale * 0.65, slot.baseScale * 0.65, 1);
+      slot.sprite.visible = true;
+    }
+  };
+
   const uniforms = {
     uTime: { value: 0 },
-    uPuffTime: { value: -100.0 },
     uBoost: { value: 0 },
     uPixelRatio: { value: 1 },
-    uTint: { value: new THREE.Color(0xfff6ed) },
-    uCloudTex: { value: cloudTex },
-    uUseCloudTex: { value: cloudTex ? 1.0 : 0.0 },
   };
 
-  const mat = new THREE.ShaderMaterial({
+  const update = (dt, t = 0, reducedMotion = false) => {
+    const stepDt = reducedMotion ? 0 : Math.min(0.05, Math.max(0, Number(dt) || 0));
+    const nowT = Number(t) || 0;
+    uniforms.uTime.value = nowT;
+
+    for (let i = 0; i < idleCount; i++) {
+      const s = idlePool[i];
+      s.age += stepDt;
+      if (s.age >= s.life) {
+        resetIdleSlot(s, false);
+      } else if (stepDt > 0) {
+        s.x += s.vx * stepDt + Math.sin(nowT * 2.1 + i) * 0.0004;
+        s.y += s.vy * stepDt;
+        s.z += s.vz * stepDt + Math.cos(nowT * 1.85 + i * 1.3) * 0.00035;
+      }
+      const p = Math.max(0, Math.min(1, s.age / s.life));
+      const sc = s.baseScale * (0.65 + p * 1.4);
+      s.sprite.position.set(s.x, s.y, s.z);
+      s.sprite.scale.set(sc, sc, 1);
+      s.sprite.material.opacity = Math.sin(p * Math.PI) * s.maxOpacity;
+      s.sprite.visible = s.sprite.material.opacity > 0.002;
+    }
+
+    for (let i = 0; i < puffPoolCount; i++) {
+      const s = puffPool[i];
+      if (!s.active) continue;
+      if (s.delay > 0) {
+        s.delay -= stepDt;
+        s.sprite.visible = false;
+        continue;
+      }
+      s.age += stepDt;
+      if (s.age >= s.life) {
+        s.active = false;
+        s.sprite.visible = false;
+        s.sprite.material.opacity = 0;
+        continue;
+      }
+      if (stepDt > 0) {
+        s.x += s.vx * stepDt + Math.sin(nowT * 2.1 + i) * 0.00045;
+        s.y += s.vy * stepDt;
+        s.z += s.vz * stepDt + Math.cos(nowT * 1.9 + i) * 0.00045;
+      }
+      const p = Math.max(0, Math.min(1, s.age / s.life));
+      const sc = s.baseScale * (0.65 + p * 1.4);
+      s.sprite.position.set(s.x, s.y, s.z);
+      s.sprite.scale.set(sc, sc, 1);
+      s.sprite.material.opacity = Math.sin(p * Math.PI) * s.maxOpacity;
+      s.sprite.visible = s.sprite.material.opacity > 0.002;
+    }
+  };
+
+  // Seed initial frame pose cleanly so steam renders immediately on frame 1
+  update(0.016, 0, false);
+
+  return {
+    group,
+    points: group,
     uniforms,
-    vertexShader: /* glsl */ `
-      attribute vec4 aSeed;
-      uniform float uTime;
-      uniform float uPuffTime;
-      uniform float uBoost;
-      uniform float uPixelRatio;
-
-      varying float vLife;
-      varying float vCurl;
-      varying float vIsPuff;
-      varying float vActive;
-
-      void main() {
-        vIsPuff = aSeed.w;
-        float angle = aSeed.y * 6.2831;
-
-        if (vIsPuff > 0.5) {
-          float age = uTime - uPuffTime - aSeed.x;
-          float dur = 2.30;
-          float p = age / dur;
-          if (p < 0.0 || p >= 1.0) {
-            vActive = 0.0;
-            vLife = 0.0;
-            vCurl = angle;
-            gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
-            gl_PointSize = 0.0;
-            return;
-          }
-          vActive = 1.0;
-          vLife = p;
-          vCurl = angle;
-
-          float spread = 0.015 + p * 0.064;
-          float driftPhase = angle + sin(uTime * 0.42 + angle * 1.7) * 0.55;
-          vec3 pos = position;
-          pos.x += cos(driftPhase + p * 2.7 + uTime * 0.58) * spread;
-          pos.z += sin(driftPhase + p * 2.2 - uTime * 0.48) * spread;
-          // Strictly start above ceramic rim & billow softly across mug opening
-          pos.y += 0.014 + p * 0.285;
-
-          vec4 mvPos = modelViewMatrix * vec4(pos, 1.0);
-          gl_Position = projectionMatrix * mvPos;
-          float puffSize = 36.0 + p * 54.0;
-          gl_PointSize = clamp((puffSize * uPixelRatio) / max(0.35, -mvPos.z), 6.0, 118.0);
-          return;
-        }
-
-        vActive = 1.0;
-        // Steady continuous phase prevents idle wisps from jittering on boost
-        float life = fract(uTime * aSeed.z + aSeed.x);
-        vLife = life;
-        vCurl = angle;
-
-        float spread = 0.011 + life * 0.042;
-        float meander = sin(uTime * 0.38 + angle * 2.1) * 0.52;
-        vec3 p = position;
-        p.x += cos(angle + life * 3.1 + uTime * 0.68 + meander) * spread;
-        p.z += sin(angle + life * 2.6 - uTime * 0.58 - meander) * spread;
-        // Clear ceramic rim lip completely even with fluffy billboard sprite radius
-        p.y += 0.016 + life * 0.195;
-
-        vec4 mvPos = modelViewMatrix * vec4(p, 1.0);
-        gl_Position = projectionMatrix * mvPos;
-        float baseSize = 24.0 + life * 34.0;
-        gl_PointSize = clamp((baseSize * uPixelRatio) / max(0.35, -mvPos.z), 5.0, 82.0);
-      }
-    `,
-    fragmentShader: /* glsl */ `
-      precision highp float;
-      uniform vec3 uTint;
-      uniform float uBoost;
-      uniform sampler2D uCloudTex;
-      uniform float uUseCloudTex;
-      varying float vLife;
-      varying float vCurl;
-      varying float vIsPuff;
-      varying float vActive;
-
-      void main() {
-        if (vActive < 0.5) discard;
-        vec2 uv = gl_PointCoord - 0.5;
-        float r = length(uv);
-        if (r > 0.5) discard;
-
-        // Smoothly rotate each fluffy cloud puff as it curls upward
-        float rot = vCurl + vLife * 1.15;
-        float c = cos(rot);
-        float s = sin(rot);
-        vec2 ruv = vec2(uv.x * c - uv.y * s, uv.x * s + uv.y * c);
-
-        // Multi-lobe analytical fluffy cloud silhouette
-        float lobeA = exp(-dot(ruv - vec2(-0.11, 0.04), ruv - vec2(-0.11, 0.04)) * 15.0);
-        float lobeB = exp(-dot(ruv - vec2(0.11, -0.03), ruv - vec2(0.11, -0.03)) * 16.0);
-        float lobeC = exp(-dot(ruv - vec2(0.0, 0.10), ruv - vec2(0.0, 0.10)) * 18.0);
-        float core = exp(-r * r * (vIsPuff > 0.5 ? 9.5 : 11.5));
-        float analyticCloud = clamp(core * 0.65 + (lobeA + lobeB + lobeC) * 0.28, 0.0, 1.0);
-        float edgeMask = smoothstep(0.50, 0.20, r);
-
-        float cloudDensity = analyticCloud;
-        if (uUseCloudTex > 0.5) {
-          float texSample = texture2D(uCloudTex, ruv + 0.5).a;
-          cloudDensity = mix(analyticCloud, clamp(texSample * 1.45, 0.0, 1.0), 0.72);
-        }
-        cloudDensity *= edgeMask;
-
-        float env = smoothstep(0.0, 0.22, vLife) * (1.0 - smoothstep(0.45, 1.0, vLife));
-        // Idle wisps stay warm & softly visible; tap-puff billows lushly (~0.215 peak) across full mug width
-        float peakAlpha = vIsPuff > 0.5 ? 0.215 : ((0.030 + uBoost * 0.024) * 1.65);
-        float alpha = cloudDensity * env * peakAlpha;
-        if (alpha < 0.003) discard;
-        gl_FragColor = vec4(uTint, alpha);
-      }
-    `,
-    transparent: true,
-    depthTest: true,
-    depthWrite: false,
-    toneMapped: false,
-  });
-
-  const points = new THREE.Points(geo, mat);
-  points.frustumCulled = false;
-  points.renderOrder = 6;
-  const triggerPuff = (atTime) => {
-    uniforms.uPuffTime.value = Number.isFinite(atTime) ? atTime : uniforms.uTime.value;
+    update,
+    triggerPuff,
+    stats: { idleCount, puffPoolCount, puffBurstSize },
   };
-  return { points, uniforms, triggerPuff };
 }
 
 // 3. INFINITE-WRAP GPU SUNLIT DUST MOTES (0 CPU work!)

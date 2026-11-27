@@ -81,7 +81,10 @@ export function update3DOverlays() {
       ? Math.max(minX, (window.innerWidth - sheetW) - (compactLandscape ? 115 : 135))
       : window.innerWidth - 150;
     const minY = compactLandscape ? 76 : 120;
-    const maxY = window.innerHeight - (compactLandscape ? 72 : 160);
+    const deskClearMaxY = compactLandscape
+      ? Math.round(window.innerHeight * 0.46)
+      : Math.round(window.innerHeight * 0.48);
+    const maxY = Math.max(minY, Math.min(deskClearMaxY, window.innerHeight - (compactLandscape ? 92 : 220)));
     speechEl.style.left = `${Math.max(minX, Math.min(maxX, x))}px`;
     speechEl.style.top = `${Math.max(minY, Math.min(maxY, y))}px`;
   }

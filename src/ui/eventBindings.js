@@ -573,6 +573,20 @@ export function bindEvents() {
   document.getElementById('btn-selfie-clean-frame')?.addEventListener('click', enterCleanFrame);
   document.getElementById('btn-preview-clean-frame')?.addEventListener('click', enterCleanFrame);
 
+  const setSelfieSaveStatus = (text, ok = true) => {
+    const el = document.getElementById('selfie-save-status');
+    if (!el) return;
+    if (!text) {
+      el.textContent = '';
+      el.classList.add('hidden');
+      return;
+    }
+    el.textContent = text;
+    el.classList.remove('hidden');
+    el.classList.toggle('text-emerald-100', ok);
+    el.classList.toggle('text-rose-100', !ok);
+  };
+
   const downloadSelfieBtn = document.getElementById('btn-download-selfie');
   if (downloadSelfieBtn) {
     if (window.AndroidBridge && typeof window.AndroidBridge.saveSelfiePng === 'function') {
@@ -584,11 +598,13 @@ export function bindEvents() {
       if (window.AndroidBridge && typeof window.AndroidBridge.saveSelfiePng === 'function') {
         e.preventDefault();
         if (!href.startsWith('data:image/png;base64,')) {
+          setSelfieSaveStatus('⚠️ No selfie ready to save', false);
           showToast('⚠️ No selfie ready to save');
           return;
         }
         const b64 = href.slice('data:image/png;base64,'.length);
         window.AndroidBridge.saveSelfiePng(b64, filename);
+        setSelfieSaveStatus('💾 Saving to Pictures/AliceStudyRoom...', true);
         showToast('💾 Saving to Gallery...');
         return;
       }
@@ -602,6 +618,7 @@ export function bindEvents() {
           const pngFile = new File([u8], filename, { type: 'image/png' });
           if (navigator.canShare?.({ files: [pngFile] })) {
             await navigator.share({ files: [pngFile], title: 'Alice 9:16 Selfie' });
+            setSelfieSaveStatus('✅ Selfie shared / saved!', true);
             return;
           }
         } catch (_) {}
@@ -612,8 +629,12 @@ export function bindEvents() {
         document.body.appendChild(a);
         a.click();
         a.remove();
+        setSelfieSaveStatus('✅ Selfie PNG downloaded!', true);
         showToast('📸 If blocked in Gemini app, tap ✨ Clean Frame to screenshot cleanly!');
+        return;
       }
+      setSelfieSaveStatus('✅ Selfie PNG downloaded!', true);
+      showToast('✅ Selfie PNG downloaded!');
     });
   }
 
@@ -665,7 +686,9 @@ export function bindEvents() {
   };
   window.__ALICE_HANDLE_BACK__ = handleBackAction;
   window.__ALICE_ON_NATIVE_SAVE__ = (ok, msg) => {
-    showToast(msg || (ok ? '📸 Saved to Pictures/AliceStudyRoom!' : '⚠️ Could not save photo'));
+    const statusText = msg || (ok ? '✅ Saved to Pictures/AliceStudyRoom!' : '⚠️ Could not save photo');
+    setSelfieSaveStatus(statusText, Boolean(ok));
+    showToast(statusText);
   };
 
   bindQuickGuideAndPropModals();
@@ -798,7 +821,10 @@ export function bindEvents() {
     const elapsed = performance.now() - state.tapStart.time;
     state.tapStart.valid = false;
 
-    if (dist >= 12 || elapsed >= 350 || performance.now() < state.uiCooldownUntil) return;
+    const isTouch = e.pointerType === 'touch';
+    const maxDist = isTouch ? 22 : 12;
+    const maxElapsed = isTouch ? 500 : 350;
+    if (dist >= maxDist || elapsed >= maxElapsed || performance.now() < state.uiCooldownUntil) return;
 
     if (document.querySelector('[role="dialog"]:not(.hidden)')) {
       return;

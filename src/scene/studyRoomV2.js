@@ -19,6 +19,7 @@ import {
   isSideBySideLandscape,
   isCompactLandscape,
   getLandscapeSheetWidthPx,
+  getPortraitSheetHeightPx,
 } from '../character/statePersistence.js';
 import { createStarterPortrait } from '../character/portraitPipeline.js';
 import { audioEngine } from '../audio/voiceAndLofiAudio.js';
@@ -171,6 +172,7 @@ export function getResponsiveCameraPreset(presetName, sheetOpen = !!state.active
     winW: window.innerWidth,
     winH: window.innerHeight,
     sheetWidthPx: getLandscapeSheetWidthPx(),
+    sheetHeightPx: getPortraitSheetHeightPx(),
   });
 }
 
@@ -903,12 +905,15 @@ export function animate(nowMs = performance.now()) {
     expDamp,
   });
 
-  // 5. Stateless GPU Mug Steam + Emotion Particle Pool
+  // 5. Pre-Allocated Zero-GC Sprite Mug Steam + Emotion Particle Pool
   steamBoost = Math.max(0, steamBoost - dt * 0.45);
   if (gpuSteam) {
-    gpuSteam.uniforms.uTime.value = state.reducedMotion ? 0 : t;
-    gpuSteam.uniforms.uBoost.value = steamBoost;
-    gpuSteam.uniforms.uPixelRatio.value = renderer.getPixelRatio();
+    gpuSteam.update?.(dt, t, state.reducedMotion);
+    if (gpuSteam.uniforms) {
+      gpuSteam.uniforms.uTime.value = state.reducedMotion ? 0 : t;
+      gpuSteam.uniforms.uBoost.value = steamBoost;
+      gpuSteam.uniforms.uPixelRatio.value = renderer.getPixelRatio();
+    }
   }
   emotionPool?.update(t, renderer.getPixelRatio());
 

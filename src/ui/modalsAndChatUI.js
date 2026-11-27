@@ -147,6 +147,7 @@ export function applyChatExpandedUI() {
       document.body.style.setProperty('--chat-side-width', `${activeWidthPx}px`);
       document.body.style.setProperty('--active-side-width', `${activeWidthPx}px`);
     }
+    document.body?.classList?.toggle('chat-narrow', activeWidthPx > 0 && activeWidthPx < 340);
     if (sheet) {
       sheet.classList.toggle('landscape-expanded', state.chatExpanded);
       document.body?.classList?.remove('kb-open');
@@ -182,6 +183,7 @@ export function applyChatExpandedUI() {
       document.body.style.removeProperty('--chat-side-width');
       document.body.style.removeProperty('--active-side-width');
     }
+    document.body?.classList?.remove('chat-narrow');
     if (sheet) {
       sheet.classList.remove('landscape-expanded');
       document.body?.classList?.toggle('kb-open', state.activeSheet === 'chat' && layout.hideBottomNav);

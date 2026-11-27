@@ -104,6 +104,64 @@ export function resolveLandscapeWidthBounds({
   return { narrow, standard, wide, minW, maxW, winW };
 }
 
+export function resolveClosestLandscapePreset(widthPx, opts = {}) {
+  const w = Number(widthPx) || 0;
+  const bounds = resolveLandscapeWidthBounds(opts);
+  let best = 'standard';
+  let bestDist = Infinity;
+  for (const key of LANDSCAPE_WIDTH_PRESETS) {
+    const dist = Math.abs(w - bounds[key]);
+    if (dist < bestDist) {
+      bestDist = dist;
+      best = key;
+    }
+  }
+  return best;
+}
+
+export function resolveNextDistinctPreset(
+  currentSizePx,
+  presetSizesMap,
+  orderedKeys,
+  currentKey,
+  minDeltaPx = 24,
+) {
+  const keys = Array.isArray(orderedKeys) && orderedKeys.length > 0 ? orderedKeys : [];
+  if (keys.length === 0) return currentKey;
+  const sizes = (presetSizesMap && typeof presetSizesMap === 'object') ? presetSizesMap : {};
+  const hasMeasured = Number.isFinite(Number(currentSizePx)) && Number(currentSizePx) > 0;
+  const measuredPx = hasMeasured ? Number(currentSizePx) : Number(sizes[currentKey]);
+
+  let baseIdx = keys.indexOf(currentKey);
+  if (Number.isFinite(measuredPx) && measuredPx > 0) {
+    let bestDist = Infinity;
+    for (let i = 0; i < keys.length; i++) {
+      const target = Number(sizes[keys[i]]);
+      if (!Number.isFinite(target)) continue;
+      const dist = Math.abs(measuredPx - target);
+      if (dist < bestDist) {
+        bestDist = dist;
+        baseIdx = i;
+      }
+    }
+  }
+  if (baseIdx < 0) baseIdx = 0;
+
+  let nextIdx = (baseIdx + 1) % keys.length;
+  let candidate = keys[nextIdx];
+  if (
+    Number.isFinite(measuredPx)
+    && measuredPx > 0
+    && Number.isFinite(Number(sizes[candidate]))
+    && Math.abs(Number(sizes[candidate]) - measuredPx) < Math.max(0, Number(minDeltaPx) || 0)
+    && keys.length > 1
+  ) {
+    nextIdx = (nextIdx + 1) % keys.length;
+    candidate = keys[nextIdx];
+  }
+  return candidate;
+}
+
 export function clampPortraitChatHeight({
   heightPx = null,
   heightRatio = null,

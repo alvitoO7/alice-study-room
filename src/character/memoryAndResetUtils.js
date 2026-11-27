@@ -108,10 +108,46 @@ export function extractOfflineMemories(userText) {
     found.push(`User is studying ${majorMatch[1].trim()}`);
   }
 
-  // Favorite (EN)
+  // Favorite (EN + ID)
   const favMatch = raw.match(/\bmy\s+favorite\s+([a-z\s]{2,24})\s+is\s+([^.!?\n]{2,60})/i);
   if (favMatch && favMatch[1] && favMatch[2]) {
     found.push(`User's favorite ${favMatch[1].trim()} is ${favMatch[2].trim()}`);
+  }
+  const idFavMatch = raw.match(/\b(?:favorit\s+(?:aku|saya|ku)|(?:aku|saya)\s+(?:paling\s+)?suka|hobi\s+(?:aku|saya|ku))\s+(?:itu\s+|adalah\s+)?([^.!?\n]{2,70})/i);
+  if (idFavMatch && idFavMatch[1]) {
+    const val = idFavMatch[1].trim();
+    if (!/^(?:kamu|sama\s+kamu|alice|ruangan\s+ini|kamar\s+ini)\b/i.test(val)) {
+      found.push(`User likes ${val}`);
+    }
+  }
+
+  // Likes / hobbies (EN, guarded against "I love you" / "love this room")
+  const enLikeMatch = raw.match(/\bi\s+(?:really\s+)?(?:like|love|enjoy)\s+([^.!?\n]{2,70})/i);
+  if (enLikeMatch && enLikeMatch[1]) {
+    const val = enLikeMatch[1].trim();
+    if (!/^(?:you\b|ya\b|u\b|alice\b|this\s+room\b|your\b|it\s+here\b|hanging\s+out\s+with\s+you\b|talking\s+(?:to|with)\s+you\b)/i.test(val)) {
+      found.push(`User likes ${val}`);
+    }
+  }
+
+  // Work / role / projects / exams / deadlines (EN + ID)
+  const workMatch = raw.match(/\b(?:i\s+work\s+as\s+(?:a|an)?|i(?:\s+am|['’]m)\s+(?:a|an)\s+(?=(?:student|engineer|developer|designer|teacher|doctor|nurse|writer|artist|researcher|analyst|manager|freelancer|intern|programmer))|aku\s+kerja\s+sebagai)\s*([^.!?\n]{3,65})/i);
+  if (workMatch && workMatch[1]) {
+    found.push(`User works as ${workMatch[1].trim()}`);
+  }
+  const projMatch = raw.match(/\b(?:i(?:\s+am|['’]m)\s+working\s+on|lagi\s+ngerjain|skripsi\s+(?:aku|saya|ku)\s+(?:tentang\s+)?)\s*([^.!?\n]{3,80})/i);
+  if (projMatch && projMatch[1]) {
+    found.push(`User is working on ${projMatch[1].trim()}`);
+  }
+  const idExamMatch = raw.match(/\b(?:aku|saya)\s+(?:ada|punya)\s+((?:ujian|deadline|sidang|presentasi|proyek|project|tugas\s+akhir)[^.!?\n]{0,60})/i);
+  if (idExamMatch && idExamMatch[1]) {
+    found.push(`User has ${idExamMatch[1].trim()}`);
+  }
+
+  // Location / hometown (EN + ID)
+  const locMatch = raw.match(/\b(?:i\s+live\s+in|i['’]?m\s+from|aku\s+tinggal\s+di|asal\s+(?:aku|saya|ku)\s+dari)\s+([^.!?\n]{2,55})/i);
+  if (locMatch && locMatch[1]) {
+    found.push(`User is from ${locMatch[1].trim()}`);
   }
 
   // Pets / exams / deadlines (EN)

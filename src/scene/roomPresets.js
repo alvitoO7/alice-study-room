@@ -150,6 +150,7 @@ export function computeResponsiveCameraPreset({
   winW = 1280,
   winH = 800,
   sheetWidthPx = 450,
+  sheetHeightPx = 0,
 } = {}) {
   const safeW = Math.max(1, Number(winW) || 1280);
   const safeH = Math.max(1, Number(winH) || 800);
@@ -162,10 +163,22 @@ export function computeResponsiveCameraPreset({
       const halfH = dist * Math.tan((fovDeg * Math.PI) / 360);
       return sheetRatio * weight * (halfH * aspect);
     };
+    const adaptUltrawidePose = (baseFov, baseZ, pivotZ = -0.17) => {
+      if (aspect <= 1.85) return { fov: baseFov, zPos: baseZ };
+      // Keep horizontal FOV <= ~68 deg on 19.5:9+ phones so off-center Alice keeps natural 1:1 proportions
+      const maxHfovRad = (68 * Math.PI) / 180;
+      const idealVfovDeg = (2 * Math.atan(Math.tan(maxHfovRad * 0.5) / aspect) * 180) / Math.PI;
+      const adjFov = Math.max(33, Math.min(baseFov, idealVfovDeg));
+      const baseDist = Math.max(0.2, baseZ - pivotZ);
+      const dollyScale = Math.tan((baseFov * Math.PI) / 360) / Math.tan((adjFov * Math.PI) / 360);
+      return {
+        fov: Number(adjFov.toFixed(2)),
+        zPos: Number((pivotZ + baseDist * dollyScale).toFixed(3)),
+      };
+    };
 
     if (presetName === 'closeup') {
-      const fov = compact ? 41 : 37;
-      const zPos = compact ? 1.08 : 0.96;
+      const { fov, zPos } = adaptUltrawidePose(compact ? 41 : 37, compact ? 1.08 : 0.96);
       const shiftX = computeShiftX(zPos + 0.17, fov, 0.90);
       return {
         pos: new THREE.Vector3(0.03 + shiftX, compact ? 1.35 : 1.36, zPos),
@@ -188,8 +201,7 @@ export function computeResponsiveCameraPreset({
         fov: compact ? 45 : 44,
       };
     }
-    const fov = compact ? 44 : 41;
-    const zPos = compact ? 1.84 : 1.72;
+    const { fov, zPos } = adaptUltrawidePose(compact ? 44 : 41, compact ? 1.84 : 1.72);
     const shiftX = computeShiftX(zPos + 0.17, fov, 0.88);
     return {
       pos: new THREE.Vector3(0.04 + shiftX, compact ? 1.35 : 1.36, zPos),
@@ -198,8 +210,21 @@ export function computeResponsiveCameraPreset({
     };
   }
 
-  const sheetShiftY = (sheetOpen && presetName !== 'selfie') ? (mobile ? -0.34 : -0.14) : 0;
-  const sheetBackZ = (sheetOpen && presetName !== 'selfie' && mobile) ? 0.16 : 0;
+  let sheetShiftY = 0;
+  let sheetBackZ = 0;
+  if (sheetOpen && presetName !== 'selfie') {
+    const rawH = Number(sheetHeightPx);
+    const sheetHeightRatio = (Number.isFinite(rawH) && rawH > 0)
+      ? Math.max(0.18, Math.min(0.82, rawH / safeH))
+      : (mobile ? 0.48 : 0.36);
+    if (mobile) {
+      sheetShiftY = -Math.max(0.16, Math.min(0.68, 0.08 + sheetHeightRatio * 0.72));
+      sheetBackZ = Number((0.06 + sheetHeightRatio * 0.24).toFixed(3));
+    } else {
+      sheetShiftY = -Math.max(0.08, Math.min(0.32, 0.05 + sheetHeightRatio * 0.28));
+      sheetBackZ = Number((sheetHeightRatio * 0.10).toFixed(3));
+    }
+  }
 
   if (presetName === 'closeup') {
     return {

@@ -111,7 +111,7 @@
   </div>
 
   <!-- Toast Container -->
-  <div id="toast-container" role="status" aria-live="polite" aria-atomic="true" class="fixed top-16 left-1/2 -translate-x-1/2 z-[58] pointer-events-none flex flex-col items-center gap-1.5 w-[90vw] max-w-sm"></div>
+  <div id="toast-container" role="status" aria-live="polite" aria-atomic="true" class="fixed top-16 left-1/2 -translate-x-1/2 z-[80] pointer-events-none flex flex-col items-center gap-1.5 w-[90vw] max-w-sm"></div>
 
   <!-- ======================================================================= -->
   <!-- TOP BAR (Minimal, Safe-Area Aware)                                      -->
@@ -191,22 +191,22 @@
   <!-- ======================================================================= -->
   <section id="sheet-chat" aria-label="Chat with companion" class="bottom-sheet glass-surface flex flex-col overflow-hidden" style="height: min(46dvh, 420px); max-height: calc(100dvh - 140px - var(--safe-top) - var(--safe-bottom));">
     <!-- Draggable Top Capsule Handle & Compact Header -->
-    <div class="px-3.5 pt-1 pb-2.5 border-b border-white/10 shrink-0 bg-white/[0.02]">
+    <div id="chat-sheet-header" class="px-3.5 pt-1 pb-2.5 border-b border-white/10 shrink-0 bg-white/[0.02]">
       <button id="chat-drag-handle" type="button" class="sheet-drag-handle" aria-label="Drag or tap to resize chat panel" title="Drag or tap to resize">
         <span id="chat-drag-pill" class="sheet-drag-pill" aria-hidden="true"></span>
       </button>
-      <div class="flex items-center justify-between gap-2">
-        <div class="flex items-center gap-2 min-w-0 flex-1">
+      <div class="chat-header-row flex items-center justify-between gap-2 min-w-0">
+        <div class="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
           <div id="chat-header-avatar" class="w-7 h-7 rounded-full bg-rose-900/70 border border-rose-300/35 flex items-center justify-center text-xs overflow-hidden shrink-0" aria-hidden="true">👩🏻</div>
-          <div class="min-w-0 flex-1">
-            <div class="text-xs font-semibold text-amber-50 flex items-center gap-1.5 min-w-0">
-              <span id="chat-char-name" class="shrink-0">Alice</span>
-              <span id="chat-mode-badge" class="text-xs px-2 py-0.5 rounded-full bg-rose-500/25 text-rose-200 border border-rose-300/25 truncate max-w-[108px]">Reactive AI</span>
+          <div class="min-w-0 flex-1 overflow-hidden">
+            <div class="text-xs font-semibold text-amber-50 flex items-center gap-1.5 min-w-0 overflow-hidden">
+              <span id="chat-char-name" class="truncate max-w-[96px] min-w-0">Alice</span>
+              <span id="chat-mode-badge" class="text-xs px-2 py-0.5 rounded-full bg-rose-500/25 text-rose-200 border border-rose-300/25 truncate max-w-[108px] shrink-0">Reactive AI</span>
             </div>
             <div id="chat-status-sub" class="text-xs text-amber-100/65 truncate">Evening Decompress • Online</div>
           </div>
         </div>
-        <div class="flex items-center gap-1 shrink-0">
+        <div class="chat-header-actions flex items-center gap-1 shrink-0">
           <button id="btn-toggle-voice-chat" type="button" aria-label="Toggle Alice voice reactions" aria-pressed="true" class="tap-btn w-8 h-8 rounded-full bg-rose-500/25 hover:bg-white/15 border border-rose-300/40 flex items-center justify-center text-xs text-amber-50" title="Alice Voice Reactions (On / Off)">🔊</button>
           <button id="btn-open-memory-chat" type="button" aria-label="Open Alice's Memory" class="tap-btn h-8 px-2 rounded-full bg-white/[0.07] hover:bg-white/15 border border-white/10 flex items-center gap-1 text-xs font-semibold text-amber-100/90" title="Alice's Memory">
             <span aria-hidden="true">🧠</span>

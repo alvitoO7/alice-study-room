@@ -205,6 +205,13 @@ export function stepAliceMotionAndBreath({
   const diff = Math.atan2(Math.sin(targetY - alicePivotGroup.rotation.y), Math.cos(targetY - alicePivotGroup.rotation.y));
   alicePivotGroup.rotation.y += diff * (state.reducedMotion ? 1 : (1 - Math.exp(-dt * 7.5)));
 
+  if (arch?.chairSwivelGroup) {
+    const chairGoal = THREE.MathUtils.clamp(alicePivotGroup.rotation.y * 0.55, -0.42, 0.42);
+    arch.chairSwivelGroup.rotation.y = state.reducedMotion
+      ? chairGoal
+      : expDamp(arch.chairSwivelGroup.rotation.y, chairGoal, 6.5, dt);
+  }
+
   if (state.reducedMotion) {
     aliceUniforms.uBreathAmp.value = 0;
     aliceMotionGroup.scale.set(1, 1, 1);
