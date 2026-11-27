@@ -1,6 +1,6 @@
 # Human QA & Problem-Retraced Testing Guide (`docs/QA_TESTING_GUIDE.md`)
 
-> **Purpose:** Your hands-on **Human Testing Handbook** built directly from every real-device bug report across `v2.6.2` → `v2.9.0-beta.2`. Every test below (`HT-01` – `HT-16`) maps a real problem you previously hit to the exact **step-by-step action** and **Pass/Fail check** on your Android phone and PC.
+> **Purpose:** Your hands-on **Human Testing Handbook** built directly from every real-device bug report across `v2.6.2` → `v2.9.2-beta`. Every test below (`HT-01` – `HT-18`) maps a real problem you previously hit to the exact **step-by-step action** and **Pass/Fail check** on your Android phone and PC.
 > See [`PLAYBOOK.md`](./PLAYBOOK.md) for Beat 0–5 workflow, [`AUDIT_GUIDE.md`](./AUDIT_GUIDE.md) for read-only audits, and [`DEVELOPER_FIELD_GUIDE.md`](./DEVELOPER_FIELD_GUIDE.md) for engineering lessons.
 
 ---
@@ -10,11 +10,11 @@
 | Release Type | Time | Run These Tests |
 | :--- | :---: | :--- |
 | **Tiny Hotfix / Targeted Fix** | ~2–3 min | `HT-01`, `HT-02`, `HT-03`, `HT-04` + the specific `HT-##` for the changed area |
-| **Milestone Release Candidate (e.g. `v2.9.0`)** | ~6–8 min | Full pass **`HT-01` → `HT-16`** across Android APK + Desktop `.html` / Canvas |
-| **Milestone 4a (`v2.9.0-beta.2`) Primary Focus** | ~4 min | `HT-01`, `HT-02`, `HT-04`, **`HT-05`**, **`HT-10`**, **`HT-11`**, **`HT-12`**, **`HT-13`** |
+| **Milestone Release Candidate (e.g. `v2.9.2`)** | ~7–9 min | Full pass **`HT-01` → `HT-18`** across Android APK + Desktop `.html` / Canvas |
+| **Milestone 4c (`v2.9.2-beta`) Primary Focus** | ~4–5 min | `HT-01`, `HT-03`, **`HT-05`**, **`HT-08`**, **`HT-09`**, **`HT-10`**, **`HT-18`** |
 
 > **Why Human Testing Still Matters (3-Layer Pyramid):**
-> - **Layer 1 (`npm test`, `42` tests):** Proves logic, migrations, API fallbacks, LRU/shader math, `< 1,200`-line & acyclic-graph caps, and bundle contents.
+> - **Layer 1 (`npm test`, `54+` tests):** Proves logic, migrations, API fallbacks, LRU/shader math, `< 1,200`-line & acyclic-graph caps, and bundle contents.
 > - **Layer 2 (Headless Chrome WebGL CDP across `390×844` / `844×390` / `1440×900`):** Proves real boot, CSS loading, zero console/AudioContext errors, and bounding-box geometry.
 > - **Layer 3 (This Guide — Real Phone + PC):** The **only** layer that catches real Android WebView RAM/thermals, soft-keyboard bounce, `backdrop-filter` flicker, touch ghost-clicks, speaker vs. headphone acoustics, smooth feel, and UX clutter.
 
@@ -153,13 +153,21 @@
   2. Enter **Selfie** mode in `Auto`/`Balanced` (HDR) AND in `Lite` (Direct), snap a 9:16 photo, and tap **Save to Gallery**.
 - **Pass Criteria:** Backup saves cleanly to `Downloads/AliceStudyRoom/` and imports cleanly via clipboard paste; 9:16 selfie captures sharply (zero blank/black image) in both HDR and Lite modes and saves to `Pictures/AliceStudyRoom/`.
 
-#### `HT-17` — Gemini Mobile App / Canvas Bridge, Off-Center Pack Progress, Landmark Lock & Offline Memory Phrasing
-- **Originating Bug Report (`v2.9.1-beta`):** On Android Gemini mobile app, `Copy Pack` toasted `"Copied"` yet left clipboard empty, JSON export label misled when downloads were blocked, Selfie failed inside Gemini AI, custom character Reference capsules overlapped, center loader blocked Alice during pack generation, generated expressions drifted in position, and offline replies pasted third-person memories verbatim.
+#### `HT-17` — Gemini Mobile App / Canvas Bridge, 2-Dropdown Export Modal, Landmark Lock & Auto-Memory
+- **Originating Bug Report (`v2.9.1-beta` – `beta.5`):** `Copy Pack` inside hidden modal copied `0` chars; Gboard truncated pasted chips at `20,000` chars; dynamic multi-part button walls pushed `✕` off-screen; Selfie lacked visible save toast (`z-58` behind `z-60` modal); center loader blocked Alice; offline replies spliced raw 3rd-person memories; over-strict `ONLY/NEVER` prompt muted auto-memories. *(Automated guards: Tests 43–54)*
 - **How to Test:**
-  1. **Custom Character + Pack Progress:** Upload 1 photo in `Character → Face & Pack` (check zero capsule overlap around `Face Lock Active`). Start `Quick Starter (5)`, close the sheet, and watch Alice as poses arrive.
-  2. **Gemini Mobile App ↔ APK Bridge:** On the **Android Gemini mobile app**, tap **Export Pack** → **`📋 Copy Pack`** (or `Copy Part 1..N` for huge packs), verify the `ALICEPACK1` string actually appears on Gboard / Android clipboard, and **`📥 Paste Pack`** into the Android APK. Check `⚙️ Settings → Memory & Data` **`📋 Copy Backup`** and **`📸 Selfie`** (`Share` / `Copy Image` / `✨ Clean Frame`).
-  3. **Offline Chat Memory Grammar:** Add a memory (`"My name is Alex"`, `"Studying thermodynamics"`), go offline, and send `"I feel overwhelmed tonight"`.
-- **Pass Criteria:** Zero overlapping reference capsules; generation pill stays off-center (top-left) leaving Alice unobstructed; generated poses keep steady head size, eye height, and X-center; `Copy Pack` reliably lands on the real Android clipboard and imports into APK; Selfie never blanks/breaks the Canvas iframe; offline replies weave memories naturally in second-person grammar (never robotic word-for-word database notes).
+  1. **Custom Companion + `Remove Photo` + Pack Progress:** Create a companion slot (`➕ New Companion`), attach 1 photo (`🖼️ Appearance & Poses`), verify **`Remove Photo`** clears only that slot's photo without switching back to Alice, and verify `#portrait-loader` stays top-left during `Quick Starter (5)`.
+  2. **2-Dropdown Pack Export & Bridge:** Tap **⬇ Export Pack** → verify clean **Outfit Scope + Export Method** 2-dropdown modal (`max-h-[85dvh]`), copy 1 outfit (`≤ 37` poses) on Gemini mobile app → **`📥 Paste Pack`** in APK (1-tap via `AndroidBridge.getClipboardText()`), or `.zip` / `.png` Card for multi-outfit packs.
+  3. **Memory & Offline Grammar:** Share a personal fact online (e.g. name, major, favorite drink) and check `🧠` memory count increments; go offline and verify natural second-person memory phrasing.
+- **Pass Criteria:** Clean scrollable 2-dropdown modal; 1-tap APK clipboard import; non-destructive `Remove Photo`; steady `1:1` head/shoulder landmarks; visible Selfie save confirmation; natural offline phrasing and responsive online auto-memory capture.
+
+#### `HT-18` — Universal 3-Sheet Resize, HUD/`?` Quick Guide, Slider Reset, `19.5:9` Framing, Fluffy Steam & 2-Tap Props
+- **Originating Bug Report (`v2.9.2-beta.1`):** Portrait sheet resize didn't shift camera; first pill tap after free-drag took 2 clicks; Chat `Narrow` landscape header overlapped `#chat-mode-badge`; `19.5:9` phone landscape wide-angle FOV stretched off-center Alice; chair stayed static on orbit; `gl_PointSize` clamped mug tap-puff; wafer-thin Notebook/speech-bubble made 2-tap props inconsistent. *(Automated guards: Tests 55–57+)*
+- **How to Test:**
+  1. **3-Sheet Drag & 1-Click Pill Cycle (Portrait + `19.5:9` Landscape):** Drag `Chat`, `Character`, and `Room` handles to custom sizes, then tap each capsule pill **once** (verify 1-click preset jump every time, camera shifts smoothly in *both* portrait & landscape, and `Chat` header never overlaps in Landscape `Narrow`).
+  2. **HUD, `?` Quick Guide, Shortcuts & Slider Reset:** Tap top-left `Alice's Room` pill (opens `?` Quick Guide & Companion switcher; `📸` lives only in `#bottom-nav`; `🌙` & Chat `🧠` intact). Double-tap / double-click any modified Audio/AI/Cutout slider (`↺` snaps to default). On PC, test `P`/`Space`, `C`, `/`, `K`, `O`, `,`, `L`, `F`, `N`, `V`, `?`, `Esc` (and type those letters inside `#chat-input` to confirm zero misfires).
+  3. **3D Staging, Chair Swivel, Fluffy Steam, Adaptive Icon & 2-Tap Props:** Compare Alice's proportions in `19.5:9` phone landscape against her `Character` thumbnails; orbit left/right watching the desk tuck, swivel chair, and wall clock clearance from the curtain; tap the **Coffee Mug** (billowing pre-Abyssal puff), double-tap **Laptop** (`💻 Study Desk`) and **Notebook** (`📓 Schedule & Study Log`), and check the **Samsung One UI launcher icon** for zero squircle crop.
+- **Pass Criteria:** Smooth 1-tap preset cycling & camera framing in both orientations; zero `Narrow` badge overlap; natural `19.5:9` proportions & subtle chair swivel; lush billowing mug steam above the rim; reliable 2-tap Laptop & Notebook modals; clean squircle-safe launcher icon.
 
 ---
 
