@@ -177,6 +177,12 @@
   2. **Audit billing & set a hard monthly spend cap FIRST:** Before running any batch generator on a paid key, double-check which billing account, currency, tax/tier rules, and free-credit pool your API key belongs to, and set a hard budget cap (`\$2`–`\$5`).
   3. **Test `1` pose → `Quick 5` → `Full 32`, and export `.zip` immediately:** Never batch-generate 32+ poses until 1 test pose nails face lock and chroma-keying; prototype in free Gemini Canvas when possible, and export `.zip` right away so paid generations are backed up forever.
 
+### 3.12 Beware Capitalized `ONLY / NEVER` Refusal Bias in LLM Prompts (and Design Hot + Cold "External Brain" Memory)
+- **How you hit it:** After tightening Milestone `4b`'s `MEMORY RULE` prompt with capitalized **`ONLY if ... NEVER log ... Return []`** to stop junk meta-notes, online LLMs over-corrected into near-100% refusal—returning `"new_memories": []` across real chats while the local regex safety net only knew 5 narrow sentence templates! You also spotted the architectural limit behind `MAX_MEMORIES = 40`: FIFO-deleting slot 1 when slot 41 arrives throws away long-term companion history.
+- **The Rule:**
+  1. **Frame LLM extraction rules positively with concrete examples, then filter deterministically in code:** Heavy `ONLY / NEVER` legalese makes instruction-tuned models play it safe by emitting `[]`. Encourage capturing genuine personal facts (preferences, studies/work, projects, pets, milestones) and let `filterEnduringMemories()` strip fleeting meta-notes afterward—paired with a broader bilingual EN/ID local catcher so `[tag]`-mode models remember facts too.
+  2. **Evict to a Cold Archive ("External Brain"), not `/dev/null`:** Just like `CONTEXT.md` + `docs/`, keep a small **Pinned + Rolling Hot Window** in the prompt (`~25–40` items) and move older memories into an on-device **Cold Archive** (`IndexedDB`/JSON) retrieved on demand via `0.2 ms` keyword/tag scoring (`0` extra LLM calls, zero lost history).
+
 ---
 
 ## 4. Mobile, Android & Quality Assurance
@@ -251,6 +257,16 @@
 - **The Rule:**
   1. Keep `controls.update()` running every frame during `camAnim`; to flush leftover mouse damping before a preset transition, toggle `controls.enableDamping = false; controls.update(); controls.enableDamping = true;` **once** at transition start.
   2. **Every** modal shell must have `max-h-[85dvh] flex flex-col` with a `shrink-0` header (`✕` always reachable!) and an `overflow-y-auto` body.
+
+### 4.15 Five Classic Device-vs-Code Blindspots (`z-index` Toasts, `19.5:9` Wide-Angle Stretch, `gl_PointSize` Caps, Phone Speaker Crackle & Single-Branch `git fetch`)
+- **How you hit it:** Real-phone QA on `v2.9.2-beta.1` (`19.5:9` Android screen) caught 5 textbook cross-layer bugs in a single pass:
+  1. **Invisible "Saved!" Toast:** `#toast-container` (`z-[58]`) fired cleanly *behind* `#selfie-preview-modal` (`z-[60]`), making Gallery saves look silent.
+  2. **`19.5:9` Landscape Edge Stretch:** A `44°` *vertical* FOV becomes an **`~83°` wide-angle horizontal FOV** on a `2.17:1` (`19.5:9`) phone in landscape—so shifting Alice into the left half of the screen when a right-side sheet opens stretches her horizontally compared to flat `1:1` UI thumbnails!
+  3. **Mobile `gl_PointSize` Clamp:** `THREE.Points` steam puffs looked tiny and faint because mobile GPUs clamp `ALIASED_POINT_SIZE_RANGE` (~`63px`), whereas world-space `THREE.Sprite` billboards scale cleanly at any resolution.
+  4. **Phone-Speaker "Vinyl Crackle" = Static:** Routing 1-sample digital pops through a `1.9 kHz` high-pass filter with no low-pass roll-off sounds like lo-fi dust on bass-rich headphones, but reads as harsh speaker crackling on bass-less phone speakers (especially without `AudioContext({ latencyHint: 'playback' })`).
+  5. **Single-Branch Cloud Clones:** Cloud sandboxes cloned with `+refs/heads/main:refs/remotes/origin/main` hide remote feature branches from `git fetch origin` until you check `git ls-remote --heads origin` or widen `remote.origin.fetch` to `+refs/heads/*:refs/remotes/origin/*`.
+- **The Rule:** Keep global toast layers above every modal (`z-[80]+`), dolly back with a narrower vertical FOV on `aspect > 1.95` ultrawide screens, use world-space sprites/quads instead of oversized `gl_PointSize` particles, low-pass procedural noise transients for phone speakers, and verify `git ls-remote` before assuming a remote branch wasn't pushed.
+
 
 
 
