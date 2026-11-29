@@ -49,6 +49,7 @@ export function migrateSessionPayloadWithDefaults(rawSess = {}, defaults = {}) {
     lastManualQuality,
     lowRamMode: graphicsQuality === 'auto' ? false : resolvedGfx.lowRamMode,
     bypassHDR: graphicsQuality === 'auto' ? false : resolvedGfx.bypassHDR,
+    idleThrottle30: typeof s.idleThrottle30 === 'boolean' ? s.idleThrottle30 : Boolean(defaults.idleThrottle30),
     chatDetent,
     chatExpanded: chatDetent === 'expanded',
     chatHeightPx: toOptInt(s.chatHeightPx),

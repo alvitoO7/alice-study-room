@@ -10,9 +10,45 @@
 
 export const MAX_RENDER_PIXELS = 2_200_000;
 export const MOBILE_MAX_RENDER_PIXELS = 1_450_000; // Lean mobile/Android WebView FBO budget (~half GPU PSS vs 2.2 MP)
-export const LOW_RAM_MAX_RENDER_PIXELS = 1_100_000; // Conservative budget during local WebLLM / LiteRT-LM coexistence
+export const LOW_RAM_MAX_RENDER_PIXELS = 1_100_000; // Conservative desktop Lite budget during local WebLLM coexistence
+export const MOBILE_LITE_MAX_RENDER_PIXELS = 500_000; // 0.50 MP legacy mobile GPU fill-rate cap (e.g. Mali-T830)
+export const MOBILE_LITE_MIN_DPR = 0.65;              // Mobile Lite dynamic DPR floor for legacy GPUs
 export const STEP_DOWN_FRAME_MS = 18.5; // ~54 FPS threshold to defend locked 60 FPS
 export const STEP_UP_FRAME_MS = 12.5;   // Sustained ~80 FPS headroom required before stepping DPR back up
+export const DESKTOP_TIER_STEP_DOWN_MS = 20.8; // ~48 FPS sustained threshold for Desktop Auto Tier 0 -> Tier 1
+export const IDLE_PACING_AFTER_MS = 5000;
+export const IDLE_PACING_INTERVAL_MS = 33.0;
+
+/**
+ * Pure idle ambient frame-pacing helper (30 FPS after 5s untouched, instant 60 FPS wake on activity).
+ * Also preserves reduced-motion 4 FPS ambient throttling when reducedMotion is active.
+ */
+export function shouldThrottleIdleFrame({
+  idleThrottle30 = false,
+  reducedMotion = false,
+  isActive = false,
+  nowMs = 0,
+  lastInteractionTime = 0,
+  lastRenderMs = 0,
+  idleAfterMs = IDLE_PACING_AFTER_MS,
+  idleFrameIntervalMs = IDLE_PACING_INTERVAL_MS,
+} = {}) {
+  if (isActive) {
+    return { throttled: false, skipFrame: false };
+  }
+  if (reducedMotion) {
+    const skipFrame = lastRenderMs > 0 && (nowMs - lastRenderMs) < 250;
+    return { throttled: true, skipFrame };
+  }
+  if (!idleThrottle30) {
+    return { throttled: false, skipFrame: false };
+  }
+  if ((nowMs - lastInteractionTime) < idleAfterMs) {
+    return { throttled: false, skipFrame: false };
+  }
+  const skipFrame = lastRenderMs > 0 && (nowMs - lastRenderMs) < idleFrameIntervalMs;
+  return { throttled: true, skipFrame };
+}
 
 export const GRAPHICS_QUALITY_PRESETS = Object.freeze({
   auto: Object.freeze({
@@ -32,9 +68,9 @@ export const GRAPHICS_QUALITY_PRESETS = Object.freeze({
     hdr: false,
     qualityTier: 2,
     pixelBudgetDesktop: LOW_RAM_MAX_RENDER_PIXELS,
-    pixelBudgetMobile: LOW_RAM_MAX_RENDER_PIXELS,
+    pixelBudgetMobile: MOBILE_LITE_MAX_RENDER_PIXELS,
     maxDprDesktop: 1.25,
-    maxDprMobile: 1.25,
+    maxDprMobile: 1.0,
     vramSlotsDesktop: 6,
     vramSlotsMobile: 6,
   }),
@@ -177,9 +213,12 @@ export class AbyssalSurvivalController {
     const defaultBudget = this.isMobile ? MOBILE_MAX_RENDER_PIXELS : MAX_RENDER_PIXELS;
     this.maxRenderPixels = Math.max(300_000, Number(opts.maxRenderPixels) || defaultBudget);
     this.lowRamMaxRenderPixels = Math.max(300_000, Number(opts.lowRamMaxRenderPixels) || LOW_RAM_MAX_RENDER_PIXELS);
+    this.mobileLiteMaxRenderPixels = Math.max(250_000, Number(opts.mobileLiteMaxRenderPixels) || MOBILE_LITE_MAX_RENDER_PIXELS);
     this.maxDprCap = Math.max(1.0, Number(opts.maxDprCap) || (this.isMobile ? 1.5 : 1.75));
+    this._defaultMaxDprCap = this.maxDprCap;
     this.desktopMinDpr = Math.max(0.5, Number(opts.minDpr) || 0.75);
     this.mobileMinDpr = Math.max(0.5, Number(opts.mobileMinDpr) || 1.0);
+    this.mobileLiteMinDpr = Math.max(0.5, Number(opts.mobileLiteMinDpr) || MOBILE_LITE_MIN_DPR);
     this.stepDownMs = Math.max(12.0, Number(opts.stepDownMs) || STEP_DOWN_FRAME_MS);
     this.stepUpMs = Math.max(8.0, Number(opts.stepUpMs) || STEP_UP_FRAME_MS);
     this.adjustIntervalFrames = Math.max(15, Math.floor(Number(opts.adjustIntervalFrames) || 90));
@@ -222,6 +261,7 @@ export class AbyssalSurvivalController {
     this.ewmaMs = 16.67;
     this._frameSpikes = [];
     this.framesSinceAdjust = 0;
+    this._slowTierWindows = 0;
     this._elapsedMs = 0;
     this._lastStepDownAtMs = -1e9;
     this._lastStepAtMs = -1e9;
@@ -235,16 +275,21 @@ export class AbyssalSurvivalController {
       cacheMax: 18,
       generatedCount: 0,
       bypassHDR: false,
+      idlePaced: false,
       renderWidth: 0,
       renderHeight: 0,
       gpuTextures: 0,
       gpuGeometries: 0,
     };
     this.onDprChange = null;
+    this.onTierChange = null;
   }
 
   getActivePixelBudget() {
-    return this.lowRamMode ? this.lowRamMaxRenderPixels : this.maxRenderPixels;
+    if (this.lowRamMode) {
+      return this.isMobile ? this.mobileLiteMaxRenderPixels : this.lowRamMaxRenderPixels;
+    }
+    return this.maxRenderPixels;
   }
 
   applyQualityPreset(preset = 'auto', { hdrSupported = true, width, height } = {}) {
@@ -256,6 +301,7 @@ export class AbyssalSurvivalController {
     this.qualityPreset = resolved.preset;
     this.lowRamMode = resolved.lowRamMode;
     this.qualityTier = resolved.qualityTier;
+    this._slowTierWindows = 0;
     if (!this.lowRamMode) {
       this.maxRenderPixels = resolved.pixelBudget;
     }
@@ -281,12 +327,14 @@ export class AbyssalSurvivalController {
 
     const nativeDpr = (typeof window !== 'undefined' && window.devicePixelRatio) ? window.devicePixelRatio : 1;
     const tierCap = this.lowRamMode
-      ? Math.min(this.maxDprCap, 1.25)
+      ? Math.min(this.maxDprCap, this.isMobile ? 1.0 : 1.25)
       : (this.qualityTier === 2 ? Math.min(this.maxDprCap, 1.35) : this.maxDprCap);
 
-    // Compact mobile viewports stay >= mobileMinDpr (1.0x) unless pixel budget requires lower;
-    // large desktop viewports may step down to desktopMinDpr (0.75x) or areaCapDpr to hold 60 FPS.
-    const baseMin = cssArea <= 950_000 ? this.mobileMinDpr : this.desktopMinDpr;
+    // Mobile Lite permits stepping down to 0.65x DPR on legacy GPUs (e.g. Mali-T830);
+    // standard compact mobile stays >= mobileMinDpr (1.0x) unless pixel budget requires lower.
+    const baseMin = (this.isMobile && this.lowRamMode)
+      ? this.mobileLiteMinDpr
+      : (cssArea <= 950_000 ? this.mobileMinDpr : this.desktopMinDpr);
     const effectiveMinDpr = Math.max(0.5, Math.min(baseMin, areaCapDpr, nativeDpr));
     const effectiveMaxDpr = Math.max(effectiveMinDpr, Math.min(nativeDpr, tierCap, areaCapDpr));
 
@@ -320,6 +368,10 @@ export class AbyssalSurvivalController {
     if (this.lowRamMode === next) return this.currentDpr;
     this.lowRamMode = next;
     this.qualityPreset = next ? 'lite' : 'auto';
+    this._slowTierWindows = 0;
+    if (!next) {
+      this.maxDprCap = this._defaultMaxDprCap;
+    }
     const prevDpr = this.currentDpr;
     this.recomputeForViewport(width, height);
     if (Math.abs(this.currentDpr - prevDpr) > 0.02) {
@@ -366,12 +418,13 @@ export class AbyssalSurvivalController {
       cacheMax = 18,
       generatedCount = 0,
       bypassHDR = false,
+      idlePaced = false,
       renderWidth = 0,
       renderHeight = 0,
       gpuTextures = 0,
       gpuGeometries = 0,
     } = metrics || {};
-    const fps = Math.round(1000 / Math.max(1, this.ewmaMs));
+    const fps = idlePaced ? 30 : Math.round(1000 / Math.max(1, this.ewmaMs));
     const worstMs = this.getWorstFrameMs();
     const presetLabel = GRAPHICS_QUALITY_PRESETS[this.qualityPreset]?.label || 'Auto';
     const tierLabels = ['T0 Bloom4', 'T1 Bloom2', 'T2 Direct'];
@@ -382,7 +435,7 @@ export class AbyssalSurvivalController {
       ? `${Math.round(renderWidth)}×${Math.round(renderHeight)} (${gpuTextures}t/${gpuGeometries}g)`
       : `0×0 (${gpuTextures}t/${gpuGeometries}g)`;
     const setTxt = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
-    setTxt('tele-fps', `${fps} FPS`);
+    setTxt('tele-fps', idlePaced ? `${fps} FPS (Idle)` : `${fps} FPS`);
     setTxt('tele-ms', `${this.ewmaMs.toFixed(1)} ms (max ${Math.round(worstMs)} ms)`);
     setTxt('tele-dpr', `${this.currentDpr.toFixed(2)}× / ${bypassHDR ? 'Direct' : `${msaaSamples}×AA`}`);
     setTxt('tele-draws', `${sceneDrawCalls}`);
@@ -418,7 +471,7 @@ export class AbyssalSurvivalController {
 
   getTelemetry() {
     return {
-      fps: Math.round(1000 / Math.max(1, this.ewmaMs)),
+      fps: this._lastMetrics.idlePaced ? 30 : Math.round(1000 / Math.max(1, this.ewmaMs)),
       ewmaMs: Number(this.ewmaMs.toFixed(1)),
       worstFrameMs: Number(this.getWorstFrameMs().toFixed(1)),
       dpr: this.currentDpr,
@@ -428,6 +481,7 @@ export class AbyssalSurvivalController {
       qualityTier: this.qualityTier,
       qualityPreset: this.qualityPreset,
       lowRamMode: this.lowRamMode,
+      idlePaced: Boolean(this._lastMetrics.idlePaced),
       hudVisible: this.hudVisible,
       renderWidth: this._lastMetrics.renderWidth || 0,
       renderHeight: this._lastMetrics.renderHeight || 0,
@@ -444,6 +498,7 @@ export class AbyssalSurvivalController {
       cacheMax: metrics.cacheMax || 18,
       generatedCount: metrics.generatedCount || 0,
       bypassHDR: Boolean(metrics.bypassHDR),
+      idlePaced: Boolean(metrics.idlePaced),
       renderWidth: Number(metrics.renderWidth) || 0,
       renderHeight: Number(metrics.renderHeight) || 0,
       gpuTextures: Number(metrics.gpuTextures) || 0,
@@ -457,6 +512,17 @@ export class AbyssalSurvivalController {
         _watchdogRemove(this._bootKey);
         this.bootCleared = true;
       }
+    }
+
+    // Critical watchdog safety: intentional 30 FPS idle pacing must NEVER pollute ewmaMs
+    // or trigger false DPR / quality-tier step-downs!
+    if (m.idlePaced) {
+      const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      if (this.hudVisible && now - this.lastHudUpdate > 240) {
+        this.lastHudUpdate = now;
+        this.renderTelemetryHud(m);
+      }
+      return;
     }
 
     const ms = Math.min(100, Math.max(4, dtSeconds * 1000));
@@ -476,6 +542,7 @@ export class AbyssalSurvivalController {
       this.maxDpr = bounds.maxDpr;
       let nextDpr = Math.max(this.minDpr, Math.min(this.maxDpr, this.currentDpr));
       const canStep = (this._elapsedMs - this._lastStepAtMs) >= this.stepDownCooldownMs;
+      const tierWindowReady = (this._elapsedMs - this._lastStepAtMs) >= Math.min(this.stepDownCooldownMs, 1500);
       const canRecoverUp = canStep && (this._elapsedMs - this._lastStepDownAtMs) >= this.stepUpCooldownMs;
       let steppedDown = false;
 
@@ -493,6 +560,32 @@ export class AbyssalSurvivalController {
         this._userScaleRatio = Math.min(1.0, Math.max(0.5, this.currentDpr / Math.max(0.5, this.maxDpr)));
         _watchdogSet(this._dprKey, this._userScaleRatio.toFixed(2));
         this.onDprChange?.(this.currentDpr);
+      }
+
+      // Adaptive Desktop Auto Tier Step-Down (Tier 0 -> Tier 1 Balanced) after 2 sustained < 48 FPS windows
+      if (this.qualityPreset === 'auto' && !this.isMobile && this.qualityTier === 0) {
+        if (this.ewmaMs > DESKTOP_TIER_STEP_DOWN_MS) {
+          if (tierWindowReady) {
+            this._slowTierWindows++;
+            if (this._slowTierWindows >= 2) {
+              this.qualityTier = 1;
+              this.maxRenderPixels = Math.min(
+                this.maxRenderPixels,
+                GRAPHICS_QUALITY_PRESETS.balanced.pixelBudgetDesktop,
+              );
+              this._slowTierWindows = 0;
+              const nextBounds = this.getViewportBounds();
+              this.minDpr = nextBounds.minDpr;
+              this.maxDpr = nextBounds.maxDpr;
+              if (this.currentDpr > this.maxDpr) {
+                this.currentDpr = Number(this.maxDpr.toFixed(2));
+              }
+              this.onTierChange?.(1);
+            }
+          }
+        } else if (this.ewmaMs <= this.stepDownMs) {
+          this._slowTierWindows = 0;
+        }
       }
     }
 

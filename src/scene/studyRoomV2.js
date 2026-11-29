@@ -30,6 +30,7 @@ import {
   expDamp,
   normalizeGraphicsQuality,
   resolveGraphicsQualitySettings,
+  shouldThrottleIdleFrame,
 } from '../engine/watchdog.js';
 import { createCurvedPortraitGeometry, createAlice25DMaterial } from '../shaders/alice25DShader.js';
 import { createGpuMugSteam, createGpuDustMotes, EmotionParticlePool } from '../shaders/atmosphereShaders.js';
@@ -55,6 +56,10 @@ import {
   applyImmediateAtmospherePreset,
   applySkyShaftDustUniforms,
   createInitialAtmosphereState,
+  applyLiteFillRateOverridesOnScene,
+  configureOrbitControls,
+  applyCameraPresetPose,
+  stepCameraAnimation,
 } from './scenePropsAndVisuals.js';
 import {
   createKeyboardOrbitState,
@@ -77,6 +82,7 @@ let gpuDust = null;
 let emotionPool = null;
 let steamBoost = 0;
 let pendingDprResize = null;
+let pendingTierChange = null;
 const keyboardOrbit = createKeyboardOrbitState();
 
 export function setOrbitKeyState(action, pressed) {
@@ -181,30 +187,14 @@ export function transitionCamera(presetName = state.cameraPreset, immediate = fa
   state.cameraPreset = presetName;
   if (!camera || !controls) return;
   resetKeyboardOrbitVelocity(keyboardOrbit, controls);
-  const p = getResponsiveCameraPreset(presetName, !!state.activeSheet);
-
-  if (immediate || state.reducedMotion) {
-    camera.position.copy(p.pos);
-    controls.target.copy(p.target);
-    camera.fov = p.fov;
-    camera.updateProjectionMatrix();
-    controls.update();
-    camAnim.active = false;
-  } else {
-    camAnim.active = true;
-    camAnim.progress = 0;
-    camAnim.startPos.copy(camera.position);
-    camAnim.endPos.copy(p.pos);
-    camAnim.startTarget.copy(controls.target);
-    camAnim.endTarget.copy(p.target);
-    camAnim.startFov = camera.fov;
-    camAnim.endFov = p.fov;
-  }
-
-  document.querySelectorAll('.cam-btn').forEach((b) => {
-    const active = b.dataset.cam === presetName;
-    b.classList.toggle('active', active);
-    b.classList.toggle('text-amber-100/80', !active);
+  applyCameraPresetPose({
+    camera,
+    controls,
+    camAnim,
+    preset: getResponsiveCameraPreset(presetName, !!state.activeSheet),
+    presetName,
+    immediate,
+    reducedMotion: state.reducedMotion,
   });
 }
 
@@ -224,9 +214,13 @@ function _syncDirectOutputShaders() {
 }
 
 function _bakeStaticShadows() {
-  if (!renderer) return;
+  if (!renderer || !renderer.shadowMap?.enabled) return;
   renderer.shadowMap.needsUpdate = true;
   survival?.markShadowBaked?.();
+}
+
+function _applyLiteFillRateOverrides(isLite) {
+  applyLiteFillRateOverridesOnScene({ isLite, renderer, scene, arch, bakeStaticShadows: _bakeStaticShadows });
 }
 
 function _applySmoothedAtmosphere(t, blendDt) {
@@ -234,6 +228,8 @@ function _applySmoothedAtmosphere(t, blendDt) {
   const m = MODE_PRESETS[targetAtm.mode] || MODE_PRESETS.evening;
   const rate = blendDt >= 1.0 ? 100 : 4.2;
   const rainGoal = _resolveTargetRain(m);
+  const isLite = Boolean(state.lowRamMode || survival?.qualityTier === 2);
+  const liteFillBoost = isLite ? 1.15 : 1.0;
 
   liveAtm.weights.x = expDamp(liveAtm.weights.x, m.weights.x, rate, blendDt);
   liveAtm.weights.y = expDamp(liveAtm.weights.y, m.weights.y, rate, blendDt);
@@ -273,10 +269,10 @@ function _applySmoothedAtmosphere(t, blendDt) {
   const rainSunDim = 1.0 - dayRain * 0.52;
   const rainWinDim = 1.0 - dayRain * 0.24;
   arch.ambientLight.color.lerp(_tAmb.setHex(m.ambHex), alpha);
-  arch.ambientLight.intensity = expDamp(arch.ambientLight.intensity, m.ambInt * (1.0 - dayRain * 0.14), rate, blendDt);
+  arch.ambientLight.intensity = expDamp(arch.ambientLight.intensity, m.ambInt * (1.0 - dayRain * 0.14) * liteFillBoost, rate, blendDt);
   arch.hemiLight.color.lerp(_tHemiSky.setHex(m.hemiSky), alpha);
   arch.hemiLight.groundColor.lerp(_tHemiGnd.setHex(m.hemiGround), alpha);
-  arch.hemiLight.intensity = expDamp(arch.hemiLight.intensity, m.hemiInt * (1.0 - dayRain * 0.18), rate, blendDt);
+  arch.hemiLight.intensity = expDamp(arch.hemiLight.intensity, m.hemiInt * (1.0 - dayRain * 0.18) * liteFillBoost, rate, blendDt);
   arch.sunLight.color.lerp(_tSun.setHex(m.sunHex), alpha);
   arch.sunLight.intensity = expDamp(arch.sunLight.intensity, m.sunInt * rainSunDim, rate, blendDt);
   arch.windowFillLight.color.lerp(_tWin.setHex(m.winHex), alpha);
@@ -294,6 +290,7 @@ function _applySmoothedAtmosphere(t, blendDt) {
     blendDt,
     t,
     reducedMotion: state.reducedMotion,
+    liteMode: isLite,
     gpuDust,
     renderer,
     expDamp,
@@ -356,6 +353,7 @@ export function initThree() {
   });
   const initialLowRam = Boolean(bootResolved.lowRamMode);
   const initialBypassHDR = Boolean(bootResolved.bypassHDR);
+  const initialLite = Boolean(initialLowRam || bootResolved.qualityTier === 2);
 
   // Single hardware MSAA fix: when offscreen 4x MSAA HDR FBO is active, keep outer WebGLRenderer antialias: false!
   renderer = new THREE.WebGLRenderer({
@@ -366,7 +364,7 @@ export function initThree() {
   const bootDpr = bootResolved.dpr;
   renderer.setPixelRatio(bootDpr);
   renderer.setSize(window.innerWidth, window.innerHeight, false);
-  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.enabled = !initialLite;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.shadowMap.autoUpdate = false;
   container.appendChild(renderer.domElement);
@@ -393,24 +391,7 @@ export function initThree() {
   portraitCacheManager.setLowRamMode(initialLowRam, [], bootResolved.vramSlots);
 
   controls = new OrbitControls(camera, renderer.domElement);
-  controls.enableDamping = true;
-  controls.dampingFactor = 0.07;
-  controls.enablePan = false;
-  controls.minDistance = 0.78;
-  controls.maxDistance = 3.55;
-  controls.minPolarAngle = Math.PI * 0.24;
-  controls.maxPolarAngle = Math.PI * 0.54;
-  controls.minAzimuthAngle = -Math.PI * 0.42;
-  controls.maxAzimuthAngle = Math.PI * 0.42;
-  controls.touches = {
-    ONE: THREE.TOUCH.ROTATE,
-    TWO: THREE.TOUCH.DOLLY_PAN,
-  };
-  controls.addEventListener('start', () => {
-    camAnim.active = false;
-    markActiveInteraction();
-  });
-  controls.addEventListener('change', markActiveInteraction);
+  configureOrbitControls(controls, { camAnim, markActiveInteraction });
 
   // Build enclosed 3D PBR room architecture, lights, window sky shader & sculpted props
   arch = buildStudyRoomArchitecture({
@@ -470,9 +451,12 @@ export function initThree() {
   emotionPool = new EmotionParticlePool(48);
   scene.add(emotionPool.points);
 
-  // Queue Dynamic DPR resizes so they apply strictly BEFORE composer.render(), never clearing after render!
+  // Queue Dynamic DPR & Desktop Auto Tier changes so they apply strictly BEFORE composer.render(), never blinking!
   survival.onDprChange = (nextDpr) => {
     pendingDprResize = nextDpr;
+  };
+  survival.onTierChange = (nextTier) => {
+    pendingTierChange = nextTier;
   };
 
   // WebGL context loss/restore guard on canvas
@@ -486,6 +470,7 @@ export function initThree() {
     startAnimationLoop();
   }, false);
 
+  _applyLiteFillRateOverrides(initialLite);
   updateWallClockHands(new Date());
   audioEngine.setAtmosphere(state.mode);
   audioEngine.setRainMode(state.rainMode || 'auto');
@@ -656,6 +641,7 @@ export function setLowRamMode(enabled, { lowRamVramSlots } = {}) {
   } else {
     state.bypassHDR = next;
   }
+  _applyLiteFillRateOverrides(next || survival?.qualityTier === 2);
   if (survival) {
     const nextDpr = survival.setLowRamMode(next, { width: window.innerWidth, height: window.innerHeight });
     resizeStudyRoom(nextDpr);
@@ -673,6 +659,7 @@ export function setGraphicsQuality(preset = 'auto') {
     const fallback = resolveGraphicsQualitySettings(normalized);
     state.lowRamMode = fallback.lowRamMode;
     state.bypassHDR = fallback.bypassHDR;
+    _applyLiteFillRateOverrides(Boolean(fallback.lowRamMode || fallback.qualityTier === 2));
     return {
       graphicsQuality: fallback.preset,
       preset: fallback.preset,
@@ -686,6 +673,8 @@ export function setGraphicsQuality(preset = 'auto') {
     };
   }
 
+  pendingDprResize = null;
+  pendingTierChange = null;
   const resolved = survival.applyQualityPreset(normalized, {
     hdrSupported: composer.hdrSupported,
     width: window.innerWidth,
@@ -695,6 +684,7 @@ export function setGraphicsQuality(preset = 'auto') {
   composer.setLowRamMode(resolved.lowRamMode);
   state.lowRamMode = resolved.lowRamMode;
   state.bypassHDR = composer.isBypassingHDR();
+  _applyLiteFillRateOverrides(Boolean(resolved.lowRamMode || resolved.qualityTier === 2));
   _syncDirectOutputShaders();
   resizeStudyRoom(resolved.dpr, { renderImmediately: true });
 
@@ -722,8 +712,14 @@ export function setGraphicsQuality(preset = 'auto') {
   };
 }
 
-function _collectTelemetryMetrics() {
-  return collectEngineTelemetryMetrics({ renderer, composer, portraitCacheManager, state });
+function _collectTelemetryMetrics(extra = {}) {
+  return collectEngineTelemetryMetrics({
+    renderer,
+    composer,
+    portraitCacheManager,
+    state,
+    idlePaced: Boolean(extra?.idlePaced),
+  });
 }
 
 export function setTelemetryHudVisible(visible) {
@@ -842,9 +838,16 @@ export function animate(nowMs = performance.now()) {
     || state.aliceAnim.shakeTime > 0
     || (nowMs - state.lastInteractionTime < 2000);
 
-  if (!isActive && state.reducedMotion) {
-    if ((nowMs - lastRenderMs) < 250) return;
-  }
+  const idlePace = shouldThrottleIdleFrame({
+    idleThrottle30: Boolean(state.idleThrottle30),
+    reducedMotion: Boolean(state.reducedMotion),
+    isActive,
+    nowMs,
+    lastInteractionTime: state.lastInteractionTime,
+    lastRenderMs,
+  });
+  if (idlePace.skipFrame) return;
+
   const frameDeltaMs = lastRenderMs > 0 ? Math.max(4, nowMs - lastRenderMs) : 16.67;
   lastRenderMs = nowMs;
 
@@ -852,15 +855,7 @@ export function animate(nowMs = performance.now()) {
   const t = clock.getElapsedTime();
 
   // 1. Camera Preset Lerp & Smooth Held-Key Desktop Orbit
-  if (camAnim.active) {
-    camAnim.progress = Math.min(1, camAnim.progress + dt * 2.5);
-    const ease = 1 - Math.pow(1 - camAnim.progress, 3);
-    camera.position.lerpVectors(camAnim.startPos, camAnim.endPos, ease);
-    controls.target.lerpVectors(camAnim.startTarget, camAnim.endTarget, ease);
-    camera.fov = THREE.MathUtils.lerp(camAnim.startFov, camAnim.endFov, ease);
-    camera.updateProjectionMatrix();
-    if (camAnim.progress >= 1) camAnim.active = false;
-  }
+  stepCameraAnimation(camAnim, camera, controls, dt);
   const kbOrbitStep = stepKeyboardOrbitState(keyboardOrbit, dt);
   if (kbOrbitStep.active) {
     nudgeOrbitCamera({
@@ -921,7 +916,17 @@ export function animate(nowMs = performance.now()) {
   updateWallClockHands(new Date());
   appHooks.update3DOverlays?.();
 
-  // 7. Flush any pending dynamic DPR resize strictly BEFORE rendering so the canvas is never left blank!
+  // 7. Flush pending Desktop Auto tier step-down & dynamic DPR resize strictly BEFORE composer.render() (zero black blink!)
+  if (pendingTierChange !== null) {
+    const nextTier = pendingTierChange;
+    pendingTierChange = null;
+    composer.setQualityTier(nextTier);
+    resizeStudyRoom(survival?.currentDpr, { renderImmediately: false });
+    if (survival?.hudVisible) {
+      survival.renderTelemetryHud(_collectTelemetryMetrics({ idlePaced: idlePace.throttled }));
+    }
+    appHooks.updateEngineControlsUI?.();
+  }
   if (pendingDprResize !== null) {
     const nextDpr = pendingDprResize;
     pendingDprResize = null;
@@ -930,7 +935,7 @@ export function animate(nowMs = performance.now()) {
 
   // 8. Single-MSAA Filmic HDR Composite (or Direct bypassHDR) + 60 FPS Watchdog Tick
   composer.render(scene, camera);
-  survival?.tick(frameDeltaMs / 1000, _collectTelemetryMetrics());
+  survival?.tick(frameDeltaMs / 1000, _collectTelemetryMetrics({ idlePaced: idlePace.throttled }));
 }
 
 export function getSceneHandles() {

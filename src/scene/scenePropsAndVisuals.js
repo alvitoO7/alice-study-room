@@ -134,7 +134,7 @@ export function applyAliceRelightingAndHalo({ aliceUniforms, aliceRimHalo, liveA
   }
 }
 
-export function collectEngineTelemetryMetrics({ renderer, composer, portraitCacheManager, state }) {
+export function collectEngineTelemetryMetrics({ renderer, composer, portraitCacheManager, state, idlePaced = false }) {
   const winW = typeof window !== 'undefined' ? (window.innerWidth || 1) : 1;
   const winH = typeof window !== 'undefined' ? (window.innerHeight || 1) : 1;
   const dw = renderer?.domElement?.width || Math.round(winW * (renderer?.getPixelRatio?.() || 1));
@@ -147,6 +147,7 @@ export function collectEngineTelemetryMetrics({ renderer, composer, portraitCach
     cacheMax: portraitCacheManager.getCapacity(),
     generatedCount: portraitCacheManager.getGeneratedCount(),
     bypassHDR: composer ? composer.isBypassingHDR() : Boolean(state?.bypassHDR),
+    idlePaced: Boolean(idlePaced),
     renderWidth: dw,
     renderHeight: dh,
     gpuTextures: Number(mem.textures) || 0,
@@ -294,6 +295,7 @@ export function applySkyShaftDustUniforms({
   blendDt,
   t,
   reducedMotion,
+  liteMode = false,
   gpuDust,
   renderer,
   expDamp,
@@ -304,6 +306,9 @@ export function applySkyShaftDustUniforms({
   arch.windowSky.uniforms.uModeWeights.value.copy(liveAtm.weights);
   arch.windowSky.uniforms.uLampStrength.value = liveAtm.lampStrength;
   arch.windowSky.uniforms.uRainStrength.value = liveAtm.rain;
+  if (arch.windowSky.uniforms.uLiteMode) {
+    arch.windowSky.uniforms.uLiteMode.value = liteMode ? 1.0 : 0.0;
+  }
 
   liveAtm.shaftColor.lerp(tmpShaft.setHex(modePreset.shaftHex), alpha);
   liveAtm.shaftOp = expDamp(liveAtm.shaftOp, modePreset.shaftOp * (1.0 - liveAtm.rain * 0.72), rate, blendDt);
@@ -320,5 +325,101 @@ export function applySkyShaftDustUniforms({
     gpuDust.uniforms.uPixelRatio.value = renderer.getPixelRatio();
   }
 }
+
+export function applyLiteFillRateOverridesOnScene({ isLite, renderer, scene, arch, bakeStaticShadows }) {
+  const lite = Boolean(isLite);
+  if (typeof document !== 'undefined' && document.body?.classList) {
+    document.body.classList.toggle('gfx-lite', lite);
+  }
+  if (arch?.windowSky?.uniforms?.uLiteMode) {
+    arch.windowSky.uniforms.uLiteMode.value = lite ? 1.0 : 0.0;
+  }
+  if (!renderer || !arch) return;
+
+  const targetShadows = !lite;
+  const shadowsChanged = Boolean(renderer.shadowMap.enabled) !== targetShadows;
+  renderer.shadowMap.enabled = targetShadows;
+  if (arch.sunLight) arch.sunLight.castShadow = targetShadows;
+  if (arch.deskLampSpotLight) arch.deskLampSpotLight.castShadow = targetShadows;
+
+  if (arch.windowFillLight) arch.windowFillLight.visible = !lite;
+  if (arch.deskLampBounce) arch.deskLampBounce.visible = !lite;
+  if (arch.laptopScreenLight) arch.laptopScreenLight.visible = !lite;
+  if (arch.radioGlowLight) arch.radioGlowLight.visible = !lite;
+
+  if (shadowsChanged && scene) {
+    scene.traverse((obj) => {
+      if (!obj.isMesh || !obj.receiveShadow || !obj.material) return;
+      if (Array.isArray(obj.material)) {
+        obj.material.forEach((mat) => { if (mat) mat.needsUpdate = true; });
+      } else {
+        obj.material.needsUpdate = true;
+      }
+    });
+  }
+  if (targetShadows && shadowsChanged) {
+    bakeStaticShadows?.();
+  }
+}
+
+export function configureOrbitControls(controls, { camAnim, markActiveInteraction }) {
+  controls.enableDamping = true;
+  controls.dampingFactor = 0.07;
+  controls.enablePan = false;
+  controls.minDistance = 0.78;
+  controls.maxDistance = 3.55;
+  controls.minPolarAngle = Math.PI * 0.24;
+  controls.maxPolarAngle = Math.PI * 0.54;
+  controls.minAzimuthAngle = -Math.PI * 0.42;
+  controls.maxAzimuthAngle = Math.PI * 0.42;
+  controls.touches = {
+    ONE: THREE.TOUCH.ROTATE,
+    TWO: THREE.TOUCH.DOLLY_PAN,
+  };
+  controls.addEventListener('start', () => {
+    if (camAnim) camAnim.active = false;
+    markActiveInteraction?.();
+  });
+  controls.addEventListener('change', () => markActiveInteraction?.());
+}
+
+export function applyCameraPresetPose({ camera, controls, camAnim, preset, presetName, immediate, reducedMotion }) {
+  if (immediate || reducedMotion) {
+    camera.position.copy(preset.pos);
+    controls.target.copy(preset.target);
+    camera.fov = preset.fov;
+    camera.updateProjectionMatrix();
+    controls.update();
+    camAnim.active = false;
+  } else {
+    camAnim.active = true;
+    camAnim.progress = 0;
+    camAnim.startPos.copy(camera.position);
+    camAnim.endPos.copy(preset.pos);
+    camAnim.startTarget.copy(controls.target);
+    camAnim.endTarget.copy(preset.target);
+    camAnim.startFov = camera.fov;
+    camAnim.endFov = preset.fov;
+  }
+  if (typeof document !== 'undefined') {
+    document.querySelectorAll('.cam-btn').forEach((b) => {
+      const active = b.dataset.cam === presetName;
+      b.classList.toggle('active', active);
+      b.classList.toggle('text-amber-100/80', !active);
+    });
+  }
+}
+
+export function stepCameraAnimation(camAnim, camera, controls, dt) {
+  if (!camAnim?.active) return;
+  camAnim.progress = Math.min(1, camAnim.progress + dt * 2.5);
+  const ease = 1 - Math.pow(1 - camAnim.progress, 3);
+  camera.position.lerpVectors(camAnim.startPos, camAnim.endPos, ease);
+  controls.target.lerpVectors(camAnim.startTarget, camAnim.endTarget, ease);
+  camera.fov = THREE.MathUtils.lerp(camAnim.startFov, camAnim.endFov, ease);
+  camera.updateProjectionMatrix();
+  if (camAnim.progress >= 1) camAnim.active = false;
+}
+
 
 

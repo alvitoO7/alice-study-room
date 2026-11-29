@@ -537,9 +537,51 @@ export function toggleQuickGuideModal() {
   return openQuickGuideModal();
 }
 
+export function syncIdlePowerSaverUI() {
+  if (typeof document === 'undefined') return;
+  const idleOn = Boolean(state.idleThrottle30);
+  const btn = document.getElementById('btn-toggle-idle-fps');
+  const track = document.getElementById('idle-fps-track');
+  if (btn) btn.setAttribute('aria-checked', String(idleOn));
+  if (track) track.classList.toggle('on', idleOn);
+}
+
+export function toggleIdlePowerSaver(forceValue = null, { announce = true } = {}) {
+  markActiveInteraction();
+  const next = forceValue === null ? !state.idleThrottle30 : Boolean(forceValue);
+  state.idleThrottle30 = next;
+  syncIdlePowerSaverUI();
+  saveSessionState();
+  if (announce) {
+    showToast(next ? '🔋 Idle Power Saver ON (30 FPS after 5s idle)' : '🔋 Idle Power Saver OFF (steady 60 FPS)');
+  }
+  return next;
+}
+
+export function bindIdlePowerSaverToggle() {
+  mountSecondaryModals();
+  syncIdlePowerSaverUI();
+  if (typeof window !== 'undefined' && !window.__aliceIdleWakeBound) {
+    window.__aliceIdleWakeBound = true;
+    const wake = () => markActiveInteraction();
+    window.addEventListener('pointerdown', wake, { passive: true, capture: true });
+    window.addEventListener('keydown', wake, { passive: true, capture: true });
+    window.addEventListener('wheel', wake, { passive: true, capture: true });
+  }
+  const btn = document.getElementById('btn-toggle-idle-fps');
+  if (!btn || btn.dataset.idleFpsBound === '1') return false;
+  btn.dataset.idleFpsBound = '1';
+  btn.addEventListener('click', () => {
+    audioEngine.playClick(state.idleThrottle30 ? 580 : 760);
+    toggleIdlePowerSaver();
+  });
+  return true;
+}
+
 export function bindQuickGuideAndPropModals() {
   mountSecondaryModals();
   initFirstRunGuideHint();
+  bindIdlePowerSaverToggle();
   document.getElementById('btn-top-identity')?.addEventListener('click', () => {
     audioEngine.playClick(700);
     openQuickGuideModal();

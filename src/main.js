@@ -113,6 +113,7 @@ Object.assign(appHooks, {
   applyAtmosphereMode,
   getProtectedPortraitTextures,
   onAffectiveStateChanged: (aff) => syncAffectiveToSceneAndAudio(aff),
+  updateEngineControlsUI,
   update3DOverlays,
   setPortraitLoading,
   updateMoodBadgeUI,
