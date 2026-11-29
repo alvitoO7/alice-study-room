@@ -117,13 +117,13 @@
 
 ---
 
-## Milestone 4d (`v2.9.3`) — `feat/perf-lite-fillrate-pacing` *(Pre-Milestone Review Complete · Ready to Branch)*
+## Milestone 4d (`v2.9.3` / `vc36`) — `feat/perf-lite-fillrate-pacing` *(Completed & merged to `main`, tagged `v2.9.3`)*
 
-- [ ] **[P1 - Legacy Mobile GPU] True Legacy-Phone `Lite` Fill-Rate Mode**
-  - Validated against 2017 Samsung Galaxy A5 (`Mali-T830`, `< 300 MB` RAM yet fragment-shader bound): add `body.gfx-lite` (`backdrop-filter: none` + opaque dark-glass fallback), disable shadow maps (`renderer.shadowMap.enabled = false` + `castShadow = false` + one-time `receiveShadow` material refresh) + 3 secondary `PointLight`s (`windowFillLight`, `deskLampBounce`, `laptopScreenLight` + dim `radioGlowLight`) with subtle ambient compensation in `Lite`, cut `windowSkyShader.js` FBM octaves (`4 → 2` via `uLiteMode`) & secondary rain layers, and enforce `MOBILE_LITE_MAX_RENDER_PIXELS = 500_000` (`0.50 MP` / `0.65×` DPR floor) on mobile `Lite` while keeping `LOW_RAM_MAX_RENDER_PIXELS = 1_100_000` for desktop `Lite`.
-- [ ] **[P2 - Thermal & Battery Pacing] Adaptive Desktop `Auto` Tier Step-Down + Optional `30 FPS` Idle Pacing**
-  - Step Desktop `Auto` down (`Tier 0 → Tier 1 Balanced`, `2× MSAA` + 2-level bloom) when sustained `< 48 FPS` (`ewmaMs > 20.8 ms`) persists across 2 consecutive evaluation windows on integrated GPUs (no automatic ping-pong back up).
-  - Add optional **`🔋 Idle Power Saver (30 FPS)`** toggle inside `⚙️ Settings → Audio & GFX` (OFF by default; persisted; throttles to `~30 FPS` after `> 5s` no input with instant `60 FPS` wake on pointer/touch/key/camera/crossfade, without polluting `survival.ewmaMs` into false DPR step-downs!).
+- [x] **[P1 - Legacy Mobile GPU] True Legacy-Phone `Lite` Fill-Rate Mode & Audio DSP Bypass**
+  - Validated against 2017 Samsung Galaxy A5 (`Mali-T830`, `< 300 MB` RAM yet fragment-shader bound): added `body.gfx-lite` (`backdrop-filter: none` + opaque dark-glass fallback), disabled shadow maps (`renderer.shadowMap.enabled = false` + `castShadow = false` + one-time `receiveShadow` material refresh) + 3 secondary `PointLight`s (`windowFillLight`, `deskLampBounce`, `laptopScreenLight` + dim `radioGlowLight`) with subtle ambient compensation in `Lite`, cut `windowSkyShader.js` FBM octaves (`4 → 2` via `uLiteMode`) & secondary rain layers, enforced `MOBILE_LITE_MAX_RENDER_PIXELS = 500_000` (`0.50 MP` / `0.65×` DPR floor) on mobile `Lite` while keeping `LOW_RAM_MAX_RENDER_PIXELS = 1_100_000` for desktop `Lite`, and added Lite WebAudio DSP bypass (`src/audio/audioBuffers.js` split, bypassing `ConvolverNode` FFT & audio-rate `rainFilter` LFO on legacy CPUs).
+- [x] **[P2 - Thermal & Battery Pacing] Adaptive Desktop `Auto` Tier Step-Down + Always-On `30 FPS` Idle Pacing & `Lock 30 FPS Cap`**
+  - Stepped Desktop `Auto` down (`Tier 0 → Tier 1 Balanced`, `2× MSAA` + 2-level bloom) when sustained `< 48 FPS` (`ewmaMs > 20.8 ms`) persists across 2 consecutive evaluation windows on integrated GPUs (no automatic ping-pong back up).
+  - Made `> 5s` Idle `30 FPS` pacing always-on (with `OrbitControls` `'end'` + `< 4px` desktop mouse jitter guard and instant `60 FPS` wake on input/camera/crossfade) + opt-in **`🔋 Lock 30 FPS Cap`** toggle (`#btn-toggle-idle-fps`) with real measured `displayEwmaMs` telemetry (`ewmaMs` frozen on `idlePaced`), export-pack `⏳ Exporting...` double-tap lock, and delicate idle wisps vs. lush tap mug steam.
 
 ---
 

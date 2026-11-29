@@ -302,6 +302,16 @@ export function buildSecondaryModalsMarkup() {
           </div>
 
           <div id="quality-capability-note" class="text-xs font-mono text-emerald-200 truncate">Auto → Balanced · Filmic HDR</div>
+
+          <div class="pt-2 border-t border-white/10">
+            <button id="btn-toggle-idle-fps" type="button" role="switch" aria-checked="false" class="tap-btn w-full flex items-center justify-between gap-2 text-left">
+              <div class="min-w-0">
+                <div class="text-xs font-semibold text-amber-50">🔋 Lock 30 FPS Cap</div>
+                <div class="text-xs text-amber-100/60 mt-0.5">Constant 30 FPS for battery &amp; legacy phones (idle auto-30 FPS is always on)</div>
+              </div>
+              <span id="idle-fps-track" class="toggle-track shrink-0" aria-hidden="true"><span class="toggle-thumb"></span></span>
+            </button>
+          </div>
         </div>
 
         <!-- Telemetry HUD Switch & Desktop Keyboard Shortcuts -->

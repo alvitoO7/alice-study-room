@@ -241,6 +241,12 @@ export function updateEngineControlsUI() {
   const teleTrack = document.getElementById('telemetry-toggle-track');
   if (teleBtn) teleBtn.setAttribute('aria-checked', String(teleOn));
   if (teleTrack) teleTrack.classList.toggle('on', teleOn);
+
+  const idleOn = Boolean(state.capFps30);
+  const idleBtn = document.getElementById('btn-toggle-idle-fps');
+  const idleTrack = document.getElementById('idle-fps-track');
+  if (idleBtn) idleBtn.setAttribute('aria-checked', String(idleOn));
+  if (idleTrack) idleTrack.classList.toggle('on', idleOn);
 }
 
 export function setLofiChannelSelection(channelId = 'auto', { announce = true } = {}) {

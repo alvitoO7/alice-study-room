@@ -30,6 +30,7 @@ const WINDOW_SKY_FRAG = /* glsl */ `
   uniform float uRainStrength;
   uniform float uDirectOutput; // 0.0 = Linear HDR (composer active), 1.0 = Direct ACES+sRGB (bypassHDR)
   uniform float uExposure;
+  uniform float uLiteMode;     // 1.0 = Legacy GPU Lite fill-rate mode (2-octave FBM, 1-layer rain)
 
   varying vec2 vUv;
   varying vec3 vWorldPos;
@@ -70,11 +71,12 @@ const WINDOW_SKY_FRAG = /* glsl */ `
     float v = 0.0;
     float a = 0.5;
     for (int i = 0; i < 4; i++) {
+      if (uLiteMode > 0.5 && i >= 2) break;
       v += a * noise2D(p);
       p = p * 2.04 + vec2(13.7, 7.3);
       a *= 0.5;
     }
-    return v;
+    return uLiteMode > 0.5 ? v * 1.18 : v;
   }
 
   // Animated rain-on-glass beads, curved wobble & vertical water trails
@@ -123,13 +125,13 @@ const WINDOW_SKY_FRAG = /* glsl */ `
     vec3 viewDir = normalize(vWorldPos - cameraPosition);
     vec2 parallax = vec2(viewDir.x, viewDir.y) * 0.06;
 
-    // Two layers of animated rain-on-glass droplets + exterior falling rain streak curtain
+    // Animated rain-on-glass droplets + exterior falling rain streak curtain (single layer in Lite mode)
     vec2 r1 = rainLayer(wuv, uTime * 0.90, 9.5);
-    vec2 r2 = rainLayer(wuv + vec2(0.37, 0.19), uTime * 0.68, 16.5);
+    vec2 r2 = uLiteMode > 0.5 ? vec2(0.0) : rainLayer(wuv + vec2(0.37, 0.19), uTime * 0.68, 16.5);
     float rainVis = clamp((r1.x * 0.85 + r2.x * 0.62) * uRainStrength, 0.0, 1.25);
 
     float fall1 = rainStreakCurtain(wuv, uTime, 46.0, 4.2, 0.10, 3.6, 0.54);
-    float fall2 = rainStreakCurtain(wuv + vec2(0.19, 0.41), uTime, 76.0, 6.0, 0.11, 2.7, 0.62);
+    float fall2 = uLiteMode > 0.5 ? 0.0 : rainStreakCurtain(wuv + vec2(0.19, 0.41), uTime, 76.0, 6.0, 0.11, 2.7, 0.62);
     float fallingStreaks = clamp((fall1 * 0.85 + fall2 * 0.60) * uRainStrength, 0.0, 1.2);
 
     vec2 suv = clamp(wuv + parallax * 0.35 + vec2(r1.y + r2.y * 0.6, -(r1.x + r2.x) * 0.020) * uRainStrength, 0.0, 1.0);
@@ -262,6 +264,7 @@ export function createWindowSkyPane(width = 1.72, height = 1.40) {
     uRainStrength: { value: 1.0 },
     uDirectOutput: { value: 0.0 },
     uExposure: { value: 1.08 },
+    uLiteMode: { value: 0.0 },
   };
 
   const mat = new THREE.ShaderMaterial({

@@ -120,10 +120,10 @@ export function createGpuMugSteam(originPos) {
   const puffBaseY = origin.y >= 0.92 ? 0.912 : origin.y;
   const allSprites = [];
 
-  const makeSprite = () => {
+  const makeSprite = (hdrColor = [0.84, 0.80, 0.76]) => {
     const mat = new THREE.SpriteMaterial({
       map: cloudTex,
-      color: new THREE.Color(1.22, 1.18, 1.12),
+      color: new THREE.Color(hdrColor[0], hdrColor[1], hdrColor[2]),
       transparent: true,
       opacity: 0,
       depthTest: true,
@@ -135,7 +135,7 @@ export function createGpuMugSteam(originPos) {
     sprite.frustumCulled = false;
     sprite.visible = false;
     group.add(sprite);
-    allSprites.push(sprite);
+    allSprites.push({ sprite, hdrColor });
     return sprite;
   };
 
@@ -145,10 +145,11 @@ export function createGpuMugSteam(originPos) {
     if (direct === lastDirectMode) return;
     lastDirectMode = direct;
     for (let i = 0; i < allSprites.length; i++) {
-      const mat = allSprites[i].material;
+      const { sprite, hdrColor } = allSprites[i];
+      const mat = sprite.material;
       if (!mat?.color) continue;
       if (direct) mat.color.setHex(0xfff8f0);
-      else mat.color.setRGB(1.22, 1.18, 1.12);
+      else mat.color.setRGB(hdrColor[0], hdrColor[1], hdrColor[2]);
     }
   };
 
@@ -156,11 +157,11 @@ export function createGpuMugSteam(originPos) {
     const idx = slot.idx;
     slot.life = 2.1 + Math.random() * 0.8;
     slot.age = stagger ? Math.random() * slot.life : 0;
-    slot.vy = 0.075 + Math.random() * 0.030;
+    slot.vy = 0.068 + Math.random() * 0.025;
     slot.vx = (Math.random() - 0.5) * 0.016;
     slot.vz = (Math.random() - 0.5) * 0.016;
-    slot.baseScale = 0.09;
-    slot.maxOpacity = 0.24;
+    slot.baseScale = 0.075;
+    slot.maxOpacity = 0.11;
     slot.startX = origin.x + (Math.random() - 0.5) * 0.044;
     slot.startY = idleBaseY + (idx % 3) * 0.0012;
     slot.startZ = origin.z + (Math.random() - 0.5) * 0.044;
@@ -173,7 +174,7 @@ export function createGpuMugSteam(originPos) {
 
   const idlePool = [];
   for (let i = 0; i < idleCount; i++) {
-    const slot = { idx: i, sprite: makeSprite() };
+    const slot = { idx: i, sprite: makeSprite([0.84, 0.80, 0.76]) };
     resetIdleSlot(slot, true);
     idlePool.push(slot);
   }
@@ -182,7 +183,7 @@ export function createGpuMugSteam(originPos) {
   for (let i = 0; i < puffPoolCount; i++) {
     puffPool.push({
       idx: i,
-      sprite: makeSprite(),
+      sprite: makeSprite([0.96, 0.93, 0.89]),
       active: false,
       delay: 0,
       age: 0,
@@ -194,7 +195,7 @@ export function createGpuMugSteam(originPos) {
       y: puffBaseY,
       z: origin.z,
       baseScale: 0.14,
-      maxOpacity: 0.42,
+      maxOpacity: 0.40,
     });
   }
 
@@ -212,7 +213,7 @@ export function createGpuMugSteam(originPos) {
       slot.vx = (Math.random() - 0.5) * 0.016;
       slot.vz = (Math.random() - 0.5) * 0.016;
       slot.baseScale = 0.14;
-      slot.maxOpacity = 0.42;
+      slot.maxOpacity = 0.40;
       slot.x = origin.x + (Math.random() - 0.5) * 0.025;
       slot.y = puffBaseY;
       slot.z = origin.z + (Math.random() - 0.5) * 0.025;
@@ -248,7 +249,7 @@ export function createGpuMugSteam(originPos) {
       const p = Math.max(0, Math.min(1, s.age / s.life));
       const sc = s.baseScale * (0.65 + p * 1.4);
       s.sprite.position.set(s.x, s.y, s.z);
-      s.sprite.scale.set(sc, sc, 1);
+      s.sprite.scale.set(sc * 0.62, sc * 1.25, 1);
       s.sprite.material.opacity = Math.sin(p * Math.PI) * s.maxOpacity;
       s.sprite.visible = s.sprite.material.opacity > 0.002;
     }

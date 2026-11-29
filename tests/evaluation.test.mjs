@@ -47,6 +47,7 @@ const PURE_LOGIC_MODULES = [
   path.join(rootDir, 'src', 'character', 'portraitStore.js'),
   path.join(rootDir, 'src', 'ai', 'providerEngine.js'),
   path.join(rootDir, 'src', 'ai', 'imageProviderEngine.js'),
+  path.join(rootDir, 'src', 'audio', 'audioBuffers.js'),
   path.join(rootDir, 'src', 'audio', 'abyssalLoFiAudio.js'),
   path.join(rootDir, 'src', 'audio', 'voiceAndLofiAudio.js'),
   path.join(rootDir, 'src', 'affective', 'chatMoodEngine.js'),
@@ -282,8 +283,12 @@ function loadRealAppHelpers({
       MAX_RENDER_PIXELS,
       MOBILE_MAX_RENDER_PIXELS,
       LOW_RAM_MAX_RENDER_PIXELS,
+      MOBILE_LITE_MAX_RENDER_PIXELS,
+      MOBILE_LITE_MIN_DPR,
       STEP_DOWN_FRAME_MS,
       STEP_UP_FRAME_MS,
+      DESKTOP_TIER_STEP_DOWN_MS,
+      shouldThrottleIdleFrame,
       expDamp,
       customVoiceClips,
       saveCustomVoiceClipToDB,
@@ -2787,10 +2792,10 @@ test('AbyssalLoFiAudioEngine uses cozy 0.7-1.0s dorm reverb, 5-8% voice wet, dec
   if (audio.rainStopTimer) clearTimeout(audio.rainStopTimer);
 });
 
-test('Milestone 4c (v2.9.2 / vc33), extracted app.css, Milestones 1-8 docs & <1,200-line acyclic module graph', () => {
+test('Milestone 4d (v2.9.3 / vc36), extracted app.css, Milestones 1-8 docs & <1,200-line acyclic module graph', () => {
   // 1. Exact versioned build files exist
-  assert.equal(path.basename(distHtmlPath), 'alice_study_room_v2.9.2.html');
-  assert.equal(path.basename(distApkPath), 'AliceStudyRoom-v2.9.2-vc33.apk');
+  assert.equal(path.basename(distHtmlPath), 'alice_study_room_v2.9.3.html');
+  assert.equal(path.basename(distApkPath), 'AliceStudyRoom-v2.9.3-vc36.apk');
   assert.ok(fs.existsSync(distHtmlPath), 'versioned single-file HTML must exist');
   assert.ok(fs.existsSync(distApkPath), 'versioned signed APK must exist');
 
@@ -2832,6 +2837,7 @@ test('Milestone 4c (v2.9.2 / vc33), extracted app.css, Milestones 1-8 docs & <1,
     'src/scene/studyRoomArchitecture.js',
     'src/scene/studyRoomV2.js',
     'src/audio/lofiChannels.js',
+    'src/audio/audioBuffers.js',
     'src/audio/abyssalLoFiAudio.js',
     'src/ui/secondaryModals.js',
     'src/ui/chatSheetLayout.js',
@@ -2957,7 +2963,7 @@ test('Stabilization Pass v2.8.0-beta.2: mobile RAM budgets, WebGL2 LinearFilter,
   assert.ok(archSrc.includes('drape.position.set(cx, -0.05, 0.185)'), 'curtains placed forward at z=+0.185 clear of +0.16 windowsill');
   assert.ok(archSrc.includes('lamp.rotation.y = -0.48'), 'desk lamp angled inward toward the study desk');
   assert.ok(archSrc.includes('shadeOuter.castShadow = false'), 'lamp shade does not self-shadow the desk spotlight');
-  assert.ok(steamSrc.includes('const idleCount = 10;') && steamSrc.includes('new THREE.Sprite(') && steamSrc.includes('slot.maxOpacity = 0.24;'), 'idle mug steam uses pre-allocated zero-GC soft Sprite wisps');
+  assert.ok(steamSrc.includes('const idleCount = 10;') && steamSrc.includes('new THREE.Sprite(') && steamSrc.includes('slot.maxOpacity = 0.11;'), 'idle mug steam uses pre-allocated zero-GC soft Sprite wisps');
   assert.ok(skySrc.includes('mornRainSky') && skySrc.includes('wkRainSky') && roomV2Src.includes('rainSunDim'), 'rainy weather casts cohesive overcast sky and dims direct sun');
   assert.ok(eventsSrc.includes('outfitSwitchSeq') && eventsSrc.includes('resolveInteractableHit('), 'eventBindings wires cancellable outfit switching & alpha-aware hitbox');
 });
@@ -3260,7 +3266,7 @@ test('Stabilization Pass v2.8.0 (vc20): decoupled generated-status/LRU persisten
   // 2. Mug Steam Final Tweak check (center-clustered pre-Abyssal puff + soft opacity)
   const steamSrc = fs.readFileSync(path.join(rootDir, 'src', 'shaders', 'atmosphereShaders.js'), 'utf8');
   assert.ok(steamSrc.includes('THREE.SRGBColorSpace') && steamSrc.includes('* 0.025') && steamSrc.includes('* 0.044'), 'mug steam uses SRGBColorSpace and cohesive center-clustered spread');
-  assert.ok(steamSrc.includes('slot.baseScale = 0.14;') && steamSrc.includes('slot.maxOpacity = 0.42;') && steamSrc.includes('s.baseScale * (0.65 + p * 1.4)'), 'mug steam expands in world space with lush pre-Abyssal puff opacity');
+  assert.ok(steamSrc.includes('slot.baseScale = 0.14;') && steamSrc.includes('slot.maxOpacity = 0.40;') && steamSrc.includes('s.baseScale * (0.65 + p * 1.4)') && steamSrc.includes('sc * 0.62, sc * 1.25'), 'mug steam pairs slender idle wisps with lush round tap-puff clouds');
 
   // 3. Gemini Canvas Offline Check & Proxy Resilience (model sanitization + 404/400 fallback + 429 rate-limit status)
   const staleStorage = new Map([
@@ -4681,7 +4687,7 @@ test('Milestone 4c Stabilization (v2.9.2-beta.2): pre-Abyssal Sprite steam pool,
   for (let f = 0; f < 16; f++) mugSteam.update(0.05, f * 0.05, false);
   const visiblePuffs = mugSteam.group.children.slice(10).filter((s) => s.visible && s.material.opacity > 0.05);
   assert.ok(visiblePuffs.length >= 7, `active billowing puff sprites render visibly (got ${visiblePuffs.length})`);
-  assert.ok(visiblePuffs.some((s) => s.scale.x >= 0.12 && s.position.y > 0.922), 'puff sprites rise above 0.922 rim and expand in world space');
+  assert.ok(visiblePuffs.some((s) => s.scale.y >= 0.12 && s.position.y > 0.922), 'puff sprites rise above 0.922 rim and expand in world space');
 
   // 2. Reliable 2-tap Laptop & Notebook hitboxes + independent per-prop timers + touch tolerance + speech bubble clearance
   const archSrc = fs.readFileSync(path.join(rootDir, 'src', 'scene', 'studyRoomArchitecture.js'), 'utf8');
@@ -4730,11 +4736,12 @@ test('Milestone 4c Stabilization (v2.9.2-beta.2): pre-Abyssal Sprite steam pool,
 
   // 6. [D] Mobile APK Audio Crackle Smoothing (latencyHint playback, smoothed vinyl <=0.14, 1150Hz bandpass, <1,200 lines)
   const audioSrc = fs.readFileSync(path.join(rootDir, 'src', 'audio', 'abyssalLoFiAudio.js'), 'utf8');
+  const audioBufSrc = fs.readFileSync(path.join(rootDir, 'src', 'audio', 'audioBuffers.js'), 'utf8');
   const audioLines = audioSrc.split('\n').length;
   assert.ok(audioLines <= 1192 && audioLines < 1200, `abyssalLoFiAudio.js stays <= 1,192 lines (got ${audioLines})`);
   assert.ok(audioSrc.includes("latencyHint: 'playback'"), 'AudioContext uses playback latencyHint for underrun-free Android WebView audio');
   assert.ok(audioSrc.includes("vBp.type = 'bandpass'") && audioSrc.includes('vBp.frequency.value = 1150') && audioSrc.includes('vBp.Q.value = 0.75'), 'vinyl uses warm 1150Hz bandpass filter');
-  assert.ok(audioSrc.includes('Math.max(-0.14, Math.min(0.14, lp + dust))'), 'vinyl dust buffer caps smoothed amplitude at <= 0.14');
+  assert.ok(audioBufSrc.includes('Math.max(-0.14, Math.min(0.14, lp + dust))'), 'vinyl dust buffer caps smoothed amplitude at <= 0.14');
 });
 
 test('Milestone 4c Final Polish (v2.9.2-beta.3): 1:1 pre-Abyssal steam, unified sheet size, Offline-only badge, Quick Guide mood inspector & Gemini 4 defaults', () => {
@@ -4765,7 +4772,7 @@ test('Milestone 4c Final Polish (v2.9.2-beta.3): 1:1 pre-Abyssal steam, unified 
   const firstBurst = mugSteam.group.children.slice(10, 17);
   assert.ok(firstBurst.every((s) => s.visible && s.material.opacity > 0), 'all 7 puff sprites spawn simultaneously with delay=0');
   assert.ok(firstBurst.every((s) => Math.abs(s.position.x - 0.49) < 0.03 && Math.abs(s.position.z - 0.34) < 0.03), 'puff sprites cluster tightly at mug center');
-  assert.ok(firstBurst[0].material.color.r > 1.1, 'HDR mode lifts sprite color brightness gently');
+  assert.ok(firstBurst[0].material.color.r > 0.8 && firstBurst[0].material.color.r < 1.0, 'HDR mode uses bloom-safe <1.0 tint so Dual-Kawase bloom does not blow out steam');
   mugSteam.update(0.05, 0.10, false, true);
   assert.equal(firstBurst[0].material.color.hex, 0xfff8f0, 'Direct mode uses 0xfff8f0 sprite color');
 
@@ -4822,5 +4829,433 @@ test('Milestone 4c Final Polish (v2.9.2-beta.3): 1:1 pre-Abyssal steam, unified 
   assert.ok(provSrc.includes("model: 'google/gemini-3.8-flash'"), 'OpenRouter quick preset updated to google/gemini-3.8-flash');
   assert.ok(imgProvSrc.includes("gemini: ['gemini-3.1-flash-lite-image', 'gemini-3.1-flash-image', 'gemini-3-pro-image']"), 'Gemini image quick models updated to Nano Banana 2 Lite default');
 });
+
+test('Milestone 4d (v2.9.3-beta.1): Legacy-Phone Lite Fill-Rate Mode (0.50MP/0.65x DPR, body.gfx-lite zero-blur, shadow/PointLight strip & uLiteMode sky shader)', () => {
+  const { exports: ex, sandbox } = loadRealAppHelpers();
+
+  // 1. Mobile Lite pixel cap (0.50 MP) & 0.65x DPR floor while preserving desktop 1.10 MP LOW_RAM_MAX_RENDER_PIXELS
+  assert.equal(ex.LOW_RAM_MAX_RENDER_PIXELS, 1_100_000, 'desktop LOW_RAM_MAX_RENDER_PIXELS stays 1.10 MP');
+  assert.equal(ex.MOBILE_LITE_MAX_RENDER_PIXELS, 500_000, 'mobile Lite pixel cap is 0.50 MP');
+  assert.equal(ex.MOBILE_LITE_MIN_DPR, 0.65, 'mobile Lite DPR floor is 0.65x');
+  assert.equal(ex.GRAPHICS_QUALITY_PRESETS.lite.pixelBudgetMobile, 500_000, 'lite preset pixelBudgetMobile is 500,000');
+  assert.equal(ex.GRAPHICS_QUALITY_PRESETS.lite.maxDprMobile, 1.0, 'lite preset maxDprMobile is 1.0');
+  assert.equal(ex.GRAPHICS_QUALITY_PRESETS.lite.pixelBudgetDesktop, 1_100_000, 'lite preset pixelBudgetDesktop stays 1.10 MP');
+
+  // Legacy 2017 Galaxy A5 (360x640 @ 3x DPR) in Mobile Lite
+  sandbox.window.innerWidth = 360;
+  sandbox.window.innerHeight = 640;
+  sandbox.window.devicePixelRatio = 3.0;
+  const mobLite = new ex.AbyssalSurvivalController({
+    isMobile: true,
+    viewportWidth: 360,
+    viewportHeight: 640,
+    adjustIntervalFrames: 20,
+    stepDownCooldownMs: 0,
+  });
+  const mobResolved = mobLite.applyQualityPreset('lite', { hdrSupported: true, width: 360, height: 640 });
+  assert.equal(mobResolved.pixelBudget, 500_000);
+  assert.equal(mobLite.getActivePixelBudget(), 500_000, 'mobile Lite active pixel budget is 0.50 MP');
+  assert.equal(mobLite.minDpr, 0.65, 'mobile Lite lowers minDpr floor to 0.65x');
+  assert.ok(mobLite.maxDpr <= 1.0, `mobile Lite caps maxDpr <= 1.0 (got ${mobLite.maxDpr})`);
+  for (let i = 0; i < 120; i++) mobLite.tick(0.028); // sustained lag steps DPR down toward 0.65x
+  assert.ok(mobLite.currentDpr < 0.9 && mobLite.currentDpr >= 0.65, `mobile Lite steps DPR down toward 0.65x under Mali-T830 lag (got ${mobLite.currentDpr})`);
+
+  // Mobile Lite on larger tablet viewport (1024x768) enforces 500k pixel cap
+  const tabletBounds = mobLite.getViewportBounds(1024, 768);
+  assert.ok(1024 * 768 * tabletBounds.maxDpr * tabletBounds.maxDpr <= 505_000, 'mobile Lite enforces 0.50 MP cap on large viewports');
+
+  // Desktop Lite retains 1.10 MP pixel budget
+  sandbox.window.innerWidth = 1440;
+  sandbox.window.innerHeight = 900;
+  sandbox.window.devicePixelRatio = 2.0;
+  const deskLite = new ex.AbyssalSurvivalController({ isMobile: false, viewportWidth: 1440, viewportHeight: 900 });
+  deskLite.applyQualityPreset('lite', { hdrSupported: true, width: 1440, height: 900 });
+  assert.equal(deskLite.getActivePixelBudget(), 1_100_000, 'desktop Lite preserves 1.10 MP budget');
+
+  // 2. Zero-blur glass compositor CSS rules for body.gfx-lite
+  assert.ok(
+    publicCss.includes('body.gfx-lite .glass-surface')
+      && publicCss.includes('body.gfx-lite .glass-pill')
+      && publicCss.includes('body.gfx-lite .glass-panel'),
+    'app.css defines body.gfx-lite rules for .glass-surface, .glass-pill, and .glass-panel',
+  );
+  assert.ok(
+    publicCss.includes('backdrop-filter: none !important;')
+      && publicCss.includes('-webkit-backdrop-filter: none !important;')
+      && publicCss.includes('rgba(22, 16, 30, 0.92)'),
+    'body.gfx-lite disables backdrop-filter and provides opaque dark-plum background fallback',
+  );
+
+  // 3. Execute real applyLiteFillRateOverridesOnScene(): strips shadows + 4 secondary PointLights in Lite and restores + re-bakes on exit
+  const propsSrc = stripModuleSyntax(fs.readFileSync(path.join(rootDir, 'src', 'scene', 'scenePropsAndVisuals.js'), 'utf8'));
+  const bodyClasses = new Set();
+  const mockDoc = {
+    body: {
+      classList: {
+        toggle(cls, force) {
+          if (force) bodyClasses.add(cls);
+          else bodyClasses.delete(cls);
+        },
+      },
+    },
+  };
+  const propsCtx = { THREE: { Color: class {}, Spherical: class {}, MathUtils: { clamp: (v) => v }, TOUCH: { ROTATE: 0, DOLLY_PAN: 2 } }, document: mockDoc };
+  vm.runInNewContext(`${propsSrc}\nglobalThis.applyLiteFillRateOverridesOnScene = applyLiteFillRateOverridesOnScene;`, propsCtx);
+
+  const recvMat = { needsUpdate: false };
+  const nonRecvMat = { needsUpdate: false };
+  const fakeMeshes = [
+    { isMesh: true, receiveShadow: true, material: recvMat },
+    { isMesh: true, receiveShadow: false, material: nonRecvMat },
+  ];
+  const fakeScene = { traverse: (fn) => fakeMeshes.forEach(fn) };
+  const fakeRenderer = { shadowMap: { enabled: true } };
+  const fakeArch = {
+    windowSky: { uniforms: { uLiteMode: { value: 0.0 } } },
+    sunLight: { castShadow: true },
+    deskLampSpotLight: { castShadow: true },
+    windowFillLight: { visible: true },
+    deskLampBounce: { visible: true },
+    laptopScreenLight: { visible: true },
+    radioGlowLight: { visible: true },
+  };
+  let bakeCount = 0;
+
+  propsCtx.applyLiteFillRateOverridesOnScene({
+    isLite: true,
+    renderer: fakeRenderer,
+    scene: fakeScene,
+    arch: fakeArch,
+    bakeStaticShadows: () => { bakeCount++; },
+  });
+  assert.equal(bodyClasses.has('gfx-lite'), true, 'entering Lite adds body.gfx-lite');
+  assert.equal(fakeArch.windowSky.uniforms.uLiteMode.value, 1.0, 'entering Lite sets uLiteMode = 1.0');
+  assert.equal(fakeRenderer.shadowMap.enabled, false, 'entering Lite disables renderer.shadowMap.enabled');
+  assert.equal(fakeArch.sunLight.castShadow, false, 'entering Lite disables sunLight.castShadow');
+  assert.equal(fakeArch.deskLampSpotLight.castShadow, false, 'entering Lite disables deskLampSpotLight.castShadow');
+  assert.equal(fakeArch.windowFillLight.visible, false, 'entering Lite hides windowFillLight');
+  assert.equal(fakeArch.deskLampBounce.visible, false, 'entering Lite hides deskLampBounce');
+  assert.equal(fakeArch.laptopScreenLight.visible, false, 'entering Lite hides laptopScreenLight');
+  assert.equal(fakeArch.radioGlowLight.visible, false, 'entering Lite hides radioGlowLight');
+  assert.equal(recvMat.needsUpdate, true, 'entering Lite marks receiveShadow material needsUpdate=true');
+  assert.equal(nonRecvMat.needsUpdate, false, 'non-receiveShadow material is left untouched');
+  assert.equal(bakeCount, 0, 'entering Lite does not trigger shadow bake');
+
+  // Exiting Lite restores shadows, secondary PointLights, refreshes materials, and triggers 1 shadow bake
+  recvMat.needsUpdate = false;
+  propsCtx.applyLiteFillRateOverridesOnScene({
+    isLite: false,
+    renderer: fakeRenderer,
+    scene: fakeScene,
+    arch: fakeArch,
+    bakeStaticShadows: () => { bakeCount++; },
+  });
+  assert.equal(bodyClasses.has('gfx-lite'), false, 'exiting Lite removes body.gfx-lite');
+  assert.equal(fakeArch.windowSky.uniforms.uLiteMode.value, 0.0, 'exiting Lite sets uLiteMode = 0.0');
+  assert.equal(fakeRenderer.shadowMap.enabled, true, 'exiting Lite restores renderer.shadowMap.enabled');
+  assert.equal(fakeArch.sunLight.castShadow, true, 'exiting Lite restores sunLight.castShadow');
+  assert.equal(fakeArch.deskLampSpotLight.castShadow, true, 'exiting Lite restores deskLampSpotLight.castShadow');
+  assert.equal(fakeArch.windowFillLight.visible, true, 'exiting Lite restores windowFillLight');
+  assert.equal(fakeArch.deskLampBounce.visible, true, 'exiting Lite restores deskLampBounce');
+  assert.equal(fakeArch.laptopScreenLight.visible, true, 'exiting Lite restores laptopScreenLight');
+  assert.equal(fakeArch.radioGlowLight.visible, true, 'exiting Lite restores radioGlowLight');
+  assert.equal(recvMat.needsUpdate, true, 'exiting Lite refreshes receiveShadow material needsUpdate=true');
+  assert.equal(bakeCount, 1, 'exiting Lite triggers a single static shadow re-bake');
+
+  // Verify studyRoomV2 wires _applyLiteFillRateOverrides in initThree, setGraphicsQuality & setLowRamMode + 15% fill boost
+  const roomV2Src = fs.readFileSync(path.join(rootDir, 'src', 'scene', 'studyRoomV2.js'), 'utf8');
+  assert.ok(roomV2Src.includes('const liteFillBoost = isLite ? 1.15 : 1.0;'), 'studyRoomV2 adds +15% ambient/hemi fill compensation in Lite');
+  assert.ok((roomV2Src.match(/_applyLiteFillRateOverrides\(/g) || []).length >= 5, 'studyRoomV2 defines and calls _applyLiteFillRateOverrides in initThree, setGraphicsQuality & setLowRamMode');
+
+  // 4. Window Sky Shader Lite mode (uLiteMode uniform, 2-octave FBM break, single-layer rain)
+  const skySrc = fs.readFileSync(path.join(rootDir, 'src', 'shaders', 'windowSkyShader.js'), 'utf8');
+  assert.ok(skySrc.includes('uniform float uLiteMode;') && skySrc.includes('uLiteMode: { value: 0.0 }'), 'windowSkyShader defines uLiteMode uniform');
+  assert.ok(skySrc.includes('if (uLiteMode > 0.5 && i >= 2) break;'), 'windowSkyShader breaks fbm() after 2 octaves in Lite');
+  assert.ok(
+    skySrc.includes('vec2 r2 = uLiteMode > 0.5 ? vec2(0.0) : rainLayer(')
+      && skySrc.includes('float fall2 = uLiteMode > 0.5 ? 0.0 : rainStreakCurtain('),
+    'windowSkyShader skips 2nd rain droplet & streak layers in Lite',
+  );
+});
+
+test('Milestone 4d (v2.9.3-beta.1): Desktop Auto Tier Step-Down (<48 FPS -> Balanced), 30 FPS Idle Pacing, Watchdog Safety & Settings Toggle', () => {
+  const { exports: ex, sandbox } = loadRealAppHelpers();
+
+  // 1. Adaptive Desktop Auto Tier Step-Down (Tier 0 -> Tier 1 after 2 consecutive >20.8ms windows, zero auto ping-pong)
+  assert.equal(ex.DESKTOP_TIER_STEP_DOWN_MS, 20.8, 'DESKTOP_TIER_STEP_DOWN_MS is 20.8 ms (~48 FPS)');
+  sandbox.window.innerWidth = 1920;
+  sandbox.window.innerHeight = 1080;
+  sandbox.window.devicePixelRatio = 1.5;
+  const deskAuto = new ex.AbyssalSurvivalController({
+    isMobile: false,
+    graphicsQuality: 'auto',
+    viewportWidth: 1920,
+    viewportHeight: 1080,
+    adjustIntervalFrames: 20,
+    stepDownCooldownMs: 0,
+  });
+  const tierEvents = [];
+  deskAuto.onTierChange = (t) => tierEvents.push(t);
+  assert.equal(deskAuto.qualityTier, 0, 'Desktop Auto starts at Tier 0');
+
+  // 1 slow window increments counter to 1 without stepping tier yet
+  for (let i = 0; i < 20; i++) deskAuto.tick(0.025);
+  assert.equal(deskAuto.qualityTier, 0, '1 slow window does not immediately step down tier');
+  assert.equal(tierEvents.length, 0);
+
+  // Healthy window resets _slowTierWindows back to 0
+  for (let i = 0; i < 20; i++) deskAuto.tick(0.014);
+  assert.equal(deskAuto.qualityTier, 0, 'healthy window keeps Tier 0');
+
+  // 2 consecutive slow windows (>20.8 ms) step Tier 0 -> Tier 1 Balanced and cap pixel budget to 1.8 MP
+  for (let i = 0; i < 60; i++) deskAuto.tick(0.025);
+  assert.equal(deskAuto.qualityTier, 1, '2 consecutive >20.8 ms windows step Desktop Auto from Tier 0 -> Tier 1');
+  assert.ok(deskAuto.maxRenderPixels <= 1_800_000, 'Desktop Auto Tier 1 caps pixel budget <= 1.8 MP');
+  assert.deepEqual(tierEvents, [1], 'onTierChange fires exactly once with Tier 1');
+
+  // Sustained fast frames NEVER auto-ping-pong back up from Tier 1 -> Tier 0
+  for (let i = 0; i < 400; i++) deskAuto.tick(0.010);
+  assert.equal(deskAuto.qualityTier, 1, 'Desktop Auto never ping-pongs back up to Tier 0 during same session');
+  assert.deepEqual(tierEvents, [1]);
+
+  // Pre-render tier step-down queue strictly BEFORE composer.render() in studyRoomV2.js
+  const roomV2Src = fs.readFileSync(path.join(rootDir, 'src', 'scene', 'studyRoomV2.js'), 'utf8');
+  assert.ok(roomV2Src.includes('survival.onTierChange = (nextTier) => {'), 'studyRoomV2 wires survival.onTierChange');
+  const tierQueueIdx = roomV2Src.indexOf('if (pendingTierChange !== null)');
+  const renderIdx = roomV2Src.indexOf('composer.render(scene, camera);', tierQueueIdx);
+  assert.ok(tierQueueIdx >= 0 && renderIdx > tierQueueIdx, 'pendingTierChange flushes strictly BEFORE composer.render()');
+  assert.ok(roomV2Src.slice(tierQueueIdx, renderIdx).includes('composer.setQualityTier(nextTier)'), 'pre-render tier flush updates composer tier');
+  assert.ok(roomV2Src.slice(tierQueueIdx, renderIdx).includes('appHooks.updateEngineControlsUI?.()'), 'pre-render tier flush refreshes Settings UI');
+
+  // 2. Pure shouldThrottleIdleFrame() always-on 30 FPS idle pacing (idle30) + opt-in constant 30 FPS cap (cap30) + instant 60 FPS wake
+  assert.deepEqual(
+    { ...ex.shouldThrottleIdleFrame({ capFps30: false, isActive: false, nowMs: 4999, lastInteractionTime: 0, lastRenderMs: 4983 }) },
+    { throttled: false, skipFrame: false, reason: 'active60' },
+    'stays 60 FPS before 5,000 ms idle threshold',
+  );
+  assert.deepEqual(
+    { ...ex.shouldThrottleIdleFrame({ capFps30: false, isActive: false, nowMs: 6000, lastInteractionTime: 1000, lastRenderMs: 5984 }) },
+    { throttled: true, skipFrame: true, reason: 'idle30' },
+    'always-on idle pacing skips intermediate frame (< 33 ms) after 5s idle',
+  );
+  assert.deepEqual(
+    { ...ex.shouldThrottleIdleFrame({ capFps30: false, isActive: false, nowMs: 6034, lastInteractionTime: 1000, lastRenderMs: 6000 }) },
+    { throttled: true, skipFrame: false, reason: 'idle30' },
+    'always-on idle pacing renders 30 FPS frame (>= 33 ms) after 5s idle',
+  );
+  assert.deepEqual(
+    { ...ex.shouldThrottleIdleFrame({ capFps30: false, isActive: true, nowMs: 12000, lastInteractionTime: 0, lastRenderMs: 11984 }) },
+    { throttled: false, skipFrame: false, reason: 'active60' },
+    'wakes instantly to 60 FPS whenever isActive is true',
+  );
+  assert.deepEqual(
+    { ...ex.shouldThrottleIdleFrame({ capFps30: true, isActive: true, nowMs: 12016, lastInteractionTime: 12000, lastRenderMs: 12000 }) },
+    { throttled: true, skipFrame: true, reason: 'cap30' },
+    'opt-in capFps30 caps even active frames to 30 FPS',
+  );
+  assert.deepEqual(
+    { ...ex.shouldThrottleIdleFrame({ capFps30: true, isActive: true, nowMs: 12034, lastInteractionTime: 12000, lastRenderMs: 12000 }) },
+    { throttled: true, skipFrame: false, reason: 'cap30' },
+    'opt-in capFps30 renders active frame at >= 33 ms',
+  );
+
+  // 3. CRITICAL WATCHDOG SAFETY: idlePaced: true (both idle30 & cap30) never pollutes ewmaMs or triggers false DPR/tier step-down
+  const safeCtrl = new ex.AbyssalSurvivalController({
+    isMobile: false,
+    graphicsQuality: 'auto',
+    viewportWidth: 1280,
+    viewportHeight: 720,
+    adjustIntervalFrames: 15,
+    stepDownCooldownMs: 0,
+  });
+  const initEwma = safeCtrl.ewmaMs;
+  const initDpr = safeCtrl.currentDpr;
+  let falseDprEvents = 0;
+  let falseTierEvents = 0;
+  safeCtrl.onDprChange = () => { falseDprEvents++; };
+  safeCtrl.onTierChange = () => { falseTierEvents++; };
+  for (let i = 0; i < 40; i++) {
+    safeCtrl.tick(0.0333, { idlePaced: true, paceReason: 'idle30' }); // intentional 33.3 ms idle30
+  }
+  assert.equal(safeCtrl.ewmaMs, initEwma, 'idlePaced frames NEVER mutate survival.ewmaMs');
+  assert.equal(safeCtrl.currentDpr, initDpr, 'idlePaced frames NEVER trigger false DPR step-down');
+  assert.equal(safeCtrl.qualityTier, 0, 'idlePaced frames NEVER trigger false Desktop Auto tier step-down');
+  assert.equal(falseDprEvents, 0);
+  assert.equal(falseTierEvents, 0);
+  assert.equal(safeCtrl.getTelemetry().idlePaced, true);
+  assert.equal(safeCtrl.getTelemetry().paceReason, 'idle30');
+  assert.equal(safeCtrl.getTelemetry().fps, 30, 'idle30 measures real ~30 FPS via displayEwmaMs');
+
+  // Real measured sub-30 FPS under Cap mode (e.g. 45 ms on Galaxy A5 -> 22 FPS (Cap)) without polluting ewmaMs
+  for (let i = 0; i < 40; i++) {
+    safeCtrl.tick(0.045, { idlePaced: true, paceReason: 'cap30' });
+  }
+  assert.equal(safeCtrl.ewmaMs, initEwma, 'cap30 slow frames still NEVER mutate watchdog ewmaMs');
+  assert.equal(safeCtrl.getTelemetry().fps, 22, 'cap30 reports real measured 22 FPS instead of hardcoded 30');
+  assert.equal(safeCtrl.getTelemetry().paceReason, 'cap30');
+
+  // 4. Persistence & Settings -> Audio & GFX toggle markup/binding + strict watchlist line guard
+  assert.equal(ex.createDefaultSessionSlice().capFps30, false, 'capFps30 defaults to false');
+  assert.equal(ex.state.capFps30, false);
+  ex.state.capFps30 = true;
+  const builtSess = ex.buildSessionPayload();
+  assert.equal(builtSess.capFps30, true, 'buildSessionPayload persists capFps30');
+  const migratedLegacyIdle = ex.migrateSessionPayload({ idleThrottle30: true });
+  assert.equal(migratedLegacyIdle.capFps30, true, 'migrateSessionPayload migrates legacy idleThrottle30 -> capFps30');
+  ex.state.capFps30 = false;
+  ex.applySessionData({ capFps30: true });
+  assert.equal(ex.state.capFps30, true, 'applySessionData restores capFps30');
+
+  const modalSrc = fs.readFileSync(path.join(rootDir, 'src', 'ui', 'secondaryModals.js'), 'utf8');
+  const avSlice = modalSrc.slice(modalSrc.indexOf('id="settings-panel-av"'), modalSrc.indexOf('id="settings-panel-memory"'));
+  assert.ok(avSlice.includes('id="btn-toggle-idle-fps"') && avSlice.includes('id="idle-fps-track"') && avSlice.includes('role="switch"'), '#btn-toggle-idle-fps switch lives inside Settings -> Audio & GFX');
+  assert.ok(avSlice.includes('Lock 30 FPS Cap') && avSlice.includes('idle auto-30 FPS is always on'), 'Lock 30 FPS Cap title and subtitle match spec');
+
+  const sheetBindingsSrc = fs.readFileSync(path.join(rootDir, 'src', 'ui', 'sheetAndShortcutBindings.js'), 'utf8');
+  assert.ok(sheetBindingsSrc.includes('bindIdlePowerSaverToggle') && sheetBindingsSrc.includes("getElementById('btn-toggle-idle-fps')"), '#btn-toggle-idle-fps wired in sheetAndShortcutBindings.js');
+
+  const audioLines = fs.readFileSync(path.join(rootDir, 'src', 'audio', 'abyssalLoFiAudio.js'), 'utf8').split('\n').length;
+  const settingsBindLines = fs.readFileSync(path.join(rootDir, 'src', 'ui', 'settingsAndBackupBindings.js'), 'utf8').split('\n').length;
+  assert.ok(audioLines <= 1120, `abyssalLoFiAudio.js split drops cleanly <= 1,120 lines (got ${audioLines})`);
+  assert.ok(settingsBindLines < 1180, `settingsAndBackupBindings.js stays < 1,180 lines (got ${settingsBindLines})`);
+});
+
+test('Milestone 4d Stabilization (v2.9.3-beta.3): Lite Audio DSP Bypass, Export Pack Lock/Toast, Desktop Idle Fixes & Split Mug Steam', () => {
+  const { exports: app } = loadRealAppHelpers();
+
+  // 1. Lite Audio DSP Bypass: bypasses ConvolverNode + lfo1->rainFilter.frequency and restores cleanly
+  const disconnections = [];
+  const connections = [];
+  const makeNode = (tag) => {
+    const node = {
+      tag,
+      gain: {
+        value: 0,
+        cancelScheduledValues() {},
+        setValueAtTime(v) { this.value = v; },
+        setTargetAtTime(v) { this.value = v; },
+        linearRampToValueAtTime(v) { this.value = v; },
+        exponentialRampToValueAtTime(v) { this.value = v; },
+      },
+      frequency: {
+        tag: `${tag}.frequency`,
+        value: 0,
+        setValueAtTime(v) { this.value = v; },
+        exponentialRampToValueAtTime(v) { this.value = v; },
+      },
+      Q: { value: 0 },
+      pan: { value: 0 },
+      connect(dst) { connections.push([tag, dst?.tag || 'node']); },
+      disconnect(dst) { disconnections.push([tag, dst?.tag || 'all']); },
+      start() {},
+      stop() {},
+    };
+    return node;
+  };
+  const fakeCtx = {
+    currentTime: 0,
+    sampleRate: 8000,
+    state: 'running',
+    destination: { tag: 'destination' },
+    createGain: (() => { let n = 0; return () => makeNode(`gain_${++n}`); })(),
+    createBiquadFilter: (() => { let n = 0; return () => makeNode(`biquad_${++n}`); })(),
+    createOscillator: (() => { let n = 0; return () => makeNode(`osc_${++n}`); })(),
+    createConvolver: () => makeNode('convolver'),
+    createDynamicsCompressor: () => makeNode('compressor'),
+    createStereoPanner: (() => { let n = 0; return () => makeNode(`panner_${++n}`); })(),
+    createBuffer: (_ch, len) => ({ getChannelData: () => new Float32Array(len) }),
+    createBufferSource: (() => { let n = 0; return () => makeNode(`src_${++n}`); })(),
+  };
+
+  const audio = new app.AbyssalLoFiAudioEngine({ audioContext: fakeCtx, liteAudioMode: true });
+  audio.unlockAndResume();
+  assert.equal(audio.liteAudioMode, true, 'liteAudioMode initializes true');
+  assert.equal(audio._convolverConnected, false, 'Lite mode disconnects ConvolverNode from reverbLp');
+  assert.equal(audio.reverbReturn.gain.value, 0, 'Lite mode zeroes reverbReturn gain');
+  assert.equal(audio.ambientReverbSend.gain.value, 0, 'Lite mode zeroes ambientReverbSend gain');
+  assert.equal(audio.voiceReverbSend.gain.value, 0, 'Lite mode zeroes voiceReverbSend gain');
+
+  audio.setRainMode('on', { syncAudio: true, allowUnlock: true });
+  assert.equal(audio.rainPlaying, true, 'Rain plays in Lite mode');
+  assert.equal(audio._lfo1Connected, false, 'Lite mode skips lfo1 -> rainFilter.frequency audio-rate modulation');
+
+  // Exiting Lite restores ConvolverNode + lfo1 modulation + cozy dorm reverb gains cleanly
+  audio.setLiteAudioMode(false);
+  assert.equal(audio.liteAudioMode, false);
+  assert.equal(audio._convolverConnected, true, 'Exiting Lite reconnects ConvolverNode -> reverbLp');
+  assert.equal(audio._lfo1Connected, true, 'Exiting Lite reconnects lfo1 -> rainFilter.frequency');
+  assert.ok(audio.reverbReturn.gain.value > 0.3, 'Exiting Lite restores reverbReturn gain');
+  assert.ok(audio.voiceReverbSend.gain.value > 0.05, 'Exiting Lite restores voiceReverbSend gain');
+  audio.stopAmbient({ stopRain: true });
+  if (audio.stopTimer) clearTimeout(audio.stopTimer);
+  if (audio.rainStopTimer) clearTimeout(audio.rainStopTimer);
+
+  // studyRoomV2 wires setLiteAudioMode inside _applyLiteFillRateOverrides
+  const roomV2Src = fs.readFileSync(path.join(rootDir, 'src', 'scene', 'studyRoomV2.js'), 'utf8');
+  assert.ok(roomV2Src.includes('audioEngine?.setLiteAudioMode?.(Boolean(isLite));'), 'studyRoomV2 wires audioEngine.setLiteAudioMode');
+
+  // 2. Desktop Idle 30 FPS Fixes: OrbitControls uses 'end' (not 'change') & pointermove ignores <4px jitter
+  const propsSrc = fs.readFileSync(path.join(rootDir, 'src', 'scene', 'scenePropsAndVisuals.js'), 'utf8');
+  assert.ok(
+    propsSrc.includes("controls.addEventListener('end', () => markActiveInteraction?.())")
+      && !propsSrc.includes("controls.addEventListener('change'"),
+    'configureOrbitControls uses start/end instead of change so damping decay does not block idle 30 FPS',
+  );
+  const eventsSrc = fs.readFileSync(path.join(rootDir, 'src', 'ui', 'eventBindings.js'), 'utf8');
+  assert.ok(
+    eventsSrc.includes('Math.hypot(e.clientX - lastMoveX, e.clientY - lastMoveY) >= 4'),
+    'pointermove ignores <4px optical-mouse desk jitter',
+  );
+
+  // 3. Export Pack processing toast, 1-frame yield & double-tap disabled guard
+  const settingsBindSrc = fs.readFileSync(path.join(rootDir, 'src', 'ui', 'settingsAndBackupBindings.js'), 'utf8');
+  assert.ok(
+    settingsBindSrc.includes('if (exportPackBtn.disabled) return;')
+      && settingsBindSrc.includes("exportPackBtn.textContent = '⏳ Packing...';")
+      && settingsBindSrc.includes("showToast('⏳ Preparing Portrait Pack...');")
+      && settingsBindSrc.includes('await new Promise((r) => setTimeout(r, 0));')
+      && settingsBindSrc.includes('exportPackBtn.disabled = false;'),
+    'exportPackBtn has double-tap lock, processing toast, 1-frame paint yield, and finally restore',
+  );
+  assert.ok(
+    settingsBindSrc.includes('if (runPackExportBtn.disabled) return;')
+      && settingsBindSrc.includes("runPackExportBtn.textContent = '⏳ Exporting...';")
+      && settingsBindSrc.includes('runPackExportBtn.disabled = false;'),
+    'runPackExportBtn has double-tap lock and finally restore',
+  );
+
+  // 4. Split Mug Steam: delicate slender idle wisps (0.11 opacity, 0.62/1.25 aspect) + lush round tap puff (0.14 scale, 0.40 opacity, <1.0 HDR)
+  const steamSrc = stripModuleSyntax(fs.readFileSync(path.join(rootDir, 'src', 'shaders', 'atmosphereShaders.js'), 'utf8'));
+  const mockThree = {
+    Group: class { constructor() { this.children = []; } add(c) { this.children.push(c); } },
+    Vector3: class { constructor(x = 0, y = 0, z = 0) { this.x = x; this.y = y; this.z = z; } clone() { return new mockThree.Vector3(this.x, this.y, this.z); } set(x, y, z) { this.x = x; this.y = y; this.z = z; } },
+    Color: class {
+      constructor(r = 1, g = 1, b = 1) { this.r = r; this.g = g; this.b = b; }
+      setRGB(r, g, b) { this.r = r; this.g = g; this.b = b; }
+      setHex(h) { this.hex = h; }
+    },
+    SpriteMaterial: class { constructor(opts) { Object.assign(this, opts); } },
+    Sprite: class { constructor(mat) { this.material = mat; this.position = new mockThree.Vector3(); this.scale = new mockThree.Vector3(1, 1, 1); this.visible = true; } },
+    CanvasTexture: class {},
+    LinearFilter: 1006,
+    SRGBColorSpace: 'srgb',
+  };
+  const sCtx = { THREE: mockThree, document: undefined };
+  vm.runInNewContext(`${steamSrc}\nglobalThis.createGpuMugSteam = createGpuMugSteam;`, sCtx);
+  const mugSteam = sCtx.createGpuMugSteam(new mockThree.Vector3(0.49, 0.922, 0.34));
+  mugSteam.triggerPuff();
+  for (let k = 0; k < 30; k++) {
+    mugSteam.update(0.04, 0.04 * (k + 1), false, false);
+  }
+  const idleSprite = mugSteam.group.children[0];
+  const puffSprite = mugSteam.group.children[10];
+  assert.ok(idleSprite.material.color.r < 1.0 && puffSprite.material.color.r < 1.0, 'both idle & puff HDR tints stay < 1.0 (bloom-safe)');
+  assert.ok(idleSprite.material.opacity <= 0.14, `idle steam wisps stay delicate <= 0.14 (got ${idleSprite.material.opacity})`);
+  assert.ok(idleSprite.scale.y > idleSprite.scale.x * 1.8, 'idle wisps use slender 0.62 / 1.25 vertical ratio');
+  assert.ok(puffSprite.material.opacity > 0.25 && puffSprite.material.opacity <= 0.42, `tap puff restores lush billowing opacity (got ${puffSprite.material.opacity})`);
+  assert.equal(Math.round(puffSprite.scale.x * 1000), Math.round(puffSprite.scale.y * 1000), 'tap puff uses round 1:1 billowing sprite scale');
+});
+
+
 
 
