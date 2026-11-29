@@ -137,8 +137,9 @@
   - Define per-character `outfits[]` schema (including swatch `palette` colors) inside `characterProfile` instead of globally applying Alice's 4 outfits to custom companions, mirroring **`Saved API Profiles` CRUD UX** (add / save / switch / delete named outfit profiles per character).
   - **Dependency Rule:** Define and stabilize the `outfits[]` schema (with `palette`) *before* building procedural SVG Outfit Picker icons!
   - Run an optional one-time vision auto-describe pass on first photo upload to preserve headgear (hijab, glasses, hats, accessories) and lock the photo's own clothing as default **Outfit 1**.
-- [ ] **[P1 - Character Consistency & Expressive Depth] Grounded Character Lore / Bio Card + Dual-Beat Expressive Chat**
+- [ ] **[P1 - Character Consistency & Expressive Depth] Grounded Character Lore / Bio Card, Custom Personality Trait Sliders & Dual-Beat Expressive Chat**
   - Add a grounded, editable per-character **Bio Card / Lore Sheet** (`backstory`, `studies_or_work`, `quirks & hobbies`, `current_life_arc` — pre-populated with canon Alice lore while 100% customizable for custom companions) injected cleanly into character context so LLMs never invent inconsistent details.
+  - Add **3–4 human Personality Trait Sliders** (**Warmth**, **Energy / Playfulness**, **Calmness / Recovery**, **Sensitivity**) mapped cleanly onto `baseline_personality` + `decay_rate`, turning the 3 existing archetypes (`☕ Cozy Buddy`, `🌿 Calm Guide`, `⚡ Sidekick`) into 1-tap presets + `Custom` state (avoiding raw 8-axis `Disgust`/`Fear` sliders).
   - Pair with a **2-Part Expressive Chat Directive**: *(1) Attuned response to user input* + *(2) Companion's own authentic expression/perspective* drawn from `ai_internal_mood` and active Bio Card life context.
 - [ ] **[P2 - Packaging] Full Character Bundle `.zip` Export / Import**
   - Extend Milestone 4b's `.zip` pack format to bundle full character profiles, compressed base photo, custom voices, and generated portraits together while keeping text-only JSON backups lean.
@@ -213,7 +214,6 @@
 - [ ] **[Minor]** Custom ambient audio track file loading into the Lo-Fi player (deferred from Milestone 4a).
 - [ ] **[Minor]** Revisit Music vs. Voice volume contrast once the Unified Volume Mixer (Milestone 4a) & expanded Voice Library (Milestone 6) are live.
 - [ ] **[Major - Candidate for 5a]** Unified Companion Bundle Import/Export (`Import / Export Companion` `.zip`/`.png Card` bundling `character.json` profile + `outfits[]` + reference photo + portraits + custom voices into 1 slot, while keeping modular Pose/Voice merge actions inside Outfit/Voice sections) + optional long-press quick-export menu on companion pills (`>= 500 ms` stationary hold, cancel on `> 8px` `touchmove` so horizontal scrolling never misfires).
-- [ ] **[Minor - Candidate for 5a / 6]** Surface Live Mood & Archetype Status on Top-Left Pill (`#btn-top-identity` subtitle + compact `Inspect Mood State` summary/shortcut inside `#quick-guide-modal`).
 - [ ] **[Major - Candidate for 6 / 8]** `"External Brain"` Two-Tier Companion Memory Architecture: keep `~15` Pinned Core Facts + `~25` Rolling Active Memories in prompt context, and evict older memories into a searchable on-device **Cold Archive** (`IndexedDB`/JSON, `500–1,000+` entries) retrieved dynamically per turn via `0.2 ms` keyword/tag scoring instead of FIFO-deleting old memories.
 - [ ] **[Major - v4+ R&D]** True free-roam open world (explicitly parked beyond Milestone 8's Connected-Node architecture).
 
