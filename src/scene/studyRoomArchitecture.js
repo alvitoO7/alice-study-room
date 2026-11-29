@@ -521,9 +521,9 @@ export function buildStudyRoomArchitecture({
   // 5. MUSEUM-MATTED GALLERY WALL POSTERS
   // =========================================================================
   [
-    { x: 0.42, y: 2.08, w: 0.42, h: 0.54, v: 1 },
-    { x: 0.96, y: 1.86, w: 0.40, h: 0.52, v: 2 },
-    { x: 1.48, y: 2.00, w: 0.44, h: 0.56, v: 0 },
+    { x: 0.60, y: 2.08, w: 0.42, h: 0.54, v: 1 },
+    { x: 1.12, y: 1.86, w: 0.40, h: 0.52, v: 2 },
+    { x: 1.64, y: 2.00, w: 0.44, h: 0.56, v: 0 },
   ].forEach((p) => {
     const frameGeo = createBeveledSlab(p.w + 0.046, p.h + 0.046, 0.026, 0.008, 2);
     const fr = new THREE.Mesh(frameGeo, trimMat);
@@ -543,7 +543,7 @@ export function buildStudyRoomArchitecture({
   // =========================================================================
   const wallTimeStationGroup = new THREE.Group();
   const wallClockGroup = new THREE.Group();
-  wallClockGroup.position.set(-0.52, 2.02, -2.65);
+  wallClockGroup.position.set(-0.32, 2.02, -2.65);
 
   wallClockGroup.add(new THREE.Mesh(createSculptedClockHousingGeo(), walnutMat));
 
@@ -600,7 +600,7 @@ export function buildStudyRoomArchitecture({
     ...(getScheduleItemForDate ? { getScheduleItemForDate } : {}),
   });
   const wallCalendarGroup = new THREE.Group();
-  wallCalendarGroup.position.set(-0.14, 1.95, -2.65);
+  wallCalendarGroup.position.set(0.06, 1.95, -2.65);
 
   const calTopBar = new THREE.Mesh(createBeveledSlab(0.34, 0.024, 0.024, 0.006, 2), trimMat);
   calTopBar.position.set(0, 0.208, 0.010);
@@ -654,7 +654,7 @@ export function buildStudyRoomArchitecture({
     new THREE.BoxGeometry(0.78, 0.52, 0.16),
     new THREE.MeshBasicMaterial({ visible: false }),
   );
-  stationHitbox.position.set(-0.33, 1.98, -2.59);
+  stationHitbox.position.set(-0.13, 1.98, -2.59);
   wallTimeStationGroup.add(stationHitbox);
   scene.add(wallTimeStationGroup);
   registerInteractable(wallTimeStationGroup, 'time_calendar');
@@ -747,7 +747,8 @@ export function buildStudyRoomArchitecture({
   scene.add(deskMat);
 
   const chair = new THREE.Group();
-  chair.position.set(0, 0, -0.50);
+  chair.position.set(0, 0, -0.44);
+  const chairSwivelGroup = new THREE.Group();
   const chairFabricMat = new THREE.MeshStandardMaterial({
     color: 0x352e3d,
     bumpMap: maps.microDetailBump,
@@ -759,14 +760,15 @@ export function buildStudyRoomArchitecture({
   bakeVertexAO(seatGeo, { minY: -0.042, maxY: 0.042, bottomAO: 0.62, topAO: 1.0 });
   const seat = new THREE.Mesh(seatGeo, chairFabricMat);
   seat.position.y = 0.46;
-  chair.add(seat);
+  chairSwivelGroup.add(seat);
 
   const backGeo = createBeveledSlab(0.50, 0.62, 0.075, 0.042, 3);
   bakeVertexAO(backGeo, { minY: -0.31, maxY: 0.31, bottomAO: 0.66, topAO: 1.0 });
   const back = new THREE.Mesh(backGeo, chairFabricMat);
-  back.position.set(0, 0.82, -0.22);
+  back.position.set(0, 0.80, -0.20);
   back.rotation.x = -0.08;
-  chair.add(back);
+  chairSwivelGroup.add(back);
+  chair.add(chairSwivelGroup);
 
   const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.030, 0.034, 0.40, 14), matteSteelMat);
   stem.position.y = 0.24;
@@ -833,6 +835,12 @@ export function buildStudyRoomArchitecture({
   scr.position.set(0, 0.115, 0.0068);
   lid.add(scr);
   laptop.add(lid);
+  const laptopHitbox = new THREE.Mesh(
+    new THREE.BoxGeometry(0.56, 0.34, 0.44),
+    new THREE.MeshBasicMaterial({ visible: false }),
+  );
+  laptopHitbox.position.set(0, 0.14, 0);
+  laptop.add(laptopHitbox);
   scene.add(laptop);
   registerInteractable(laptop, 'laptop');
 
@@ -884,6 +892,12 @@ export function buildStudyRoomArchitecture({
     penGroup.add(penBody, penCap);
     nb.add(penGroup);
   });
+  const notebookHitbox = new THREE.Mesh(
+    new THREE.BoxGeometry(0.54, 0.18, 0.40),
+    new THREE.MeshBasicMaterial({ visible: false }),
+  );
+  notebookHitbox.position.set(0, 0.08, 0);
+  nb.add(notebookHitbox);
   scene.add(nb);
   registerInteractable(nb, 'notebook');
 
@@ -1028,6 +1042,7 @@ export function buildStudyRoomArchitecture({
     deskLampGlowSprite,
     fairyBulbs,
     pothosFoliage,
+    chairSwivelGroup,
     windowSky,
     sunShafts,
     liveCalendar,

@@ -125,6 +125,7 @@ html, body {
   will-change: transform, opacity;
   transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), height 0.24s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease, visibility 0s linear 0.28s;
 }
+.bottom-sheet.dragging,
 #sheet-chat.dragging {
   transition: none !important;
 }
@@ -167,7 +168,21 @@ body.kb-open:not(.landscape-side) #bottom-nav {
   touch-action: none;
   cursor: ns-resize;
 }
-#chat-drag-pill {
+.sheet-drag-handle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 24px;
+  padding: 4px 8px 6px;
+  background: transparent;
+  border: 0;
+  touch-action: none;
+  cursor: ns-resize;
+}
+#chat-drag-pill,
+.sheet-drag-pill {
   display: block;
   width: 44px;
   height: 5px;
@@ -176,7 +191,9 @@ body.kb-open:not(.landscape-side) #bottom-nav {
   transition: background-color 0.16s ease, width 0.16s ease;
 }
 #chat-drag-handle:hover #chat-drag-pill,
-#sheet-chat.dragging #chat-drag-pill {
+#sheet-chat.dragging #chat-drag-pill,
+.sheet-drag-handle:hover .sheet-drag-pill,
+.bottom-sheet.dragging .sheet-drag-pill {
   background: rgba(253, 164, 175, 0.85);
   width: 56px;
 }
@@ -184,19 +201,22 @@ body.kb-open:not(.landscape-side) #bottom-nav {
 /* Landscape Side-by-Side Mode for PC, Tablet & Mobile (Alice on Left, Active Menu Panel on Right) */
 body.landscape-side {
   --landscape-sheet-width: min(44vw, 450px);
-  --chat-side-width: var(--landscape-sheet-width);
+  --active-side-width: var(--landscape-sheet-width);
+  --chat-side-width: var(--active-side-width);
 }
 body.landscape-side #bottom-nav {
   transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease, width 0.24s ease;
 }
+body.landscape-side.sheet-dragging #bottom-nav,
 body.landscape-side.chat-dragging #bottom-nav,
+body.landscape-side .bottom-sheet.dragging,
 body.landscape-side #sheet-chat.dragging {
   transition: none !important;
 }
 body.landscape-side.sheet-open #bottom-nav {
   left: max(12px, var(--safe-left));
   right: auto;
-  width: calc(100vw - var(--landscape-sheet-width) - 24px - var(--safe-left) - var(--safe-right));
+  width: calc(100vw - var(--active-side-width) - 24px - var(--safe-left) - var(--safe-right));
   justify-content: center;
   padding-left: 0;
   padding-right: 0;
@@ -214,7 +234,7 @@ body.landscape-side .bottom-sheet {
   right: max(14px, var(--safe-right));
   left: auto;
   margin: 0;
-  width: var(--landscape-sheet-width);
+  width: var(--active-side-width);
   max-width: none;
   height: auto !important;
   max-height: none !important;
@@ -229,13 +249,10 @@ body.landscape-side .bottom-sheet.open {
 body.landscape-side #sheet-chat {
   width: var(--chat-side-width);
 }
-body.landscape-side #chat-drag-handle {
+body.landscape-side #chat-drag-handle,
+body.landscape-side .sheet-drag-handle {
   cursor: ew-resize;
   min-height: 22px;
-}
-body.landscape-side #sheet-face .w-9.h-1.rounded-full.mx-auto,
-body.landscape-side #sheet-room .w-9.h-1.rounded-full.mx-auto {
-  display: none;
 }
 
 /* Extra-Compact Adjustments for Short Mobile Landscape Screens (height <= 620px) */
@@ -273,7 +290,7 @@ body.landscape-mobile #quick-expr-strip {
 }
 body.landscape-mobile.sheet-open #bottom-nav {
   left: max(10px, var(--safe-left));
-  width: calc(100vw - var(--landscape-sheet-width) - 20px - var(--safe-left) - var(--safe-right));
+  width: calc(100vw - var(--active-side-width) - 20px - var(--safe-left) - var(--safe-right));
 }
 body.landscape-mobile.chat-sheet-open #bottom-nav {
   width: calc(100vw - var(--chat-side-width) - 20px - var(--safe-left) - var(--safe-right));
@@ -285,7 +302,7 @@ body.landscape-mobile .bottom-sheet {
   top: calc(52px + var(--safe-top));
   bottom: calc(8px + var(--safe-bottom));
   right: max(10px, var(--safe-right));
-  width: var(--landscape-sheet-width);
+  width: var(--active-side-width);
   border-radius: 22px;
 }
 body.landscape-mobile #sheet-chat {
@@ -482,6 +499,7 @@ input[type="range"]::-moz-range-thumb {
   transition: opacity 0.3s ease;
 }
 body.clean-frame-mode #top-hud,
+body.clean-frame-mode #first-run-guide-hint,
 body.clean-frame-mode #bottom-nav,
 body.clean-frame-mode #quick-expr-strip,
 body.clean-frame-mode #speech-bubble,
@@ -622,6 +640,60 @@ body.clean-frame-mode #selfie-overlay {
 /* Critical fallbacks so hidden modals/inputs stay hidden even if Tailwind CDN is unreachable */
 .hidden {
   display: none !important;
+}
+.max-h-\[85dvh\] {
+  max-height: 85dvh;
+}
+.z-\[80\] {
+  z-index: 80;
+}
+.max-w-\[96px\] {
+  max-width: 96px;
+}
+body.landscape-side.chat-narrow #chat-sheet-header {
+  padding-left: 0.625rem;
+  padding-right: 0.625rem;
+}
+body.landscape-side.chat-narrow #sheet-chat .chat-header-row {
+  gap: 0.375rem;
+}
+body.landscape-side.chat-narrow #chat-header-avatar {
+  width: 24px;
+  height: 24px;
+}
+body.landscape-side.chat-narrow #chat-char-name {
+  flex-shrink: 0;
+  max-width: 60px;
+}
+body.landscape-side.chat-narrow #chat-mode-badge {
+  flex-shrink: 1;
+  min-width: 0;
+  max-width: 72px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 10px;
+  line-height: 1.25;
+  padding: 1px 6px;
+}
+body.landscape-side.chat-narrow #sheet-chat .chat-header-actions {
+  gap: 0.25rem;
+}
+body.landscape-side.chat-narrow #btn-toggle-voice-chat,
+body.landscape-side.chat-narrow #sheet-chat [data-close-sheet] {
+  width: 28px;
+  height: 28px;
+}
+body.landscape-side.chat-narrow #btn-open-memory-chat {
+  height: 28px;
+  padding-left: 0.375rem;
+  padding-right: 0.375rem;
+}
+#first-run-guide-hint {
+  z-index: 24;
+  max-width: 88vw;
+  padding-left: 0.75rem;
+  padding-right: 0.375rem;
 }
 #loading-screen {
   position: fixed;

@@ -5,6 +5,7 @@
 
 export const CHAT_DETENTS = Object.freeze(['compact', 'half', 'expanded']);
 export const LANDSCAPE_WIDTH_PRESETS = Object.freeze(['narrow', 'standard', 'wide']);
+export const RESIZABLE_SHEET_IDS = Object.freeze(['chat', 'face', 'room']);
 
 export function normalizeChatDetent(raw, legacyExpanded = false) {
   const key = String(raw || '').trim().toLowerCase();
@@ -16,6 +17,31 @@ export function normalizeLandscapePreset(raw, legacyExpanded = false) {
   const key = String(raw || '').trim().toLowerCase();
   if (LANDSCAPE_WIDTH_PRESETS.includes(key)) return key;
   return legacyExpanded === true ? 'wide' : 'standard';
+}
+
+export function createDefaultSheetLayout() {
+  return {
+    detent: 'half',
+    heightPx: null,
+    heightRatio: null,
+    widthPx: null,
+    widthRatio: null,
+    landscapePreset: 'standard',
+  };
+}
+
+export function normalizeSheetLayout(raw = {}) {
+  const src = (raw && typeof raw === 'object') ? raw : {};
+  const toOptInt = (v) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Math.round(Number(v)) : null);
+  const toOptRatio = (v) => (Number.isFinite(Number(v)) && Number(v) > 0 && Number(v) <= 1 ? Number(v) : null);
+  return {
+    detent: normalizeChatDetent(src.detent, false),
+    heightPx: toOptInt(src.heightPx),
+    heightRatio: toOptRatio(src.heightRatio),
+    widthPx: toOptInt(src.widthPx),
+    widthRatio: toOptRatio(src.widthRatio),
+    landscapePreset: normalizeLandscapePreset(src.landscapePreset, false),
+  };
 }
 
 export function resolvePortraitDetentHeights({
@@ -76,6 +102,64 @@ export function resolveLandscapeWidthBounds({
   const standard = Math.max(narrow, Math.min(maxW, Math.round(Math.min(winW * 0.44, 450))));
   const wide = Math.max(standard, Math.min(maxW, Math.round(Math.min(winW * 0.56, 600))));
   return { narrow, standard, wide, minW, maxW, winW };
+}
+
+export function resolveClosestLandscapePreset(widthPx, opts = {}) {
+  const w = Number(widthPx) || 0;
+  const bounds = resolveLandscapeWidthBounds(opts);
+  let best = 'standard';
+  let bestDist = Infinity;
+  for (const key of LANDSCAPE_WIDTH_PRESETS) {
+    const dist = Math.abs(w - bounds[key]);
+    if (dist < bestDist) {
+      bestDist = dist;
+      best = key;
+    }
+  }
+  return best;
+}
+
+export function resolveNextDistinctPreset(
+  currentSizePx,
+  presetSizesMap,
+  orderedKeys,
+  currentKey,
+  minDeltaPx = 24,
+) {
+  const keys = Array.isArray(orderedKeys) && orderedKeys.length > 0 ? orderedKeys : [];
+  if (keys.length === 0) return currentKey;
+  const sizes = (presetSizesMap && typeof presetSizesMap === 'object') ? presetSizesMap : {};
+  const hasMeasured = Number.isFinite(Number(currentSizePx)) && Number(currentSizePx) > 0;
+  const measuredPx = hasMeasured ? Number(currentSizePx) : Number(sizes[currentKey]);
+
+  let baseIdx = keys.indexOf(currentKey);
+  if (Number.isFinite(measuredPx) && measuredPx > 0) {
+    let bestDist = Infinity;
+    for (let i = 0; i < keys.length; i++) {
+      const target = Number(sizes[keys[i]]);
+      if (!Number.isFinite(target)) continue;
+      const dist = Math.abs(measuredPx - target);
+      if (dist < bestDist) {
+        bestDist = dist;
+        baseIdx = i;
+      }
+    }
+  }
+  if (baseIdx < 0) baseIdx = 0;
+
+  let nextIdx = (baseIdx + 1) % keys.length;
+  let candidate = keys[nextIdx];
+  if (
+    Number.isFinite(measuredPx)
+    && measuredPx > 0
+    && Number.isFinite(Number(sizes[candidate]))
+    && Math.abs(Number(sizes[candidate]) - measuredPx) < Math.max(0, Number(minDeltaPx) || 0)
+    && keys.length > 1
+  ) {
+    nextIdx = (nextIdx + 1) % keys.length;
+    candidate = keys[nextIdx];
+  }
+  return candidate;
 }
 
 export function clampPortraitChatHeight({

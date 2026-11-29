@@ -116,7 +116,7 @@ export class AbyssalLoFiAudioEngine {
       } else {
         const AC = window.AudioContext || window.webkitAudioContext;
         if (!AC) return false;
-        this.ctx = new AC();
+        try { this.ctx = new AC({ latencyHint: 'playback' }); } catch (_) { this.ctx = new AC(); }
       }
       this._buildGraph();
     }
@@ -184,13 +184,17 @@ export class AbyssalLoFiAudioEngine {
     const len = Math.max(256, Math.floor(sr * seconds));
     const buf = this.ctx.createBuffer(1, len, sr);
     const data = buf.getChannelData(0);
+    let lp = 0;
+    let dustRem = 0;
+    let dustAmp = 0;
     for (let i = 0; i < len; i++) {
-      const r = Math.random();
-      if (r > 0.99945) {
-        data[i] = (Math.random() * 0.5 + 0.3) * (Math.random() > 0.5 ? 1 : -1);
-      } else {
-        data[i] = (Math.random() * 2 - 1) * 0.008;
+      if (dustRem <= 0 && Math.random() > 0.99965) {
+        dustRem = 5;
+        dustAmp = (Math.random() * 0.07 + 0.05) * (Math.random() > 0.5 ? 1 : -1);
       }
+      const dust = dustRem > 0 ? dustAmp * Math.sin(((6 - dustRem--) / 6) * Math.PI) : 0;
+      lp = lp * 0.82 + (Math.random() * 2 - 1) * 0.009 * 0.18;
+      data[i] = Math.max(-0.14, Math.min(0.14, lp + dust));
     }
     return buf;
   }
@@ -788,13 +792,15 @@ export class AbyssalLoFiAudioEngine {
     this.vinylSource = ctx.createBufferSource();
     this.vinylSource.buffer = this._vinylBuffer;
     this.vinylSource.loop = true;
-    const vHp = ctx.createBiquadFilter();
-    vHp.type = 'highpass';
-    vHp.frequency.value = 1900;
+    const vBp = ctx.createBiquadFilter();
+    vBp.type = 'bandpass';
+    vBp.frequency.value = 1150;
+    vBp.Q.value = 0.75;
     this.vinylGain = ctx.createGain();
-    this.vinylGain.gain.value = (this.mode === 'evening' ? 0.042 : 0.018) * this.affectiveProfile.vinylScale;
-    this.vinylSource.connect(vHp);
-    vHp.connect(this.vinylGain);
+    const isMob = typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
+    this.vinylGain.gain.value = (this.mode === 'evening' ? 0.022 : 0.010) * (isMob ? 0.5 : 1.0) * this.affectiveProfile.vinylScale;
+    this.vinylSource.connect(vBp);
+    vBp.connect(this.vinylGain);
     this.vinylGain.connect(this.musicPanner);
     this.vinylSource.start(now);
 

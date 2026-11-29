@@ -28,9 +28,9 @@ import {
   selectExpression,
   applyDirectUploadedCutout,
   reprocessVisibleCutoutSettings,
-  createCharacterFromUploadedPhoto,
   createEmptyCompanionSlot,
   attachUploadedPhotoToActiveCharacter,
+  removeReferencePhotoFromActiveCharacter,
   switchActiveCharacterAndHydrate,
 } from '../character/portraitController.js';
 import {
@@ -50,26 +50,13 @@ import {
   resolveInteractableHit,
   syncLayoutOrientationClass,
   transitionCamera,
-  setOrbitKeyState,
   clearOrbitKeyStates,
-  resetCameraToDefault,
   rebuildAliceGeometry,
   resizeStudyRoom,
   startAnimationLoop,
   stopAnimationLoop,
 } from '../scene/studyRoomV2.js';
-import { mapKeyboardEventToOrbitAction } from '../scene/keyboardOrbit.js';
 import { mountSecondaryModals } from './secondaryModals.js';
-import {
-  resolvePortraitDetentHeights,
-  resolveClosestChatDetent,
-  resolveNextChatDetent,
-  resolveNextLandscapePreset,
-  clampPortraitChatHeight,
-  clampLandscapeChatWidth,
-  calculateLandscapeChatSheetLayout,
-  shouldShowChatFormatBar,
-} from './chatSheetLayout.js';
 import {
   toggleLamp,
   toggleFairy,
@@ -77,8 +64,6 @@ import {
   toggleAmbientAudio,
   toggleVoiceReactions,
   cycleRainMode,
-  toggleTelemetryHud,
-  syncAudioMixerUI,
   handleInteractableTap,
   applyAtmosphereMode,
   setActiveSheet,
@@ -95,13 +80,13 @@ import {
   getPendingVoiceSlotKey,
   setPendingVoiceSlotKey,
   setStudioTab,
-  updateVoiceControlsUI,
   renderVoiceStudioUI,
   updateClockUI,
   syncAutoSchedule,
   openScheduleModal,
   closeScheduleModal,
   closeSettingsModal,
+  closeStudyPropPreviewModal,
   armModalGhostClickGuard,
 } from './roomAndStudioUI.js';
 import {
@@ -114,6 +99,14 @@ import {
   renderMemoryModal,
 } from './modalsAndChatUI.js';
 import { bindSettingsAndBackupEvents } from './settingsAndBackupBindings.js';
+import {
+  applySheetLayoutUI,
+  bindAllResizableSheets,
+  bindSliderDoubleTapReset,
+  bindQuickGuideAndPropModals,
+  closeQuickGuideModal,
+  bindDesktopShortcuts,
+} from './sheetAndShortcutBindings.js';
 
 // =========================================================================
 // DESKTOP KEYBOARD SHORTCUT GUARD & FIRST-GESTURE AUDIO AUTOPLAY SAFETY
@@ -278,11 +271,7 @@ export function bindEvents() {
       : `↺ Cleared ${charName}'s custom voices (falls back to Alice's voice with warning)`);
   });
 
-  // Top Bar Controls
-  document.getElementById('btn-top-identity')?.addEventListener('click', () => {
-    audioEngine.playClick(700);
-    setActiveSheet('face');
-  });
+  // Top Bar Controls (#btn-top-identity wired to Quick Guide inside bindQuickGuideAndPropModals)
   document.getElementById('btn-top-mode')?.addEventListener('click', () => {
     const order = ['evening', 'morning', 'weekend'];
     const next = order[(order.indexOf(state.mode) + 1) % order.length];
@@ -290,7 +279,6 @@ export function bindEvents() {
     applyAtmosphereMode(next);
   });
   document.getElementById('btn-top-audio')?.addEventListener('click', () => toggleAmbientAudio());
-  document.getElementById('btn-top-selfie')?.addEventListener('click', enterSelfieMode);
 
   // Reference Photo Upload & Companion Profile
   document.getElementById('btn-create-companion-slot')?.addEventListener('click', async () => {
@@ -355,9 +343,8 @@ export function bindEvents() {
   });
 
   document.getElementById('btn-clear-ref')?.addEventListener('click', async () => {
-    await switchActiveCharacterAndHydrate('alice');
     audioEngine.playClick(640);
-    showToast('👩🏻 Switched back to Alice (Default Reference)');
+    await removeReferencePhotoFromActiveCharacter();
   });
 
   document.getElementById('btn-restore-default-ref')?.addEventListener('click', async () => {
@@ -586,6 +573,20 @@ export function bindEvents() {
   document.getElementById('btn-selfie-clean-frame')?.addEventListener('click', enterCleanFrame);
   document.getElementById('btn-preview-clean-frame')?.addEventListener('click', enterCleanFrame);
 
+  const setSelfieSaveStatus = (text, ok = true) => {
+    const el = document.getElementById('selfie-save-status');
+    if (!el) return;
+    if (!text) {
+      el.textContent = '';
+      el.classList.add('hidden');
+      return;
+    }
+    el.textContent = text;
+    el.classList.remove('hidden');
+    el.classList.toggle('text-emerald-100', ok);
+    el.classList.toggle('text-rose-100', !ok);
+  };
+
   const downloadSelfieBtn = document.getElementById('btn-download-selfie');
   if (downloadSelfieBtn) {
     if (window.AndroidBridge && typeof window.AndroidBridge.saveSelfiePng === 'function') {
@@ -597,11 +598,13 @@ export function bindEvents() {
       if (window.AndroidBridge && typeof window.AndroidBridge.saveSelfiePng === 'function') {
         e.preventDefault();
         if (!href.startsWith('data:image/png;base64,')) {
+          setSelfieSaveStatus('⚠️ No selfie ready to save', false);
           showToast('⚠️ No selfie ready to save');
           return;
         }
         const b64 = href.slice('data:image/png;base64,'.length);
         window.AndroidBridge.saveSelfiePng(b64, filename);
+        setSelfieSaveStatus('💾 Saving to Pictures/AliceStudyRoom...', true);
         showToast('💾 Saving to Gallery...');
         return;
       }
@@ -615,6 +618,7 @@ export function bindEvents() {
           const pngFile = new File([u8], filename, { type: 'image/png' });
           if (navigator.canShare?.({ files: [pngFile] })) {
             await navigator.share({ files: [pngFile], title: 'Alice 9:16 Selfie' });
+            setSelfieSaveStatus('✅ Selfie shared / saved!', true);
             return;
           }
         } catch (_) {}
@@ -625,8 +629,12 @@ export function bindEvents() {
         document.body.appendChild(a);
         a.click();
         a.remove();
+        setSelfieSaveStatus('✅ Selfie PNG downloaded!', true);
         showToast('📸 If blocked in Gemini app, tap ✨ Clean Frame to screenshot cleanly!');
+        return;
       }
+      setSelfieSaveStatus('✅ Selfie PNG downloaded!', true);
+      showToast('✅ Selfie PNG downloaded!');
     });
   }
 
@@ -634,6 +642,16 @@ export function bindEvents() {
   const handleBackAction = () => {
     if (document.body.classList.contains('clean-frame-mode')) {
       document.body.classList.remove('clean-frame-mode');
+      return true;
+    }
+    const guideModal = document.getElementById('quick-guide-modal');
+    if (guideModal && !guideModal.classList.contains('hidden')) {
+      closeQuickGuideModal();
+      return true;
+    }
+    const studyPropModal = document.getElementById('study-prop-modal');
+    if (studyPropModal && !studyPropModal.classList.contains('hidden')) {
+      closeStudyPropPreviewModal();
       return true;
     }
     const packCardModal = document.getElementById('pack-card-modal');
@@ -668,55 +686,15 @@ export function bindEvents() {
   };
   window.__ALICE_HANDLE_BACK__ = handleBackAction;
   window.__ALICE_ON_NATIVE_SAVE__ = (ok, msg) => {
-    showToast(msg || (ok ? '📸 Saved to Pictures/AliceStudyRoom!' : '⚠️ Could not save photo'));
+    const statusText = msg || (ok ? '✅ Saved to Pictures/AliceStudyRoom!' : '⚠️ Could not save photo');
+    setSelfieSaveStatus(statusText, Boolean(ok));
+    showToast(statusText);
   };
 
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') {
-      clearOrbitKeyStates();
-      handleBackAction();
-      return;
-    }
-    if (!isKeyboardShortcutAllowed(e)) {
-      clearOrbitKeyStates();
-      return;
-    }
-
-    const code = e.code || '';
-    const keyLower = String(e.key || '').toLowerCase();
-    const orbitAction = mapKeyboardEventToOrbitAction(e);
-    if (orbitAction) {
-      e.preventDefault();
-      setOrbitKeyState(orbitAction, true);
-      markActiveInteraction();
-      return;
-    }
-    if (e.repeat) return;
-
-    if (code === 'Digit1' || e.key === '1') {
-      transitionCamera('desk', false);
-      saveSessionState();
-    } else if (code === 'Digit2' || e.key === '2') {
-      transitionCamera('closeup', false);
-      saveSessionState();
-    } else if (code === 'Digit3' || e.key === '3') {
-      transitionCamera('overview', false);
-      saveSessionState();
-    } else if (code === 'KeyR' || keyLower === 'r') {
-      resetCameraToDefault();
-      showToast('📷 Camera reset');
-    } else if (code === 'KeyM' || keyLower === 'm') {
-      toggleAmbientAudio();
-    } else if (code === 'KeyH' || keyLower === 'h') {
-      toggleTelemetryHud();
-    }
-  });
-
-  document.addEventListener('keyup', (e) => {
-    const orbitAction = mapKeyboardEventToOrbitAction(e);
-    if (orbitAction) setOrbitKeyState(orbitAction, false);
-  });
-  window.addEventListener('blur', clearOrbitKeyStates);
+  bindQuickGuideAndPropModals();
+  bindAllResizableSheets();
+  bindSliderDoubleTapReset();
+  bindDesktopShortcuts({ isShortcutAllowed: isKeyboardShortcutAllowed, handleBackAction });
 
   // OS Reduced Motion & Background Lifecycle
   if (reducedMotionQuery && typeof reducedMotionQuery.addEventListener === 'function') {
@@ -744,188 +722,8 @@ export function bindEvents() {
   window.addEventListener('pagehide', () => saveSessionState());
   window.addEventListener('beforeunload', () => saveSessionState());
 
-  // Draggable Chat Top Capsule Handle (Continuous Free-Drag Portrait & Landscape + Tap-to-Cycle)
-  const dragHandle = document.getElementById('chat-drag-handle');
-  const chatSheet = document.getElementById('sheet-chat');
-  const fmtBar = document.getElementById('chat-format-bar');
-  if (dragHandle && chatSheet) {
-    let dragging = false;
-    let dragMoved = false;
-    let suppressNextClick = false;
-    let startY = 0;
-    let startX = 0;
-    let latestDy = 0;
-    let latestDx = 0;
-    let startHeight = 360;
-    let startWidth = 420;
-    let activePointerId = null;
-    let dragRafId = null;
-    let lastShownFmt = null;
-
-    const flushDragFrame = () => {
-      dragRafId = null;
-      if (!dragging || !dragMoved) return;
-      const sideBySide = isSideBySideLandscape();
-      if (sideBySide) {
-        const clamped = clampLandscapeChatWidth({
-          widthPx: startWidth - latestDx,
-          windowWidth: window.innerWidth,
-        });
-        if (clamped) {
-          document.body?.classList?.add('chat-dragging');
-          document.body?.style?.setProperty('--chat-side-width', `${clamped.widthPx}px`);
-          if (fmtBar) {
-            const showFmt = shouldShowChatFormatBar({
-              sideBySide: true,
-              compactLandscape: window.innerHeight <= 620,
-              widthPx: clamped.widthPx,
-              landscapePreset: state.chatLandscapePreset,
-            });
-            if (showFmt !== lastShownFmt) {
-              lastShownFmt = showFmt;
-              fmtBar.classList.toggle('hidden', !showFmt);
-            }
-          }
-        }
-      } else {
-        const vvH = window.visualViewport?.height || window.innerHeight;
-        const clamped = clampPortraitChatHeight({
-          heightPx: startHeight - latestDy,
-          visualViewportHeight: vvH,
-        });
-        if (clamped) {
-          chatSheet.style.height = `${clamped.heightPx}px`;
-          if (fmtBar) {
-            const showFmt = shouldShowChatFormatBar({
-              sideBySide: false,
-              heightPx: clamped.heightPx,
-              detent: state.chatDetent,
-            });
-            if (showFmt !== lastShownFmt) {
-              lastShownFmt = showFmt;
-              fmtBar.classList.toggle('hidden', !showFmt);
-            }
-          }
-        }
-      }
-    };
-
-    const endDrag = (e) => {
-      if (!dragging) return;
-      dragging = false;
-      if (dragRafId !== null) {
-        cancelAnimationFrame(dragRafId);
-        dragRafId = null;
-      }
-      chatSheet.classList.remove('dragging');
-      document.body?.classList?.remove('chat-dragging');
-      if (activePointerId !== null) {
-        dragHandle.releasePointerCapture?.(activePointerId);
-        activePointerId = null;
-      }
-      const sideBySide = isSideBySideLandscape();
-      if (dragMoved) {
-        if (sideBySide) {
-          const dx = Number.isFinite(e?.clientX) ? (e.clientX - startX) : latestDx;
-          const clamped = clampLandscapeChatWidth({
-            widthPx: startWidth - dx,
-            windowWidth: window.innerWidth,
-          });
-          if (clamped) {
-            state.chatWidthPx = clamped.widthPx;
-            state.chatWidthRatio = clamped.widthRatio;
-          }
-        } else {
-          const vvH = window.visualViewport?.height || window.innerHeight;
-          const dy = Number.isFinite(e?.clientY) ? (e.clientY - startY) : latestDy;
-          const clamped = clampPortraitChatHeight({
-            heightPx: startHeight - dy,
-            visualViewportHeight: vvH,
-          });
-          if (clamped) {
-            state.chatHeightPx = clamped.heightPx;
-            state.chatHeightRatio = clamped.heightRatio;
-            state.chatDetent = resolveClosestChatDetent(clamped.heightPx, { visualViewportHeight: vvH });
-          }
-        }
-        applyChatExpandedUI();
-        autoResizeChatInput();
-        if (sideBySide && state.activeSheet === 'chat' && state.cameraPreset !== 'selfie') {
-          transitionCamera(state.cameraPreset, false);
-        }
-        saveSessionState();
-        audioEngine.playClick(state.chatExpanded ? 740 : 620);
-      }
-      dragMoved = false;
-      lastShownFmt = null;
-    };
-
-    dragHandle.addEventListener('pointerdown', (e) => {
-      if (e.button && e.button !== 0) return;
-      dragging = true;
-      dragMoved = false;
-      lastShownFmt = null;
-      activePointerId = e.pointerId ?? null;
-      startY = e.clientY;
-      startX = e.clientX;
-      latestDy = 0;
-      latestDx = 0;
-      const sheetRect = chatSheet.getBoundingClientRect();
-      startHeight = sheetRect.height || 360;
-      startWidth = sheetRect.width || calculateLandscapeChatSheetLayout({
-        windowWidth: window.innerWidth,
-        chatLandscapePreset: state.chatLandscapePreset,
-        chatWidthPx: state.chatWidthPx,
-        chatWidthRatio: state.chatWidthRatio,
-      }).widthPx;
-      dragHandle.setPointerCapture?.(e.pointerId);
-    });
-
-    dragHandle.addEventListener('pointermove', (e) => {
-      if (!dragging) return;
-      latestDy = e.clientY - startY;
-      latestDx = e.clientX - startX;
-      if (!dragMoved && Math.hypot(latestDx, latestDy) > 6) {
-        dragMoved = true;
-        suppressNextClick = true;
-        chatSheet.classList.add('dragging');
-      }
-      if (dragMoved && dragRafId === null) {
-        dragRafId = requestAnimationFrame(flushDragFrame);
-      }
-    });
-
-    dragHandle.addEventListener('pointerup', endDrag);
-    dragHandle.addEventListener('pointercancel', endDrag);
-    dragHandle.addEventListener('click', (e) => {
-      e.stopPropagation();
-      if (suppressNextClick) {
-        suppressNextClick = false;
-        return;
-      }
-      const sideBySide = isSideBySideLandscape();
-      if (sideBySide) {
-        state.chatWidthPx = null;
-        state.chatWidthRatio = null;
-        state.chatLandscapePreset = resolveNextLandscapePreset(state.chatLandscapePreset);
-        state.chatExpanded = state.chatLandscapePreset === 'wide';
-      } else {
-        state.chatHeightPx = null;
-        state.chatHeightRatio = null;
-        state.chatDetent = resolveNextChatDetent(state.chatDetent, { sideBySide: false });
-        state.chatExpanded = state.chatDetent === 'expanded';
-      }
-      audioEngine.playClick(state.chatExpanded ? 740 : 620);
-      applyChatExpandedUI();
-      autoResizeChatInput();
-      if (sideBySide && state.activeSheet === 'chat' && state.cameraPreset !== 'selfie') {
-        transitionCamera(state.cameraPreset, false);
-      }
-      saveSessionState();
-    });
-  }
-
   // Chat Format Toolbar, Input & Chips
+  const chatSheet = document.getElementById('sheet-chat');
   document.querySelectorAll('.fmt-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       audioEngine.playClick(660);
@@ -962,6 +760,9 @@ export function bindEvents() {
     const syncViewportChatLayout = () => {
       if (state.activeSheet === 'chat' && !chatSheet?.classList?.contains('dragging')) {
         applyChatExpandedUI();
+      } else if ((state.activeSheet === 'face' || state.activeSheet === 'room')
+        && !document.getElementById(`sheet-${state.activeSheet}`)?.classList?.contains('dragging')) {
+        applySheetLayoutUI(state.activeSheet);
       }
     };
     window.visualViewport.addEventListener('resize', syncViewportChatLayout);
@@ -1020,16 +821,12 @@ export function bindEvents() {
     const elapsed = performance.now() - state.tapStart.time;
     state.tapStart.valid = false;
 
-    if (dist >= 12 || elapsed >= 350 || performance.now() < state.uiCooldownUntil) return;
+    const isTouch = e.pointerType === 'touch';
+    const maxDist = isTouch ? 22 : 12;
+    const maxElapsed = isTouch ? 500 : 350;
+    if (dist >= maxDist || elapsed >= maxElapsed || performance.now() < state.uiCooldownUntil) return;
 
-    const previewModal = document.getElementById('selfie-preview-modal');
-    const settingsModal = document.getElementById('settings-modal');
-    const schedModalEl = document.getElementById('schedule-modal');
-    if (
-      (schedModalEl && !schedModalEl.classList.contains('hidden'))
-      || (previewModal && !previewModal.classList.contains('hidden'))
-      || (settingsModal && !settingsModal.classList.contains('hidden'))
-    ) {
+    if (document.querySelector('[role="dialog"]:not(.hidden)')) {
       return;
     }
 
@@ -1046,7 +843,7 @@ export function bindEvents() {
     if (state.activeSheet) {
       if (isSideBySideLandscape() && hitId) {
         e.preventDefault?.();
-        if (hitId === 'time_calendar') armModalGhostClickGuard(450);
+        if (hitId === 'time_calendar' || hitId === 'laptop' || hitId === 'notebook') armModalGhostClickGuard(450);
         handleInteractableTap(hitId);
       } else {
         setActiveSheet(null);
@@ -1056,7 +853,7 @@ export function bindEvents() {
 
     if (hitId) {
       e.preventDefault?.();
-      if (hitId === 'time_calendar') armModalGhostClickGuard(450);
+      if (hitId === 'time_calendar' || hitId === 'laptop' || hitId === 'notebook') armModalGhostClickGuard(450);
       handleInteractableTap(hitId);
     }
   });
@@ -1064,7 +861,11 @@ export function bindEvents() {
   const handleViewportResize = () => {
     markActiveInteraction();
     syncLayoutOrientationClass();
-    applyChatExpandedUI();
+    if (state.activeSheet) {
+      applySheetLayoutUI(state.activeSheet);
+    } else {
+      applyChatExpandedUI();
+    }
     resizeStudyRoom();
     refreshCachedCanvasRect();
     transitionCamera(state.cameraPreset, false);

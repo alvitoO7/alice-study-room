@@ -128,3 +128,129 @@ export const KINETICS_BY_EXPR = Object.freeze({
   thinking: KINETICS_PRESETS.pensive,
   submission: KINETICS_PRESETS.pensive,
 });
+
+export const EMOTION_KINETICS = KINETICS_BY_EXPR;
+
+export function resolveEmotionKinetics(exprKey, fallbackExpr = 'warm') {
+  return KINETICS_BY_EXPR[exprKey || fallbackExpr] || KINETICS_PRESETS.default;
+}
+
+/**
+ * Pure responsive camera framing for portrait mobile (9:16) and universal
+ * side-by-side landscape (compact mobile landscape + desktop).
+ * Framed around the companion's desk-tucked anchor (y=0.69, z=-0.17) so head/shoulders
+ * keep balanced headroom without exposing the bottom edge.
+ */
+export function computeResponsiveCameraPreset({
+  presetName = 'desk',
+  sheetOpen = false,
+  mobile = false,
+  sideBySide = false,
+  compact = false,
+  winW = 1280,
+  winH = 800,
+  sheetWidthPx = 450,
+  sheetHeightPx = 0,
+} = {}) {
+  const safeW = Math.max(1, Number(winW) || 1280);
+  const safeH = Math.max(1, Number(winH) || 800);
+
+  if (sideBySide) {
+    const aspect = safeW / safeH;
+    const sheetRatio = Math.max(0, Number(sheetWidthPx) || 0) / safeW;
+    const computeShiftX = (dist, fovDeg, weight = 0.90) => {
+      if (!sheetOpen || presetName === 'selfie') return 0;
+      const halfH = dist * Math.tan((fovDeg * Math.PI) / 360);
+      return sheetRatio * weight * (halfH * aspect);
+    };
+    const adaptUltrawidePose = (baseFov, baseZ, pivotZ = -0.17) => {
+      if (aspect <= 1.85) return { fov: baseFov, zPos: baseZ };
+      // Keep horizontal FOV <= ~68 deg on 19.5:9+ phones so off-center Alice keeps natural 1:1 proportions
+      const maxHfovRad = (68 * Math.PI) / 180;
+      const idealVfovDeg = (2 * Math.atan(Math.tan(maxHfovRad * 0.5) / aspect) * 180) / Math.PI;
+      const adjFov = Math.max(33, Math.min(baseFov, idealVfovDeg));
+      const baseDist = Math.max(0.2, baseZ - pivotZ);
+      const dollyScale = Math.tan((baseFov * Math.PI) / 360) / Math.tan((adjFov * Math.PI) / 360);
+      return {
+        fov: Number(adjFov.toFixed(2)),
+        zPos: Number((pivotZ + baseDist * dollyScale).toFixed(3)),
+      };
+    };
+
+    if (presetName === 'closeup') {
+      const { fov, zPos } = adaptUltrawidePose(compact ? 41 : 37, compact ? 1.08 : 0.96);
+      const shiftX = computeShiftX(zPos + 0.17, fov, 0.90);
+      return {
+        pos: new THREE.Vector3(0.03 + shiftX, compact ? 1.35 : 1.36, zPos),
+        target: new THREE.Vector3(shiftX, compact ? 1.24 : 1.25, -0.17),
+        fov,
+      };
+    }
+    if (presetName === 'overview') {
+      const shiftX = sheetOpen ? Math.max(0.32, Math.min(0.68, sheetRatio * 1.25)) : 0;
+      return {
+        pos: new THREE.Vector3((compact ? -1.84 : -1.92) + shiftX * 0.72, 1.98, compact ? 2.38 : 2.26),
+        target: new THREE.Vector3(0.14 + shiftX, compact ? 1.07 : 1.05, -0.68),
+        fov: 47,
+      };
+    }
+    if (presetName === 'selfie') {
+      return {
+        pos: new THREE.Vector3(0.08, 1.35, compact ? 0.92 : 0.76),
+        target: new THREE.Vector3(0.0, 1.21, -0.17),
+        fov: compact ? 45 : 44,
+      };
+    }
+    const { fov, zPos } = adaptUltrawidePose(compact ? 44 : 41, compact ? 1.84 : 1.72);
+    const shiftX = computeShiftX(zPos + 0.17, fov, 0.88);
+    return {
+      pos: new THREE.Vector3(0.04 + shiftX, compact ? 1.35 : 1.36, zPos),
+      target: new THREE.Vector3(shiftX, compact ? 1.18 : 1.16, -0.17),
+      fov,
+    };
+  }
+
+  let sheetShiftY = 0;
+  let sheetBackZ = 0;
+  if (sheetOpen && presetName !== 'selfie') {
+    const rawH = Number(sheetHeightPx);
+    const sheetHeightRatio = (Number.isFinite(rawH) && rawH > 0)
+      ? Math.max(0.18, Math.min(0.82, rawH / safeH))
+      : (mobile ? 0.48 : 0.36);
+    if (mobile) {
+      sheetShiftY = -Math.max(0.16, Math.min(0.68, 0.08 + sheetHeightRatio * 0.72));
+      sheetBackZ = Number((0.06 + sheetHeightRatio * 0.24).toFixed(3));
+    } else {
+      sheetShiftY = -Math.max(0.08, Math.min(0.32, 0.05 + sheetHeightRatio * 0.28));
+      sheetBackZ = Number((sheetHeightRatio * 0.10).toFixed(3));
+    }
+  }
+
+  if (presetName === 'closeup') {
+    return {
+      pos: new THREE.Vector3(0.03, mobile ? 1.37 : 1.36, (mobile ? 1.18 : 0.96) + sheetBackZ),
+      target: new THREE.Vector3(0.0, (mobile ? 1.23 : 1.25) + sheetShiftY, -0.17),
+      fov: mobile ? 48 : 37,
+    };
+  }
+  if (presetName === 'overview') {
+    return {
+      pos: new THREE.Vector3(mobile ? -1.84 : -1.92, mobile ? 2.08 : 1.98, (mobile ? 2.68 : 2.26) + sheetBackZ),
+      target: new THREE.Vector3(0.14, 1.05 + sheetShiftY, -0.68),
+      fov: mobile ? 54 : 47,
+    };
+  }
+  if (presetName === 'selfie') {
+    return {
+      pos: new THREE.Vector3(0.08, 1.35, mobile ? 1.04 : 0.76),
+      target: new THREE.Vector3(0.0, 1.21, -0.17),
+      fov: mobile ? 48 : 44,
+    };
+  }
+  return {
+    pos: new THREE.Vector3(0.04, mobile ? 1.38 : 1.36, (mobile ? 2.08 : 1.72) + sheetBackZ),
+    target: new THREE.Vector3(0.0, (mobile ? 1.15 : 1.16) + sheetShiftY, -0.17),
+    fov: mobile ? 52 : 41,
+  };
+}
+

@@ -20,6 +20,7 @@ export function buildSecondaryModalsMarkup() {
       <p class="text-xs text-amber-100/75 text-center leading-snug">
         Tap <strong>Download PNG</strong> below, or <strong>long-press the photo</strong> to save straight to your Camera Roll.
       </p>
+      <div id="selfie-save-status" role="status" aria-live="polite" class="hidden w-full px-3 py-1.5 rounded-xl bg-emerald-500/20 border border-emerald-300/35 text-xs font-medium text-emerald-100 text-center"></div>
       <div class="w-full grid grid-cols-3 gap-1.5">
         <button id="btn-retake-selfie" type="button" class="tap-btn py-2.5 rounded-xl bg-white/10 text-xs font-semibold text-amber-50">Retake</button>
         <button id="btn-preview-clean-frame" type="button" class="tap-btn py-2.5 rounded-xl bg-white/10 text-xs font-semibold text-amber-100">✨ Clean Frame</button>
@@ -186,11 +187,11 @@ export function buildSecondaryModalsMarkup() {
             <span class="text-xs font-semibold uppercase tracking-wider text-amber-100/70 block">Model Parameters</span>
             <div class="space-y-1">
               <div class="flex justify-between text-xs text-amber-100/80"><label for="ai-temp-slider">Temperature (Creativity)</label><span id="ai-temp-val" class="font-mono text-rose-200">0.85</span></div>
-              <input id="ai-temp-slider" type="range" min="0" max="1.5" step="0.05" value="0.85" class="w-full" />
+              <input id="ai-temp-slider" type="range" min="0" max="1.5" step="0.05" value="0.85" data-default="0.85" title="Double-tap to reset to 0.85" class="w-full" />
             </div>
             <div class="space-y-1">
               <div class="flex justify-between text-xs text-amber-100/80"><label for="ai-tokens-slider">Max Output Tokens</label><span id="ai-tokens-val" class="font-mono text-rose-200">600</span></div>
-              <input id="ai-tokens-slider" type="range" min="256" max="2048" step="64" value="600" class="w-full" />
+              <input id="ai-tokens-slider" type="range" min="256" max="2048" step="64" value="600" data-default="600" title="Double-tap to reset to 600" class="w-full" />
             </div>
             <div class="space-y-1 pt-1">
               <span class="text-xs text-amber-100/80 block">Prompt Mode (Compact ~180t [tag] for 1B–3B local LLMs)</span>
@@ -237,7 +238,7 @@ export function buildSecondaryModalsMarkup() {
               <label for="slider-music-vol">Music Volume</label>
               <span id="val-music-vol" class="font-mono text-rose-200">85%</span>
             </div>
-            <input id="slider-music-vol" type="range" min="0" max="1" step="0.05" value="0.85" class="w-full" />
+            <input id="slider-music-vol" type="range" min="0" max="1" step="0.05" value="0.85" data-default="0.85" title="Double-tap to reset to 85%" class="w-full" />
           </div>
 
           <div class="space-y-1.5">
@@ -259,7 +260,7 @@ export function buildSecondaryModalsMarkup() {
                 <span id="val-rain-vol" class="font-mono text-rose-200">70%</span>
               </div>
             </div>
-            <input id="slider-rain-vol" type="range" min="0" max="1" step="0.05" value="0.70" class="w-full" />
+            <input id="slider-rain-vol" type="range" min="0" max="1" step="0.05" value="0.70" data-default="0.70" title="Double-tap to reset to 70%" class="w-full" />
           </div>
 
           <div class="space-y-1 pt-2 border-t border-white/10">
@@ -270,7 +271,7 @@ export function buildSecondaryModalsMarkup() {
                 <span id="val-mixer-voice-vol" class="font-mono text-rose-200">50%</span>
               </div>
             </div>
-            <input id="slider-mixer-voice-vol" type="range" min="0.1" max="1" step="0.05" value="0.50" class="w-full" />
+            <input id="slider-mixer-voice-vol" type="range" min="0.1" max="1" step="0.05" value="0.50" data-default="0.50" title="Double-tap to reset to 50%" class="w-full" />
           </div>
 
           <div class="space-y-1 pt-2 border-t border-white/10">
@@ -278,7 +279,7 @@ export function buildSecondaryModalsMarkup() {
               <label for="slider-foley-vol">Desk Foley &amp; SFX</label>
               <span id="val-foley-vol" class="font-mono text-rose-200">75%</span>
             </div>
-            <input id="slider-foley-vol" type="range" min="0" max="1" step="0.05" value="0.75" class="w-full" />
+            <input id="slider-foley-vol" type="range" min="0" max="1" step="0.05" value="0.75" data-default="0.75" title="Double-tap to reset to 75%" class="w-full" />
           </div>
         </div>
 
@@ -314,12 +315,15 @@ export function buildSecondaryModalsMarkup() {
           </button>
 
           <div class="pt-2 border-t border-white/10 space-y-1.5">
-            <span class="text-xs font-semibold uppercase tracking-wider text-amber-100/70 block">Desktop Keyboard Controls</span>
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-semibold uppercase tracking-wider text-amber-100/70">Desktop Keyboard Controls</span>
+              <button id="btn-open-quick-guide-settings" type="button" class="tap-btn px-2.5 py-1 rounded-full bg-rose-500/25 border border-rose-300/40 text-xs font-semibold text-rose-100">? Quick Guide</button>
+            </div>
             <div class="shortcut-grid text-xs text-amber-100/80">
-              <div class="bg-black/20 rounded-xl px-2.5 py-1.5"><span class="font-mono text-rose-200">WASD / Arrows</span> Orbit &amp; Zoom</div>
-              <div class="bg-black/20 rounded-xl px-2.5 py-1.5"><span class="font-mono text-rose-200">1 / 2 / 3</span> Camera Presets</div>
-              <div class="bg-black/20 rounded-xl px-2.5 py-1.5"><span class="font-mono text-rose-200">R</span> Reset Camera</div>
-              <div class="bg-black/20 rounded-xl px-2.5 py-1.5"><span class="font-mono text-rose-200">M / H / Esc</span> Audio / HUD / Close</div>
+              <div class="bg-black/20 rounded-xl px-2.5 py-1.5"><span class="font-mono text-rose-200">WASD / +/-</span> Orbit &amp; Zoom</div>
+              <div class="bg-black/20 rounded-xl px-2.5 py-1.5"><span class="font-mono text-rose-200">1 / 2 / 3 / R</span> Views &amp; Reset</div>
+              <div class="bg-black/20 rounded-xl px-2.5 py-1.5"><span class="font-mono text-rose-200">C / / / K / O</span> Panels &amp; Focus</div>
+              <div class="bg-black/20 rounded-xl px-2.5 py-1.5"><span class="font-mono text-rose-200">P / Space / ?</span> Selfie &amp; Guide</div>
             </div>
           </div>
         </div>
@@ -357,31 +361,6 @@ export function buildSecondaryModalsMarkup() {
             />
             <button type="submit" class="tap-btn shrink-0 px-3 py-2 rounded-xl bg-rose-500/35 border border-rose-300/45 text-xs font-semibold text-white">Add</button>
           </form>
-
-          <div class="rounded-2xl border border-amber-300/20 bg-white/[0.04] overflow-hidden">
-            <button id="btn-toggle-mood-inspector" type="button" aria-expanded="false" aria-controls="mood-inspector-panel" class="tap-btn w-full px-3 py-2.5 flex items-center justify-between gap-2 text-left">
-              <div class="min-w-0">
-                <div class="font-semibold text-amber-50">🎛️ Inspect Mood State</div>
-                <div id="mood-inspector-summary" class="text-xs text-amber-100/60 mt-0.5 truncate">8-Axis Plutchik vector &amp; personality archetype</div>
-              </div>
-              <span id="mood-inspector-chevron" class="text-amber-100/60 shrink-0" aria-hidden="true">▾</span>
-            </button>
-            <div id="mood-inspector-panel" class="hidden px-3 pb-3 pt-2 border-t border-white/10 space-y-2.5">
-              <div id="mood-inspector-vad" class="text-xs font-mono text-amber-100/75 bg-black/25 rounded-xl px-2.5 py-1.5">User VAD: V 0.00 · A 0.00 · C 0.00 · neutral</div>
-              <div id="mood-inspector-bars" class="space-y-1.5"></div>
-              <div class="space-y-1.5 pt-1 border-t border-white/10">
-                <div class="flex items-center justify-between gap-2">
-                  <span class="text-xs font-semibold uppercase tracking-wider text-amber-100/70">Personality Archetype</span>
-                  <button id="btn-reset-mood-baseline" type="button" class="tap-btn px-2 py-0.5 rounded-lg bg-white/10 border border-white/15 text-xs text-amber-50">↺ Reset Mood</button>
-                </div>
-                <div class="grid grid-cols-3 gap-1" role="group" aria-label="Personality archetype">
-                  <button type="button" data-archetype="cozy_study_buddy" class="archetype-btn tap-btn active py-1.5 px-1.5 rounded-xl border border-white/15 text-xs font-semibold">☕ Cozy Buddy</button>
-                  <button type="button" data-archetype="calm_counselor" class="archetype-btn tap-btn py-1.5 px-1.5 rounded-xl border border-white/15 text-xs font-semibold text-amber-100/75">🌿 Calm Guide</button>
-                  <button type="button" data-archetype="energetic_sidekick" class="archetype-btn tap-btn py-1.5 px-1.5 rounded-xl border border-white/15 text-xs font-semibold text-amber-100/75">⚡ Sidekick</button>
-                </div>
-              </div>
-            </div>
-          </div>
 
           <div class="space-y-1.5">
             <div class="flex items-center justify-between">
@@ -490,6 +469,96 @@ export function buildSecondaryModalsMarkup() {
         <p id="pack-export-hint" class="hidden w-full rounded-xl bg-amber-500/15 border border-amber-300/30 px-3 py-2 text-xs text-amber-100/90 leading-snug"></p>
         <button id="btn-run-pack-export" type="button" class="tap-btn w-full py-2.5 px-3 rounded-xl bg-emerald-500/30 border border-emerald-300/45 text-xs font-semibold text-emerald-50 shrink-0">📦 Export Portrait Pack</button>
       </div>
+    </div>
+  </div>
+
+  <!-- END-USER QUICK GUIDE & COMPANION STATUS MODAL (?) -->
+  <div id="quick-guide-modal" role="dialog" aria-modal="true" aria-labelledby="quick-guide-title" class="fixed inset-0 z-[58] hidden items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
+    <div class="glass-surface rounded-3xl w-full max-w-md max-h-[85dvh] flex flex-col overflow-hidden border border-amber-200/20">
+      <div class="px-4 py-3 border-b border-white/10 flex items-center justify-between gap-2 shrink-0">
+        <div class="min-w-0">
+          <h2 id="quick-guide-title" class="text-sm font-semibold text-amber-50 flex items-center gap-1.5 truncate">✨ Quick Guide &amp; Companions</h2>
+          <p id="quick-guide-status-meta" class="text-xs text-amber-100/65 truncate mt-0.5">Active companion status, touch props &amp; shortcuts</p>
+        </div>
+        <button id="btn-close-quick-guide" type="button" aria-label="Close Quick Guide" class="tap-btn shrink-0 w-8 h-8 rounded-full bg-white/10 text-xs text-white flex items-center justify-center">✕</button>
+      </div>
+      <div class="flex-1 overflow-y-auto custom-scroll p-4 space-y-3.5 text-xs">
+        <!-- (a) Active Companion Quick-Switcher -->
+        <div class="rounded-2xl border border-rose-300/25 bg-rose-500/[0.06] p-3 space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-semibold uppercase tracking-wider text-amber-100/80">Active Companion</span>
+            <button id="btn-quick-guide-open-character" type="button" class="tap-btn px-2.5 py-1 rounded-full bg-white/10 border border-white/15 text-xs font-semibold text-amber-50">👩🏻 Character Studio</button>
+          </div>
+          <div id="quick-guide-active-summary" class="text-xs text-amber-100/85 leading-snug">Alice • Warm • Red Turtleneck</div>
+          <div id="quick-guide-companions" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5" role="group" aria-label="Quick switch companion"></div>
+          <div class="rounded-xl border border-amber-300/20 bg-black/20 overflow-hidden">
+            <button id="btn-toggle-mood-inspector" type="button" aria-expanded="false" aria-controls="mood-inspector-panel" class="tap-btn w-full px-3 py-2 flex items-center justify-between gap-2 text-left">
+              <div class="min-w-0">
+                <div class="font-semibold text-amber-50">🎛️ Inspect Mood State</div>
+                <div id="mood-inspector-summary" class="text-xs text-amber-100/60 mt-0.5 truncate">8-Axis Plutchik vector &amp; personality archetype</div>
+              </div>
+              <span id="mood-inspector-chevron" class="text-amber-100/60 shrink-0" aria-hidden="true">▾</span>
+            </button>
+            <div id="mood-inspector-panel" class="hidden px-3 pb-3 pt-2 border-t border-white/10 space-y-2.5">
+              <div id="mood-inspector-vad" class="text-xs font-mono text-amber-100/75 bg-black/25 rounded-xl px-2.5 py-1.5">User VAD: V 0.00 · A 0.00 · C 0.00 · neutral</div>
+              <div id="mood-inspector-bars" class="space-y-1.5"></div>
+              <div class="space-y-1.5 pt-1 border-t border-white/10">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-xs font-semibold uppercase tracking-wider text-amber-100/70">Personality Archetype</span>
+                  <button id="btn-reset-mood-baseline" type="button" class="tap-btn px-2 py-0.5 rounded-lg bg-white/10 border border-white/15 text-xs text-amber-50">↺ Reset Mood</button>
+                </div>
+                <div class="grid grid-cols-3 gap-1" role="group" aria-label="Personality archetype">
+                  <button type="button" data-archetype="cozy_study_buddy" class="archetype-btn tap-btn active py-1.5 px-1.5 rounded-xl border border-white/15 text-xs font-semibold">☕ Cozy Buddy</button>
+                  <button type="button" data-archetype="calm_counselor" class="archetype-btn tap-btn py-1.5 px-1.5 rounded-xl border border-white/15 text-xs font-semibold text-amber-100/75">🌿 Calm Guide</button>
+                  <button type="button" data-archetype="energetic_sidekick" class="archetype-btn tap-btn py-1.5 px-1.5 rounded-xl border border-white/15 text-xs font-semibold text-amber-100/75">⚡ Sidekick</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- (b) Touch, Sheets & 3D Props -->
+        <div class="rounded-2xl border border-white/12 bg-white/[0.04] p-3 space-y-2">
+          <span class="text-xs font-semibold uppercase tracking-wider text-amber-100/80 block">Touch, 3D Props &amp; Resizable Sheets</span>
+          <ul class="space-y-1.5 text-amber-100/85 leading-snug">
+            <li>• <strong>Draggable Sheets:</strong> Drag the top capsule bar on <strong>Chat</strong>, <strong>Character</strong>, or <strong>Room</strong> (or tap it to cycle sizes in portrait &amp; landscape).</li>
+            <li>• <strong>Double-Tap Slider Reset:</strong> Double-tap (or double-click) any slider in Settings or Cutout Studio to snap it right back to its default value.</li>
+            <li>• <strong>3D Desk &amp; Wall Props:</strong> Tap <strong>Lamp</strong>, <strong>Fairy Lights</strong>, <strong>Warm Mug</strong> (steam puff), or <strong>Lo-Fi Radio</strong> directly in 3D.</li>
+            <li>• <strong>2-Tap Study Props:</strong> Tap <strong>Wall Clock / Calendar</strong> twice for Weekly Schedule, <strong>Laptop</strong> twice for Study Desk preview, or <strong>Notebook</strong> twice for Schedule &amp; Study Log.</li>
+          </ul>
+        </div>
+
+        <!-- (c) Desktop Keyboard Shortcuts -->
+        <div class="rounded-2xl border border-white/12 bg-white/[0.04] p-3 space-y-2">
+          <span class="text-xs font-semibold uppercase tracking-wider text-amber-100/80 block">Desktop Keyboard Shortcuts</span>
+          <div class="shortcut-grid text-xs text-amber-100/85">
+            <div class="bg-black/25 rounded-xl px-2.5 py-1.5"><span class="font-mono text-rose-200">WASD / Arrows</span> Orbit Camera</div>
+            <div class="bg-black/25 rounded-xl px-2.5 py-1.5"><span class="font-mono text-rose-200">+ / -</span> Zoom In / Out</div>
+            <div class="bg-black/25 rounded-xl px-2.5 py-1.5"><span class="font-mono text-rose-200">1 / 2 / 3</span> Desk / Close-Up / Room</div>
+            <div class="bg-black/25 rounded-xl px-2.5 py-1.5"><span class="font-mono text-rose-200">R</span> Reset Camera</div>
+            <div class="bg-black/25 rounded-xl px-2.5 py-1.5"><span class="font-mono text-rose-200">C / /</span> Chat / Focus Input</div>
+            <div class="bg-black/25 rounded-xl px-2.5 py-1.5"><span class="font-mono text-rose-200">K / O / ,</span> Character / Room / Settings</div>
+            <div class="bg-black/25 rounded-xl px-2.5 py-1.5"><span class="font-mono text-rose-200">P / Space</span> Selfie / Snap Photo</div>
+            <div class="bg-black/25 rounded-xl px-2.5 py-1.5"><span class="font-mono text-rose-200">L / F / N</span> Lamp / Fairy / Rain</div>
+            <div class="bg-black/25 rounded-xl px-2.5 py-1.5"><span class="font-mono text-rose-200">M / V</span> Music / Companion Voice</div>
+            <div class="bg-black/25 rounded-xl px-2.5 py-1.5"><span class="font-mono text-rose-200">H / ? / Esc</span> Telemetry / Guide / Close</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 2-TAP STUDY PROP PREVIEW MODAL (Laptop Study Desk & Notebook Study Log Hook) -->
+  <div id="study-prop-modal" role="dialog" aria-modal="true" aria-labelledby="study-prop-title" class="fixed inset-0 z-[56] hidden items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
+    <div class="glass-surface rounded-3xl w-full max-w-sm max-h-[85dvh] flex flex-col overflow-hidden border border-amber-200/25">
+      <div class="px-4 py-3 border-b border-white/10 flex items-center justify-between gap-2 shrink-0">
+        <div class="min-w-0">
+          <h2 id="study-prop-title" class="text-sm font-semibold text-amber-50 truncate">💻 Study Desk Preview</h2>
+          <p id="study-prop-subtitle" class="text-xs text-amber-100/65 truncate mt-0.5">Focus session &amp; study tools</p>
+        </div>
+        <button id="btn-close-study-prop" type="button" aria-label="Close study prop preview" class="tap-btn shrink-0 w-8 h-8 rounded-full bg-white/10 text-xs text-white flex items-center justify-center">✕</button>
+      </div>
+      <div id="study-prop-body" class="flex-1 overflow-y-auto custom-scroll p-4 space-y-3 text-xs text-amber-100/85"></div>
     </div>
   </div>
   `;

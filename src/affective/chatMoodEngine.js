@@ -371,7 +371,7 @@ export function buildFullSystemPrompt({
   const memorySection = memoryBlock ? `\n${memoryBlock}\n` : '';
   const customSection = customNote ? `\nUSER CUSTOM INSTRUCTIONS: ${customNote}\n` : '';
   const memoryRule = memoryEnabled
-    ? `MEMORY RULE: Include "new_memories" as an array of 0-2 concise enduring third-person facts ONLY if the user just shared a lasting personal detail (name, major/job, exams/goals, hobbies, favorites, pets, or meaningful life event) not already in your long-term memories. NEVER log fleeting turn meta-notes (e.g. "user greeted Alice", "user issued a challenge", "user asked a question"). Return [] for casual banter.`
+    ? `MEMORY RULE: Actively remember the user—whenever they share personal info not already saved (name/nickname, studies/major/work, hobbies/likes/dislikes, favorite food/drink/music/games, pets, projects/exams/deadlines, hometown/goals, or meaningful life updates), include 1-2 concise enduring third-person facts in "new_memories". NEVER log fleeting turn meta-notes (e.g. "user greeted Alice", "user asked a question"); return [] only for pure small-talk.`
     : `MEMORY RULE: Return "new_memories": [].`;
 
   return `You are ${name}, ${persona}.${timeLine}${roomLine}${moodGuidance}${memorySection}${customSection}

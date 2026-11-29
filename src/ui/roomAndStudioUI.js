@@ -98,7 +98,26 @@ export {
   setPendingVoiceSlotKey,
 };
 
-let lastTimeStationTapMs = 0;
+export function resolveTwoTapPropAction(tracker, propId, nowMs = performance.now(), windowMs = 5500) {
+  if (!tracker || typeof tracker !== 'object' || !propId) {
+    return { step: 1, propId: String(propId || ''), openModal: false };
+  }
+  const key = String(propId);
+  const lastMs = Number(tracker[key]) || 0;
+  const withinWindow = lastMs > 0 && (nowMs - lastMs) >= 0 && (nowMs - lastMs) <= windowMs;
+  if (withinWindow) {
+    tracker[key] = 0;
+    return { step: 2, propId: key, openModal: true };
+  }
+  tracker[key] = Number(nowMs) || 0;
+  return { step: 1, propId: key, openModal: false };
+}
+
+const twoTapPropTracker = {
+  laptop: 0,
+  notebook: 0,
+  time_calendar: 0,
+};
 
 export function syncAudioMixerUI() {
   if (typeof document === 'undefined') return;
@@ -479,12 +498,37 @@ export function handleInteractableTap(id) {
     toggleFairy();
   } else if (id === 'mug') {
     triggerMugAction();
-  } else if (id === 'laptop' || id === 'notebook') {
+  } else if (id === 'laptop') {
+    const res = resolveTwoTapPropAction(twoTapPropTracker, 'laptop', performance.now(), 5500);
+    if (res.openModal) {
+      armModalGhostClickGuard(450);
+      audioEngine.playClick(760);
+      hideSpeechBubble();
+      openStudyPropPreviewModal('laptop');
+      return;
+    }
     audioEngine.playClick(700);
     const mood = 'thinking';
     selectExpression(mood, { generateIfMissing: false, silent: true });
-    spawnEmotionParticles('sparkle', 4, new THREE.Vector3(0.0, 0.96, 0.34));
-    showSpeechBubble("Just wrapping up study notes! Open Room → Weekly Schedule anytime if you want to switch days.", mood);
+    spawnEmotionParticles('sparkle', 4, new THREE.Vector3(-0.46, 0.96, 0.30));
+    showSpeechBubble("Getting our study desk set up! Tap the laptop again for Study Desk preview.", mood, 6500);
+    showToast('💻 Tap laptop again for Study Desk preview');
+    if (state.voiceEnabled) audioEngine.playEmotionVoice(mood);
+  } else if (id === 'notebook') {
+    const res = resolveTwoTapPropAction(twoTapPropTracker, 'notebook', performance.now(), 5500);
+    if (res.openModal) {
+      armModalGhostClickGuard(450);
+      audioEngine.playClick(740);
+      hideSpeechBubble();
+      openStudyPropPreviewModal('notebook');
+      return;
+    }
+    audioEngine.playChime();
+    const mood = 'warm';
+    selectExpression(mood, { generateIfMissing: false, silent: true });
+    spawnEmotionParticles('sparkle', 4, new THREE.Vector3(0.11, 0.95, 0.38));
+    showSpeechBubble("Flipping through our study notes—tap the notebook again for Schedule & Study Log.", mood, 6500);
+    showToast('📓 Tap notebook again for Schedule & Study Log');
     if (state.voiceEnabled) audioEngine.playEmotionVoice(mood);
   } else if (id === 'radio') {
     toggleAmbientAudio();
@@ -492,20 +536,19 @@ export function handleInteractableTap(id) {
     const now = new Date();
     updateWallClockHands(now);
     updateWallCalendarTexture(now);
-    const nowMs = performance.now();
-    if (nowMs - lastTimeStationTapMs < 5500) {
-      lastTimeStationTapMs = 0;
+    const res = resolveTwoTapPropAction(twoTapPropTracker, 'time_calendar', performance.now(), 5500);
+    if (res.openModal) {
+      armModalGhostClickGuard(450);
       audioEngine.playClick(740);
       hideSpeechBubble();
       openScheduleModal(getCurrentScheduleSlot(now).tab);
       return;
     }
-    lastTimeStationTapMs = nowMs;
     const item = getScheduleItemForDate(now);
     const hrs = now.getHours();
     const mood = mapExprForMode(hrs >= 23 || hrs < 5 ? 'cozy' : (item.expr || 'happy'));
     selectExpression(mood, { generateIfMissing: false, silent: true });
-    spawnEmotionParticles('sparkle', 5, new THREE.Vector3(-0.33, 1.98, -2.48));
+    spawnEmotionParticles('sparkle', 5, new THREE.Vector3(-0.13, 1.98, -2.48));
     showSpeechBubble(buildTimeAndDateSpeechLine(now), mood, 9000);
     if (state.voiceEnabled) audioEngine.playEmotionVoice(mood);
     else audioEngine.playClockChime();
@@ -579,9 +622,11 @@ export function setActiveSheet(sheetName) {
       renderPlutchikWheelSVG();
       updateVoiceControlsUI();
       renderVoiceStudioUI();
+      appHooks.applySheetLayoutUI?.('face');
     } else if (next === 'room') {
       updateEngineControlsUI();
       syncAudioMixerUI();
+      appHooks.applySheetLayoutUI?.('room');
     }
   }
 
@@ -644,6 +689,11 @@ export function capture916Selfie() {
   if (dl) {
     dl.href = pngUrl;
     dl.download = `alice-selfie-9x16-${state.expression}-${ts}.png`;
+  }
+  const statusEl = document.getElementById('selfie-save-status');
+  if (statusEl) {
+    statusEl.textContent = '';
+    statusEl.classList.add('hidden');
   }
 
   const modal = document.getElementById('selfie-preview-modal');
@@ -806,3 +856,92 @@ export function renderScheduleTab(tab) {
     wrap.appendChild(btn);
   });
 }
+
+export function openStudyPropPreviewModal(propId = 'laptop', { guardMs = 450 } = {}) {
+  mountSecondaryModals();
+  armModalGhostClickGuard(guardMs);
+  const modal = document.getElementById('study-prop-modal');
+  const titleEl = document.getElementById('study-prop-title');
+  const subEl = document.getElementById('study-prop-subtitle');
+  const bodyEl = document.getElementById('study-prop-body');
+  if (!modal || !bodyEl) return;
+
+  const isNotebook = propId === 'notebook';
+  const prof = getActiveCharacterProfile();
+  const name = prof?.name || 'Alice';
+  const now = new Date();
+  const fmt = formatClockDisplay(now);
+  const item = getScheduleItemForDate(now);
+
+  if (titleEl) titleEl.textContent = isNotebook ? '📓 Schedule & Study Log' : '💻 Study Desk Preview';
+  if (subEl) {
+    subEl.textContent = isNotebook
+      ? `${fmt.dateText} • ${fmt.time12}`
+      : `Focus companion hook for ${name}`;
+  }
+
+  bodyEl.innerHTML = isNotebook
+    ? `
+      <div class="rounded-2xl border border-amber-300/25 bg-white/[0.04] p-3 space-y-1.5">
+        <div class="font-semibold text-amber-50">Current Study Slot: ${item.day}</div>
+        <div class="text-rose-200/90 font-medium">${item.vibe}</div>
+        <p class="text-amber-100/75 leading-snug">${item.desc}</p>
+      </div>
+      <div class="rounded-2xl border border-white/10 bg-black/20 p-3 space-y-1">
+        <div class="font-semibold text-amber-50">Saved Memories &amp; Study Notes</div>
+        <div class="text-amber-100/70">${state.memories.length} saved long-term memories for ${name}. Full VAD Mood Log &amp; Check-Ins arrive in Milestone 6.</div>
+      </div>
+      <div class="grid grid-cols-2 gap-2 pt-1">
+        <button id="btn-prop-open-schedule" type="button" class="tap-btn py-2 px-3 rounded-xl bg-rose-500/30 border border-rose-300/45 font-semibold text-white">📓 Weekly Schedule</button>
+        <button id="btn-prop-open-memory" type="button" class="tap-btn py-2 px-3 rounded-xl bg-white/[0.08] border border-white/15 font-semibold text-amber-50">🧠 Memory &amp; Notes</button>
+      </div>
+    `
+    : `
+      <div class="rounded-2xl border border-rose-300/25 bg-rose-500/[0.06] p-3 space-y-1.5">
+        <div class="font-semibold text-amber-50">🍅 Pomodoro &amp; Study Notes (Milestone 6 Ready)</div>
+        <p class="text-amber-100/80 leading-snug">Double-tapping the 3D laptop is wired as your quick Study Desk launcher for offline Pomodoro sprints, break reminders, and live desk notes with ${name}.</p>
+      </div>
+      <div class="grid grid-cols-2 gap-2 pt-1">
+        <button id="btn-prop-start-study-chat" type="button" class="tap-btn py-2 px-3 rounded-xl bg-rose-500/30 border border-rose-300/45 font-semibold text-white">💬 Study in Chat</button>
+        <button id="btn-prop-open-schedule" type="button" class="tap-btn py-2 px-3 rounded-xl bg-white/[0.08] border border-white/15 font-semibold text-amber-50">📓 Weekly Schedule</button>
+      </div>
+    `;
+
+  bodyEl.querySelector('#btn-prop-open-schedule')?.addEventListener('click', (e) => {
+    if (isModalGhostClickBlocked()) {
+      e.preventDefault();
+      return;
+    }
+    closeStudyPropPreviewModal();
+    openScheduleModal(getCurrentScheduleSlot().tab);
+  });
+  bodyEl.querySelector('#btn-prop-open-memory')?.addEventListener('click', (e) => {
+    if (isModalGhostClickBlocked()) {
+      e.preventDefault();
+      return;
+    }
+    closeStudyPropPreviewModal();
+    openSettingsModal('memory');
+  });
+  bodyEl.querySelector('#btn-prop-start-study-chat')?.addEventListener('click', (e) => {
+    if (isModalGhostClickBlocked()) {
+      e.preventDefault();
+      return;
+    }
+    closeStudyPropPreviewModal();
+    if (state.activeSheet !== 'chat') setActiveSheet('chat');
+    document.getElementById('chat-input')?.focus?.();
+  });
+
+  modal.classList.remove('hidden');
+  modal.classList.add('flex');
+}
+
+export function closeStudyPropPreviewModal() {
+  state.uiCooldownUntil = performance.now() + 350;
+  const modal = document.getElementById('study-prop-modal');
+  if (!modal) return;
+  modal.classList.add('hidden');
+  modal.classList.remove('flex');
+}
+

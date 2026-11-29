@@ -19,6 +19,7 @@ import {
   isSideBySideLandscape,
   isCompactLandscape,
   getLandscapeSheetWidthPx,
+  getPortraitSheetHeightPx,
 } from '../character/statePersistence.js';
 import { createStarterPortrait } from '../character/portraitPipeline.js';
 import { audioEngine } from '../audio/voiceAndLofiAudio.js';
@@ -33,7 +34,28 @@ import {
 import { createCurvedPortraitGeometry, createAlice25DMaterial } from '../shaders/alice25DShader.js';
 import { createGpuMugSteam, createGpuDustMotes, EmotionParticlePool } from '../shaders/atmosphereShaders.js';
 import { buildStudyRoomArchitecture } from './studyRoomArchitecture.js';
-import { MODE_PRESETS, KINETICS_PRESETS, KINETICS_BY_EXPR } from './roomPresets.js';
+import {
+  MODE_PRESETS,
+  KINETICS_PRESETS,
+  KINETICS_BY_EXPR,
+  EMOTION_KINETICS,
+  resolveEmotionKinetics,
+  computeResponsiveCameraPreset,
+} from './roomPresets.js';
+import {
+  updateWallClockHandsOnArch,
+  updateWallCalendarTextureOnArch,
+  syncLampButtonDOM,
+  syncFairyButtonDOM,
+  applyLampFairyRadioVisuals,
+  applyAliceRelightingAndHalo,
+  collectEngineTelemetryMetrics,
+  applyOrbitCameraNudge,
+  stepAliceMotionAndBreath,
+  applyImmediateAtmospherePreset,
+  applySkyShaftDustUniforms,
+  createInitialAtmosphereState,
+} from './scenePropsAndVisuals.js';
 import {
   createKeyboardOrbitState,
   setOrbitActionPressed,
@@ -42,7 +64,7 @@ import {
   stepKeyboardOrbitState,
 } from './keyboardOrbit.js';
 
-export { MODE_PRESETS, KINETICS_PRESETS, KINETICS_BY_EXPR, capture916SelfieFromComposer };
+export { MODE_PRESETS, KINETICS_PRESETS, KINETICS_BY_EXPR, EMOTION_KINETICS, capture916SelfieFromComposer };
 
 export const container = typeof document !== 'undefined' ? document.getElementById('canvas-container') : null;
 export const interactables = [];
@@ -73,31 +95,7 @@ let aliceRimHalo;
 const alicePortraitMatShim = { get map() { return aliceUniforms?.uTexCurr?.value || null; } };
 const alicePrevMatShim = { get map() { return aliceUniforms?.uTexPrev?.value || null; } };
 
-const liveAtm = {
-  weights: new THREE.Vector3(1, 0, 0),
-  rain: 1.0,
-  lampStrength: 1.0,
-  fairyStrength: 1.0,
-  radioGlow: 0.0,
-  exposure: 1.08,
-  bloom: 0.30,
-  vignette: 0.13,
-  bgColor: new THREE.Color(0x100c14),
-  fogColor: new THREE.Color(0x130e18),
-  fogDensity: 0.055,
-  shaftColor: new THREE.Color(0x7a98f5),
-  shaftOp: 0.048,
-  dustColor: new THREE.Color(0xd8e2ff),
-  dustOp: 0.16,
-};
-
-const targetAtm = {
-  mode: 'evening',
-  lampTarget: 1.0,
-  fairyTarget: 1.0,
-  radioTarget: 0.0,
-};
-
+const { liveAtm, targetAtm } = createInitialAtmosphereState();
 const _tBg = new THREE.Color();
 const _tFog = new THREE.Color();
 const _tAmb = new THREE.Color();
@@ -108,8 +106,6 @@ const _tWin = new THREE.Color();
 const _tShaft = new THREE.Color();
 const _tDust = new THREE.Color();
 const _tRainSlate = new THREE.Color();
-const _aliceAmb = new THREE.Color();
-const _aliceWin = new THREE.Color();
 
 export const camAnim = {
   active: false,
@@ -123,7 +119,7 @@ export const camAnim = {
 };
 
 export function getEmotionKinetics(exprKey) {
-  return KINETICS_BY_EXPR[exprKey || state.expression] || KINETICS_PRESETS.default;
+  return resolveEmotionKinetics(exprKey, state.expression);
 }
 
 function registerInteractable(obj, id) {
@@ -132,17 +128,11 @@ function registerInteractable(obj, id) {
 }
 
 export function updateWallClockHands(now = new Date()) {
-  if (!arch?.wallClockHourPivot || !arch?.wallClockMinutePivot || !arch?.wallClockSecondPivot) return;
-  const secs = now.getSeconds() + (state.reducedMotion ? 0 : now.getMilliseconds() / 1000);
-  const mins = now.getMinutes() + secs / 60;
-  const hrs = (now.getHours() % 12) + mins / 60;
-  arch.wallClockSecondPivot.rotation.z = -(secs / 60) * Math.PI * 2;
-  arch.wallClockMinutePivot.rotation.z = -(mins / 60) * Math.PI * 2;
-  arch.wallClockHourPivot.rotation.z = -(hrs / 12) * Math.PI * 2;
+  updateWallClockHandsOnArch(arch, state.reducedMotion, now);
 }
 
 export function updateWallCalendarTexture(now = new Date(), force = false) {
-  arch?.liveCalendar?.update?.(now, force);
+  updateWallCalendarTextureOnArch(arch, now, force);
 }
 
 export function syncLayoutOrientationClass() {
@@ -162,6 +152,7 @@ export function syncLayoutOrientationClass() {
     );
     if (!sideBySide && document.body.style) {
       document.body.style.removeProperty('--chat-side-width');
+      document.body.style.removeProperty('--active-side-width');
     }
   }
   return sideBySide;
@@ -172,84 +163,17 @@ export function syncLayoutOrientationClass() {
  * side-by-side landscape (PC desktop, tablet landscape, and compact mobile landscape).
  */
 export function getResponsiveCameraPreset(presetName, sheetOpen = !!state.activeSheet) {
-  const mobile = isPortraitViewport();
-  const sideBySide = isSideBySideLandscape();
-
-  if (sideBySide) {
-    const compact = isCompactLandscape();
-    const winW = Math.max(1, window.innerWidth);
-    const aspect = winW / Math.max(1, window.innerHeight);
-    const sheetRatio = getLandscapeSheetWidthPx() / winW;
-    const computeShiftX = (dist, fovDeg, weight = 0.90) => {
-      if (!sheetOpen || presetName === 'selfie') return 0;
-      const halfH = dist * Math.tan((fovDeg * Math.PI) / 360);
-      return sheetRatio * weight * (halfH * aspect);
-    };
-
-    if (presetName === 'closeup') {
-      const fov = compact ? 42 : 38;
-      const zPos = compact ? 1.05 : 0.94;
-      const shiftX = computeShiftX(zPos + 0.25, fov, 0.90);
-      return {
-        pos: new THREE.Vector3(0.03 + shiftX, compact ? 1.34 : 1.35, zPos),
-        target: new THREE.Vector3(shiftX, 1.24, -0.25),
-        fov,
-      };
-    }
-    if (presetName === 'overview') {
-      const shiftX = sheetOpen ? Math.max(0.32, Math.min(0.68, sheetRatio * 1.25)) : 0;
-      return {
-        pos: new THREE.Vector3((compact ? -1.85 : -1.92) + shiftX * 0.72, 2.02, compact ? 2.38 : 2.28),
-        target: new THREE.Vector3(0.15 + shiftX, compact ? 1.08 : 1.05, -0.74),
-        fov: 48,
-      };
-    }
-    if (presetName === 'selfie') {
-      return {
-        pos: new THREE.Vector3(0.10, 1.36, compact ? 0.88 : 0.72),
-        target: new THREE.Vector3(0.0, 1.22, -0.25),
-        fov: compact ? 46 : 45,
-      };
-    }
-    const fov = compact ? 44 : 42;
-    const zPos = compact ? 1.82 : 1.76;
-    const shiftX = computeShiftX(zPos + 0.22, fov, 0.88);
-    return {
-      pos: new THREE.Vector3(0.04 + shiftX, compact ? 1.36 : 1.38, zPos),
-      target: new THREE.Vector3(shiftX, compact ? 1.19 : 1.16, -0.22),
-      fov,
-    };
-  }
-
-  const sheetShiftY = (sheetOpen && presetName !== 'selfie') ? (mobile ? -0.34 : -0.14) : 0;
-  const sheetBackZ = (sheetOpen && presetName !== 'selfie' && mobile) ? 0.16 : 0;
-
-  if (presetName === 'closeup') {
-    return {
-      pos: new THREE.Vector3(0.03, mobile ? 1.38 : 1.35, (mobile ? 1.24 : 0.94) + sheetBackZ),
-      target: new THREE.Vector3(0.0, (mobile ? 1.22 : 1.24) + sheetShiftY, -0.25),
-      fov: mobile ? 50 : 38,
-    };
-  }
-  if (presetName === 'overview') {
-    return {
-      pos: new THREE.Vector3(mobile ? -1.85 : -1.92, mobile ? 2.15 : 2.02, (mobile ? 2.75 : 2.28) + sheetBackZ),
-      target: new THREE.Vector3(0.15, 1.05 + sheetShiftY, -0.75),
-      fov: mobile ? 56 : 48,
-    };
-  }
-  if (presetName === 'selfie') {
-    return {
-      pos: new THREE.Vector3(0.10, 1.36, mobile ? 1.08 : 0.72),
-      target: new THREE.Vector3(0.0, 1.22, -0.25),
-      fov: mobile ? 50 : 45,
-    };
-  }
-  return {
-    pos: new THREE.Vector3(0.04, mobile ? 1.42 : 1.38, (mobile ? 2.18 : 1.76) + sheetBackZ),
-    target: new THREE.Vector3(0.0, (mobile ? 1.15 : 1.16) + sheetShiftY, -0.22),
-    fov: mobile ? 54 : 42,
-  };
+  return computeResponsiveCameraPreset({
+    presetName,
+    sheetOpen,
+    mobile: isPortraitViewport(),
+    sideBySide: isSideBySideLandscape(),
+    compact: isCompactLandscape(),
+    winW: window.innerWidth,
+    winH: window.innerHeight,
+    sheetWidthPx: getLandscapeSheetWidthPx(),
+    sheetHeightPx: getPortraitSheetHeightPx(),
+  });
 }
 
 export function transitionCamera(presetName = state.cameraPreset, immediate = false) {
@@ -359,82 +283,26 @@ function _applySmoothedAtmosphere(t, blendDt) {
   arch.windowFillLight.intensity = expDamp(arch.windowFillLight.intensity, m.winInt * rainWinDim, rate, blendDt);
   arch.laptopScreenLight.intensity = expDamp(arch.laptopScreenLight.intensity, m.laptopInt, rate, blendDt);
 
-  // Desk lamp + shade glow (warm spotlight angled inward onto workspace; subtly richer on rainy days)
-  const lampScale = liveAtm.weights.x * 1.0 + liveAtm.weights.y * (0.35 + dayRain * 0.28) + liveAtm.weights.z * (0.55 + dayRain * 0.22);
-  arch.deskLampSpotLight.intensity = 6.2 * lampScale * liveAtm.lampStrength;
-  arch.deskLampBounce.intensity = 1.55 * lampScale * liveAtm.lampStrength;
-  arch.deskBulbMat.emissiveIntensity = 0.08 + 3.4 * liveAtm.lampStrength;
-  arch.shadeInnerMat.emissiveIntensity = 0.04 + 0.90 * liveAtm.lampStrength;
-  arch.deskLampGlowSprite.visible = liveAtm.lampStrength > 0.02;
-  arch.deskLampGlowSprite.material.opacity = 0.55 * liveAtm.lampStrength * (0.55 + 0.45 * liveAtm.weights.x + dayRain * 0.22);
-
-  // Fairy lights + twinkle
-  const fairyScale = liveAtm.weights.x * 1.0 + liveAtm.weights.y * 0.28 + liveAtm.weights.z * 0.65;
-  arch.fairyLightPoint.intensity = 1.22 * fairyScale * liveAtm.fairyStrength;
-  arch.fairyBulbs.forEach((b) => {
-    const tw = state.reducedMotion ? 1.0 : (0.76 + 0.24 * Math.sin(t * 2.3 + b.phase));
-    b.mat.emissiveIntensity = 0.05 + (2.7 * fairyScale * tw) * liveAtm.fairyStrength;
-    b.halo.visible = liveAtm.fairyStrength > 0.02;
-    b.halo.material.opacity = 0.58 * fairyScale * tw * liveAtm.fairyStrength;
+  applyLampFairyRadioVisuals({ arch, liveAtm, dayRain, t, reducedMotion: state.reducedMotion });
+  applySkyShaftDustUniforms({
+    arch,
+    liveAtm,
+    modePreset: m,
+    dayRain,
+    alpha,
+    rate,
+    blendDt,
+    t,
+    reducedMotion: state.reducedMotion,
+    gpuDust,
+    renderer,
+    expDamp,
+    tmpShaft: _tShaft,
+    tmpDust: _tDust,
   });
 
-  // Vintage Radio pulsing dial
-  const rPulse = state.reducedMotion ? 1.0 : (0.84 + 0.16 * Math.sin(t * 3.1));
-  arch.radioDialMat.emissiveIntensity = 0.28 + liveAtm.radioGlow * 1.95 * rPulse;
-  arch.radioGlowLight.intensity = liveAtm.radioGlow * 1.28 * rPulse;
-
-  // 10/10 Window Sky + Rain-on-Glass uniforms
-  arch.windowSky.uniforms.uTime.value = state.reducedMotion ? 0 : t;
-  arch.windowSky.uniforms.uModeWeights.value.copy(liveAtm.weights);
-  arch.windowSky.uniforms.uLampStrength.value = liveAtm.lampStrength;
-  arch.windowSky.uniforms.uRainStrength.value = liveAtm.rain;
-
-  // Volumetric Sun Shafts + Dust Motes (softened gracefully during overcast rain)
-  liveAtm.shaftColor.lerp(_tShaft.setHex(m.shaftHex), alpha);
-  liveAtm.shaftOp = expDamp(liveAtm.shaftOp, m.shaftOp * (1.0 - liveAtm.rain * 0.72), rate, blendDt);
-  arch.sunShafts.uniforms.uTime.value = state.reducedMotion ? 0 : t;
-  arch.sunShafts.uniforms.uColor.value.copy(liveAtm.shaftColor);
-  arch.sunShafts.uniforms.uOpacity.value = liveAtm.shaftOp;
-
-  liveAtm.dustColor.lerp(_tDust.setHex(m.dustHex), alpha);
-  liveAtm.dustOp = expDamp(liveAtm.dustOp, m.dustOp * (1.0 - dayRain * 0.35), rate, blendDt);
-  if (gpuDust) {
-    gpuDust.uniforms.uTime.value = state.reducedMotion ? 0 : t;
-    gpuDust.uniforms.uColor.value.copy(liveAtm.dustColor);
-    gpuDust.uniforms.uOpacity.value = liveAtm.dustOp;
-    gpuDust.uniforms.uPixelRatio.value = renderer.getPixelRatio();
-  }
-
   // Single-Mesh 2.5D Alice Positional Environmental Relighting
-  const eveW = liveAtm.weights.x;
-  const mornW = liveAtm.weights.y;
-  const wkW = liveAtm.weights.z;
-  const eveDarkFactor = 0.48 + 0.34 * liveAtm.lampStrength + 0.16 * liveAtm.fairyStrength;
-  const dayRainTint = 1.0 - dayRain * 0.14;
-  _aliceAmb.setRGB(
-    (eveW * (0.76 * eveDarkFactor) + mornW * 0.94 + wkW * 0.88) * dayRainTint,
-    (eveW * (0.68 * eveDarkFactor) + mornW * 0.95 + wkW * 0.77) * (1.0 - dayRain * 0.10),
-    (eveW * (0.70 * eveDarkFactor + (1 - liveAtm.lampStrength) * 0.14) + mornW * 0.98 + wkW * 0.68) * (1.0 - dayRain * 0.04),
-  );
-  _aliceWin.setRGB(
-    eveW * 0.48 + mornW * (0.92 - dayRain * 0.18) + wkW * (1.15 - dayRain * 0.25),
-    eveW * 0.62 + mornW * (0.98 - dayRain * 0.12) + wkW * (0.78 - dayRain * 0.12),
-    eveW * 1.05 + mornW * 1.08 + wkW * (0.52 + dayRain * 0.22),
-  );
-  aliceUniforms.uAmbientColor.value.copy(_aliceAmb);
-  aliceUniforms.uWindowColor.value.copy(_aliceWin);
-  aliceUniforms.uLampStrength.value = liveAtm.lampStrength * (eveW * 1.0 + mornW * (0.25 + dayRain * 0.30) + wkW * (0.50 + dayRain * 0.22));
-  aliceUniforms.uFairyStrength.value = liveAtm.fairyStrength * (eveW * 1.0 + mornW * 0.15 + wkW * 0.45);
-  aliceUniforms.uWindowStrength.value = (eveW * 0.45 + mornW * 0.85 + wkW * 0.95) * (1.0 - dayRain * 0.20);
-  aliceUniforms.uLaptopStrength.value = eveW * 0.72 + mornW * 0.15 + wkW * 0.28;
-
-  if (aliceRimHalo) {
-    const haloHex = eveW > 0.5
-      ? (liveAtm.lampStrength > 0.5 ? 0xffb86c : liveAtm.fairyStrength > 0.5 ? 0xffd088 : 0x7a96d6)
-      : (mornW > 0.5 ? 0xdbeeff : 0xffbd75);
-    aliceRimHalo.material.color.setHex(haloHex);
-    aliceRimHalo.material.opacity = eveW * (0.14 + 0.10 * liveAtm.lampStrength) + mornW * 0.14 + wkW * 0.22;
-  }
+  applyAliceRelightingAndHalo({ aliceUniforms, aliceRimHalo, liveAtm, dayRain });
 
   liveAtm.exposure = expDamp(liveAtm.exposure, m.exposure, rate, blendDt);
   liveAtm.bloom = expDamp(liveAtm.bloom, m.bloom, rate, blendDt);
@@ -455,21 +323,7 @@ export function syncLightAndAtmosphereTargets(immediate = false) {
 
   if (immediate) {
     const m = MODE_PRESETS[targetAtm.mode] || MODE_PRESETS.evening;
-    liveAtm.weights.copy(m.weights);
-    liveAtm.rain = _resolveTargetRain(m);
-    liveAtm.lampStrength = targetAtm.lampTarget;
-    liveAtm.fairyStrength = targetAtm.fairyTarget;
-    liveAtm.radioGlow = targetAtm.radioTarget;
-    liveAtm.exposure = m.exposure;
-    liveAtm.bloom = m.bloom;
-    liveAtm.vignette = m.vignette;
-    liveAtm.bgColor.setHex(m.bgHex);
-    liveAtm.fogColor.setHex(m.fogHex);
-    liveAtm.fogDensity = m.fogDensity;
-    liveAtm.shaftColor.setHex(m.shaftHex);
-    liveAtm.shaftOp = m.shaftOp;
-    liveAtm.dustColor.setHex(m.dustHex);
-    liveAtm.dustOp = m.dustOp;
+    applyImmediateAtmospherePreset(liveAtm, targetAtm, m, _resolveTargetRain(m));
     _applySmoothedAtmosphere(0, 1.0);
   }
   _bakeStaticShadows();
@@ -544,8 +398,8 @@ export function initThree() {
   controls.enablePan = false;
   controls.minDistance = 0.78;
   controls.maxDistance = 3.55;
-  controls.minPolarAngle = Math.PI * 0.22;
-  controls.maxPolarAngle = Math.PI * 0.56;
+  controls.minPolarAngle = Math.PI * 0.24;
+  controls.maxPolarAngle = Math.PI * 0.54;
   controls.minAzimuthAngle = -Math.PI * 0.42;
   controls.maxAzimuthAngle = Math.PI * 0.42;
   controls.touches = {
@@ -568,9 +422,9 @@ export function initThree() {
     mobile: survival.isMobile,
   });
 
-  // Single-Mesh 2.5D Alice Portrait (ZERO Depth Warping!)
+  // Single-Mesh 2.5D Alice Portrait (ZERO Depth Warping; tucked naturally behind walnut desktop y=0.752, z=0.34)
   alicePivotGroup = new THREE.Group();
-  alicePivotGroup.position.set(0, 0.72 + (state.verticalOffset || 0), -0.25);
+  alicePivotGroup.position.set(0, 0.69 + (state.verticalOffset || 0), -0.17);
   scene.add(alicePivotGroup);
 
   aliceMotionGroup = new THREE.Group();
@@ -646,7 +500,7 @@ export function rebuildAliceGeometry() {
   const geo = createCurvedPortraitGeometry(state.portraitAspect, state.portraitScale || 1.0, state.curveDepth ?? 0.08);
   alicePortraitMesh.geometry.dispose();
   alicePortraitMesh.geometry = geo;
-  alicePivotGroup.position.set(0, 0.72 + (state.verticalOffset || 0), -0.25);
+  alicePivotGroup.position.set(0, 0.69 + (state.verticalOffset || 0), -0.17);
 }
 
 /**
@@ -752,24 +606,12 @@ export function spawnEmotionParticles(type = 'sparkle', count = 5, origin) {
 export function updateLampVisuals() {
   targetAtm.lampTarget = state.lampOn ? 1.0 : 0.0;
   _bakeStaticShadows();
-  const btn = document.getElementById('room-toggle-lamp');
-  if (btn) {
-    btn.classList.toggle('active', state.lampOn);
-    btn.setAttribute('aria-pressed', String(state.lampOn));
-  }
-  const lbl = document.getElementById('room-lamp-state');
-  if (lbl) lbl.textContent = state.lampOn ? 'ON' : 'OFF';
+  syncLampButtonDOM(state.lampOn);
 }
 
 export function updateFairyVisuals() {
   targetAtm.fairyTarget = state.fairyOn ? 1.0 : 0.0;
-  const btn = document.getElementById('room-toggle-fairy');
-  if (btn) {
-    btn.classList.toggle('active', state.fairyOn);
-    btn.setAttribute('aria-pressed', String(state.fairyOn));
-  }
-  const lbl = document.getElementById('room-fairy-state');
-  if (lbl) lbl.textContent = state.fairyOn ? 'ON' : 'OFF';
+  syncFairyButtonDOM(state.fairyOn);
 }
 
 export function setRadioLightVisuals(playing) {
@@ -881,21 +723,7 @@ export function setGraphicsQuality(preset = 'auto') {
 }
 
 function _collectTelemetryMetrics() {
-  const dw = renderer?.domElement?.width || Math.round((window.innerWidth || 1) * (renderer?.getPixelRatio?.() || 1));
-  const dh = renderer?.domElement?.height || Math.round((window.innerHeight || 1) * (renderer?.getPixelRatio?.() || 1));
-  const mem = renderer?.info?.memory || {};
-  return {
-    sceneDrawCalls: composer?.lastSceneDrawCalls || 0,
-    msaaSamples: composer ? (composer.isBypassingHDR() ? 0 : composer.msaaSamples) : 0,
-    cacheSize: portraitCacheManager.getVramCount(),
-    cacheMax: portraitCacheManager.getCapacity(),
-    generatedCount: portraitCacheManager.getGeneratedCount(),
-    bypassHDR: composer ? composer.isBypassingHDR() : Boolean(state.bypassHDR),
-    renderWidth: dw,
-    renderHeight: dh,
-    gpuTextures: Number(mem.textures) || 0,
-    gpuGeometries: Number(mem.geometries) || 0,
-  };
+  return collectEngineTelemetryMetrics({ renderer, composer, portraitCacheManager, state });
 }
 
 export function setTelemetryHudVisible(visible) {
@@ -910,30 +738,9 @@ export function setTelemetryHudVisible(visible) {
 }
 
 export function nudgeOrbitCamera({ dAzimuth = 0, dPolar = 0, dZoom = 0 } = {}) {
-  if (!camera || !controls) return false;
-  camAnim.active = false;
-  const offset = camera.position.clone().sub(controls.target);
-  const spherical = new THREE.Spherical().setFromVector3(offset);
-  spherical.theta = THREE.MathUtils.clamp(
-    spherical.theta + (Number(dAzimuth) || 0),
-    controls.minAzimuthAngle ?? -Math.PI * 0.42,
-    controls.maxAzimuthAngle ?? Math.PI * 0.42,
-  );
-  spherical.phi = THREE.MathUtils.clamp(
-    spherical.phi + (Number(dPolar) || 0),
-    controls.minPolarAngle ?? Math.PI * 0.22,
-    controls.maxPolarAngle ?? Math.PI * 0.56,
-  );
-  spherical.radius = THREE.MathUtils.clamp(
-    spherical.radius * (1 + (Number(dZoom) || 0)),
-    controls.minDistance ?? 0.78,
-    controls.maxDistance ?? 3.55,
-  );
-  offset.setFromSpherical(spherical);
-  camera.position.copy(controls.target).add(offset);
-  controls.update();
-  markActiveInteraction();
-  return true;
+  const moved = applyOrbitCameraNudge({ camera, controls, camAnim, dAzimuth, dPolar, dZoom });
+  if (moved) markActiveInteraction();
+  return moved;
 }
 
 export function resetCameraToDefault() {
@@ -1084,78 +891,29 @@ export function animate(nowMs = performance.now()) {
   }
 
   // 4. 2.5D Alice Cylindrical Y-Axis Billboarding, Breathing & Spring Bounce
-  if (alicePivotGroup && aliceMotionGroup && aliceUniforms) {
-    const dx = camera.position.x - alicePivotGroup.position.x;
-    const dz = camera.position.z - alicePivotGroup.position.z;
-    const camAngleY = Math.atan2(dx, dz);
+  stepAliceMotionAndBreath({
+    alicePivotGroup,
+    aliceMotionGroup,
+    aliceUniforms,
+    aliceRimHalo,
+    arch,
+    camera,
+    state,
+    kin: getEmotionKinetics(state.expression),
+    t,
+    dt,
+    expDamp,
+  });
 
-    const targetY = (state.trackingMode === 'follow' || state.cameraPreset === 'selfie')
-      ? camAngleY + (state.reducedMotion ? 0 : state.pointer.x * 0.045)
-      : THREE.MathUtils.clamp(camAngleY * 0.30, -0.34, 0.34) + (state.reducedMotion ? 0 : state.pointer.x * 0.03);
-
-    const diff = Math.atan2(Math.sin(targetY - alicePivotGroup.rotation.y), Math.cos(targetY - alicePivotGroup.rotation.y));
-    alicePivotGroup.rotation.y += diff * (state.reducedMotion ? 1 : (1 - Math.exp(-dt * 7.5)));
-
-    const kin = getEmotionKinetics(state.expression);
-    if (state.reducedMotion) {
-      aliceUniforms.uBreathAmp.value = 0;
-      aliceMotionGroup.scale.set(1, 1, 1);
-      aliceMotionGroup.position.set(0, 0, 0);
-      aliceMotionGroup.rotation.z = 0;
-      state.aliceAnim.bounceTime = 0;
-      state.aliceAnim.shakeTime = 0;
-      state.aliceAnim.glowBoost = 0;
-    } else {
-      aliceUniforms.uBreathPhase.value = t * kin.breathRate;
-      aliceUniforms.uBreathAmp.value = kin.breathAmp;
-
-      let sy = 1.0 + Math.sin(t * kin.breathRate) * (kin.breathAmp * 0.45);
-      let sx = 1.0 - Math.sin(t * kin.breathRate) * (kin.breathAmp * 0.16);
-      let py = kin.droopY;
-      let px = 0.0;
-      let rz = Math.sin(t * 0.95) * kin.swayAmp;
-
-      if (state.aliceAnim.bounceTime > 0) {
-        state.aliceAnim.bounceTime = Math.max(0, state.aliceAnim.bounceTime - dt * 1.85);
-        const env = Math.sin(state.aliceAnim.bounceTime * Math.PI);
-        const hop = Math.sin(state.aliceAnim.bounceTime * Math.PI * 2) * env;
-        py += Math.max(0, hop) * kin.hop;
-        sy += env * 0.028;
-        sx += env * 0.015;
-        rz += state.aliceAnim.tiltImpulse * env;
-      }
-      if (state.aliceAnim.shakeTime > 0 || kin.shake >= 0.010) {
-        state.aliceAnim.shakeTime = Math.max(0, state.aliceAnim.shakeTime - dt * 1.25);
-        const amp = kin.shake * (0.45 + 0.55 * state.aliceAnim.shakeTime);
-        px = Math.sin(t * 42.0) * amp;
-        rz += Math.cos(t * 36.0) * amp * 1.4;
-      }
-      aliceMotionGroup.scale.set(sx, sy, 1.0);
-      aliceMotionGroup.position.x = expDamp(aliceMotionGroup.position.x, px, 18, dt);
-      aliceMotionGroup.position.y = expDamp(aliceMotionGroup.position.y, py, 10, dt);
-      aliceMotionGroup.rotation.z = expDamp(aliceMotionGroup.rotation.z, rz, 8, dt);
-
-      if (state.aliceAnim.glowBoost > 0) {
-        state.aliceAnim.glowBoost = Math.max(0, state.aliceAnim.glowBoost - dt * 1.25);
-        aliceUniforms.uGlowBoost.value = state.aliceAnim.glowBoost;
-        aliceRimHalo.scale.setScalar(1.05 + state.aliceAnim.glowBoost * 0.22);
-      } else {
-        aliceUniforms.uGlowBoost.value = 0;
-      }
-
-      if (arch?.pothosFoliage) {
-        arch.pothosFoliage.rotation.z = Math.sin(t * 1.15) * 0.028;
-        arch.pothosFoliage.rotation.x = Math.cos(t * 0.85) * 0.018;
-      }
-    }
-  }
-
-  // 5. Stateless GPU Mug Steam + Emotion Particle Pool
+  // 5. Pre-Allocated Zero-GC Sprite Mug Steam + Emotion Particle Pool
   steamBoost = Math.max(0, steamBoost - dt * 0.45);
   if (gpuSteam) {
-    gpuSteam.uniforms.uTime.value = state.reducedMotion ? 0 : t;
-    gpuSteam.uniforms.uBoost.value = steamBoost;
-    gpuSteam.uniforms.uPixelRatio.value = renderer.getPixelRatio();
+    gpuSteam.update?.(dt, t, state.reducedMotion, Boolean(composer?.isBypassingHDR?.()));
+    if (gpuSteam.uniforms) {
+      gpuSteam.uniforms.uTime.value = state.reducedMotion ? 0 : t;
+      gpuSteam.uniforms.uBoost.value = steamBoost;
+      gpuSteam.uniforms.uPixelRatio.value = renderer.getPixelRatio();
+    }
   }
   emotionPool?.update(t, renderer.getPixelRatio());
 

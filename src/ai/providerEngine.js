@@ -19,17 +19,17 @@ let cachedApiSurface = 'studio'; // 'studio' | 'vertex-express'
 export const AI_PROVIDER_META = {
   gemini: {
     label: 'Gemini',
-    defaultModel: 'gemini-3-flash-preview',
-    defaultImageModel: 'gemini-3.1-flash-image',
+    defaultModel: 'gemini-4-hydrogen',
+    defaultImageModel: 'gemini-3.1-flash-lite-image',
     defaultBaseUrl: 'https://generativelanguage.googleapis.com/v1beta',
-    quickModels: ['gemini-3-flash-preview', 'gemini-2.5-flash', 'gemini-2.5-pro'],
+    quickModels: ['gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-3.5-flash-lite'],
     keyPlaceholder: 'Paste Gemini API key (AQ... or AIza...)',
   },
   openai: {
     label: 'OpenAI / API',
     defaultModel: 'gpt-4o-mini',
     defaultBaseUrl: 'https://api.openai.com/v1',
-    quickModels: ['gpt-4o-mini', 'gpt-4.1-mini', 'google/gemini-2.5-flash', 'llama-3.3-70b-versatile', 'deepseek-chat'],
+    quickModels: ['gpt-4o-mini', 'gpt-4.1-mini', 'google/gemini-3.8-flash', 'llama-3.3-70b-versatile', 'deepseek-chat'],
     keyPlaceholder: 'Paste API key (sk-... / or-... / gsk_... — optional for Ollama)',
   },
   anthropic: {
@@ -43,7 +43,7 @@ export const AI_PROVIDER_META = {
 
 export const OPENAI_QUICK_PRESETS = {
   openai: { label: 'OpenAI', baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini' },
-  openrouter: { label: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1', model: 'google/gemini-2.5-flash' },
+  openrouter: { label: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1', model: 'google/gemini-3.8-flash' },
   groq: { label: 'Groq', baseUrl: 'https://api.groq.com/openai/v1', model: 'llama-3.3-70b-versatile' },
   deepseek: { label: 'DeepSeek', baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-chat' },
   ollama: { label: 'Ollama', baseUrl: 'http://127.0.0.1:11434/v1', model: 'llama3.2' },

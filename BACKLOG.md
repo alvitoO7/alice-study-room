@@ -95,25 +95,25 @@
 
 ---
 
-## Milestone 4c (`v2.9.2`) — `feat/room-sheet-icon-polish` *(Pre-Milestone Review Complete · Ready to Branch)*
+## Milestone 4c (`v2.9.2` / `vc33`) — `feat/room-sheet-icon-polish` *(Completed & merged to `main`, tagged `v2.9.2`)*
 
-- [ ] **[P0 - Guardrail Prep (Step 0)] Extract `scenePropsAndVisuals.js` & `sessionBackup.js` (`< 1,200`-Line Headroom)**
-  - Extract ~230+ lines from `src/scene/studyRoomV2.js` (`1,194` → `<= 960` lines via `roomPresets.js` + `src/scene/scenePropsAndVisuals.js`) and ~220 lines of backup helpers from `src/character/statePersistence.js` (`1,173` → `<= 960` lines via `src/character/sessionBackup.js`), while keeping `settingsAndBackupBindings.js` / `abyssalLoFiAudio.js` safely `< 1,180` lines by placing new sheet/shortcut/slider bindings in `src/ui/sheetAndShortcutBindings.js`.
-- [ ] **[P2 - Sheet UX] Universal Draggable Bottom/Side Sheets**
-  - Generalize `#chat-drag-handle`'s `rAF` free-drag + tap-to-cycle resize behavior (`src/ui/chatSheetLayout.js`) into a shared `bindResizableSheet()` helper so **all** non-modal sheets (`Chat`, `Character`, and `Room`) resize dynamically and persist sizes cleanly in portrait & universal side-by-side landscape.
-- [ ] **[P2 - HUD & Studio UX] HUD De-Duplication, Top-Left Quick Guide / Companion Pill & Slider Double-Tap Reset**
-  - Unify `📸` Camera/Selfie exclusively under `#bottom-nav` (removing duplicate `#btn-top-selfie` while **keeping** `#btn-top-mode` `🌙/☀️/🌤️` in `#top-hud` and **keeping** `#btn-open-memory-chat` `🧠` in `#sheet-chat`).
-  - Rewire `#btn-top-identity` (top-left pill) to open the **`?` Quick Guide & Companion Status** modal (with quick active-companion switcher pills + controls/prop cheat-sheet) instead of duplicating the bottom `Character` tab, and rename leftover `"Face & Pack"` copy (`public/index.html` sub-tab → `🖼️ Appearance & Poses`; `aliceCatalog.js` & `portraitController.js` → `Character`).
+- [x] **[P0 - Guardrail Prep (Step 0)] Extract `scenePropsAndVisuals.js` & `sessionBackup.js` (`< 1,200`-Line Headroom)**
+  - Extract ~230+ lines from `src/scene/studyRoomV2.js` (`1,194` → `<= 960` lines via `roomPresets.js` + `src/scene/scenePropsAndVisuals.js`) and ~220 lines of backup helpers from `src/character/statePersistence.js` (`1,173` → `<= 960` lines via `src/character/sessionBackup.js`), while keeping `settingsAndBackupBindings.js` / `abyssalLoFiAudio.js` safely `< 1,200` lines by placing new sheet/shortcut/slider bindings in `src/ui/sheetAndShortcutBindings.js`.
+- [x] **[P2 - Sheet UX] Universal Draggable Bottom/Side Sheets**
+  - Generalize `#chat-drag-handle`'s `rAF` free-drag + tap-to-cycle resize behavior (`src/ui/chatSheetLayout.js`) into a shared `bindResizableSheet()` helper so **all** non-modal sheets (`Chat`, `Character`, and `Room`) resize dynamically with one consistent shared size across tabs and trigger portrait & landscape camera framing.
+- [x] **[P2 - HUD & Studio UX] HUD De-Duplication, Top-Left Quick Guide / Companion Pill & Slider Double-Tap Reset**
+  - Unify `📸` Camera/Selfie exclusively under `#bottom-nav` (removing duplicate `#btn-top-selfie` while **keeping** `#btn-top-mode` `🌙/☀️/🌤️` in `#top-hud` and **keeping** `#btn-open-memory-chat` `🧠` in `#sheet-chat`), plus smart `Offline`-only `#chat-mode-badge`.
+  - Rewire `#btn-top-identity` (top-left pill) to open the **`?` Quick Guide & Companion Status** modal (with quick active-companion switcher pills, moved `🎛️ Inspect Mood State` panel, and controls/prop cheat-sheet) instead of duplicating the bottom `Character` tab, and rename leftover `"Face & Pack"` copy (`public/index.html` sub-tab → `🖼️ Appearance & Poses`; `aliceCatalog.js` & `portraitController.js` → `Character`).
   - Update `#btn-clear-ref` on custom companions to **`Remove Photo`** (clearing only that custom slot's reference photo back to photo-less Appearance mode rather than switching active character back to Alice).
   - Add delegated double-tap / `dblclick` reset on every `<input type="range" data-default>` slider (Audio 4-bus mixer, AI temp/tokens, and Cutout/2.5D fine-tune sliders).
-- [ ] **[P2 - Desktop & Onboarding UX] Expanded Desktop Keyboard Shortcuts + `?` End-User Quick Guide**
+- [x] **[P2 - Desktop & Onboarding UX] Expanded Desktop Keyboard Shortcuts + `?` End-User Quick Guide**
   - Add non-conflicting shortcuts (`P` Selfie + `Space` shutter, `C` Chat / `/` focus input, `K` Character, `O` Room, `,` Settings, `L` Lamp, `F` Fairy Lights, `N` Rain, `V` Voice mute, `?` Quick Guide — strictly suppressed inside inputs/textareas and open modals unless closing/navigating) paired with a dismissible first-run / `?` **End-User Quick Guide & Companion Status** modal (`max-h-[85dvh] flex flex-col`).
-- [ ] **[P2 - Staging Polish] Waist/Abdomen Desk Tuck + Chair & `Close-Up`/Orbit Camera Framing**
-  - Soft bottom-edge portrait feathering (`src/shaders/alice25DShader.js`) + natural waist/abdomen desk tuck + ergonomic chair backrest clearance + `Close-Up`/orbit camera framing polish (verified in **both** portrait and universal side-by-side landscape modes).
-- [ ] **[P2 - Visual Polish] Pre-Abyssal Fluffy Coffee Steam**
-  - Restore the soft fluffy radial-cloud mug steam look & billowing tap-puff (`src/shaders/atmosphereShaders.js`) strictly above the `0.902` mug rim using a zero-GC pre-allocated cloud shader/texture pool.
-- [ ] **[P2 - Mobile Polish & Study Prep] Android Adaptive Icon + 2-Tap Laptop & Notebook Framework**
-  - Fix Samsung One UI squircle crop with a `72dp` safe-zone cozy study-room Adaptive Icon emblem across `android/res/mipmap-*`, and replace combined Laptop/Notebook stubs with a distinct, unit-tested 2-tap interaction framework (`'laptop'` vs. `'notebook'`, `450 ms` ghost-click guard) ready for Milestone 6 Pomodoro & Study Log wiring.
+- [x] **[P2 - Staging Polish] Waist/Abdomen Desk Tuck + Chair & `Close-Up`/Orbit Camera Framing**
+  - Soft bottom-edge portrait feathering (`src/shaders/alice25DShader.js`) + natural waist/abdomen desk tuck + ergonomic chair backrest clearance & orbit swivel (`chairSwivelGroup`) + `19.5:9` ultrawide FOV/dolly proportion preservation + wall clock curtain clearance.
+- [x] **[P2 - Visual Polish] Pre-Abyssal Fluffy Coffee Steam**
+  - Restore the 1:1 pre-Abyssal soft fluffy radial-cloud mug steam look & billowing tap-puff (`src/shaders/atmosphereShaders.js`) strictly above the `0.902` mug rim using a zero-GC pre-allocated `THREE.Sprite` pool (`SRGBColorSpace`, simultaneous `delay=0` center puff).
+- [x] **[P2 - Mobile Polish & Study Prep] Android Adaptive Icon + 2-Tap Laptop & Notebook Framework + Nov 2026 Gemini 4 Defaults**
+  - Fix Samsung One UI squircle crop with a `72dp` safe-zone cozy study-room Adaptive Icon emblem across `android/res/mipmap-*`, replace combined Laptop/Notebook stubs with a distinct, unit-tested 2-tap interaction framework (`'laptop'` vs. `'notebook'`, `450 ms` ghost-click guard) + visible `z-[80]` selfie save banner + warm EN/ID auto-memory recovery + smoothed APK `playback` audio + Nov 2026 Gemini 4 / Nano Banana 2 Lite defaults.
 
 ---
 
