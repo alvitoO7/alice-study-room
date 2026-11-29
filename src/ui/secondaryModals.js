@@ -362,31 +362,6 @@ export function buildSecondaryModalsMarkup() {
             <button type="submit" class="tap-btn shrink-0 px-3 py-2 rounded-xl bg-rose-500/35 border border-rose-300/45 text-xs font-semibold text-white">Add</button>
           </form>
 
-          <div class="rounded-2xl border border-amber-300/20 bg-white/[0.04] overflow-hidden">
-            <button id="btn-toggle-mood-inspector" type="button" aria-expanded="false" aria-controls="mood-inspector-panel" class="tap-btn w-full px-3 py-2.5 flex items-center justify-between gap-2 text-left">
-              <div class="min-w-0">
-                <div class="font-semibold text-amber-50">🎛️ Inspect Mood State</div>
-                <div id="mood-inspector-summary" class="text-xs text-amber-100/60 mt-0.5 truncate">8-Axis Plutchik vector &amp; personality archetype</div>
-              </div>
-              <span id="mood-inspector-chevron" class="text-amber-100/60 shrink-0" aria-hidden="true">▾</span>
-            </button>
-            <div id="mood-inspector-panel" class="hidden px-3 pb-3 pt-2 border-t border-white/10 space-y-2.5">
-              <div id="mood-inspector-vad" class="text-xs font-mono text-amber-100/75 bg-black/25 rounded-xl px-2.5 py-1.5">User VAD: V 0.00 · A 0.00 · C 0.00 · neutral</div>
-              <div id="mood-inspector-bars" class="space-y-1.5"></div>
-              <div class="space-y-1.5 pt-1 border-t border-white/10">
-                <div class="flex items-center justify-between gap-2">
-                  <span class="text-xs font-semibold uppercase tracking-wider text-amber-100/70">Personality Archetype</span>
-                  <button id="btn-reset-mood-baseline" type="button" class="tap-btn px-2 py-0.5 rounded-lg bg-white/10 border border-white/15 text-xs text-amber-50">↺ Reset Mood</button>
-                </div>
-                <div class="grid grid-cols-3 gap-1" role="group" aria-label="Personality archetype">
-                  <button type="button" data-archetype="cozy_study_buddy" class="archetype-btn tap-btn active py-1.5 px-1.5 rounded-xl border border-white/15 text-xs font-semibold">☕ Cozy Buddy</button>
-                  <button type="button" data-archetype="calm_counselor" class="archetype-btn tap-btn py-1.5 px-1.5 rounded-xl border border-white/15 text-xs font-semibold text-amber-100/75">🌿 Calm Guide</button>
-                  <button type="button" data-archetype="energetic_sidekick" class="archetype-btn tap-btn py-1.5 px-1.5 rounded-xl border border-white/15 text-xs font-semibold text-amber-100/75">⚡ Sidekick</button>
-                </div>
-              </div>
-            </div>
-          </div>
-
           <div class="space-y-1.5">
             <div class="flex items-center justify-between">
               <span id="memory-list-heading" class="text-xs font-semibold uppercase tracking-wider text-amber-100/70">What Alice Remembers</span>
@@ -516,6 +491,30 @@ export function buildSecondaryModalsMarkup() {
           </div>
           <div id="quick-guide-active-summary" class="text-xs text-amber-100/85 leading-snug">Alice • Warm • Red Turtleneck</div>
           <div id="quick-guide-companions" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5" role="group" aria-label="Quick switch companion"></div>
+          <div class="rounded-xl border border-amber-300/20 bg-black/20 overflow-hidden">
+            <button id="btn-toggle-mood-inspector" type="button" aria-expanded="false" aria-controls="mood-inspector-panel" class="tap-btn w-full px-3 py-2 flex items-center justify-between gap-2 text-left">
+              <div class="min-w-0">
+                <div class="font-semibold text-amber-50">🎛️ Inspect Mood State</div>
+                <div id="mood-inspector-summary" class="text-xs text-amber-100/60 mt-0.5 truncate">8-Axis Plutchik vector &amp; personality archetype</div>
+              </div>
+              <span id="mood-inspector-chevron" class="text-amber-100/60 shrink-0" aria-hidden="true">▾</span>
+            </button>
+            <div id="mood-inspector-panel" class="hidden px-3 pb-3 pt-2 border-t border-white/10 space-y-2.5">
+              <div id="mood-inspector-vad" class="text-xs font-mono text-amber-100/75 bg-black/25 rounded-xl px-2.5 py-1.5">User VAD: V 0.00 · A 0.00 · C 0.00 · neutral</div>
+              <div id="mood-inspector-bars" class="space-y-1.5"></div>
+              <div class="space-y-1.5 pt-1 border-t border-white/10">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-xs font-semibold uppercase tracking-wider text-amber-100/70">Personality Archetype</span>
+                  <button id="btn-reset-mood-baseline" type="button" class="tap-btn px-2 py-0.5 rounded-lg bg-white/10 border border-white/15 text-xs text-amber-50">↺ Reset Mood</button>
+                </div>
+                <div class="grid grid-cols-3 gap-1" role="group" aria-label="Personality archetype">
+                  <button type="button" data-archetype="cozy_study_buddy" class="archetype-btn tap-btn active py-1.5 px-1.5 rounded-xl border border-white/15 text-xs font-semibold">☕ Cozy Buddy</button>
+                  <button type="button" data-archetype="calm_counselor" class="archetype-btn tap-btn py-1.5 px-1.5 rounded-xl border border-white/15 text-xs font-semibold text-amber-100/75">🌿 Calm Guide</button>
+                  <button type="button" data-archetype="energetic_sidekick" class="archetype-btn tap-btn py-1.5 px-1.5 rounded-xl border border-white/15 text-xs font-semibold text-amber-100/75">⚡ Sidekick</button>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
 
         <!-- (b) Touch, Sheets & 3D Props -->

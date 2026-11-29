@@ -908,7 +908,7 @@ export function animate(nowMs = performance.now()) {
   // 5. Pre-Allocated Zero-GC Sprite Mug Steam + Emotion Particle Pool
   steamBoost = Math.max(0, steamBoost - dt * 0.45);
   if (gpuSteam) {
-    gpuSteam.update?.(dt, t, state.reducedMotion);
+    gpuSteam.update?.(dt, t, state.reducedMotion, Boolean(composer?.isBypassingHDR?.()));
     if (gpuSteam.uniforms) {
       gpuSteam.uniforms.uTime.value = state.reducedMotion ? 0 : t;
       gpuSteam.uniforms.uBoost.value = steamBoost;

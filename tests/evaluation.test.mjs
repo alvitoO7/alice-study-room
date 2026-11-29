@@ -2787,10 +2787,10 @@ test('AbyssalLoFiAudioEngine uses cozy 0.7-1.0s dorm reverb, 5-8% voice wet, dec
   if (audio.rainStopTimer) clearTimeout(audio.rainStopTimer);
 });
 
-test('Milestone 4c (v2.9.2-beta.2 / vc32), extracted app.css, Milestones 1-8 docs & <1,200-line acyclic module graph', () => {
+test('Milestone 4c (v2.9.2-beta.3 / vc33), extracted app.css, Milestones 1-8 docs & <1,200-line acyclic module graph', () => {
   // 1. Exact versioned build files exist
-  assert.equal(path.basename(distHtmlPath), 'alice_study_room_v2.9.2-beta.2.html');
-  assert.equal(path.basename(distApkPath), 'AliceStudyRoom-v2.9.2-beta.2-vc32.apk');
+  assert.equal(path.basename(distHtmlPath), 'alice_study_room_v2.9.2-beta.3.html');
+  assert.equal(path.basename(distApkPath), 'AliceStudyRoom-v2.9.2-beta.3-vc33.apk');
   assert.ok(fs.existsSync(distHtmlPath), 'versioned single-file HTML must exist');
   assert.ok(fs.existsSync(distApkPath), 'versioned signed APK must exist');
 
@@ -2957,7 +2957,7 @@ test('Stabilization Pass v2.8.0-beta.2: mobile RAM budgets, WebGL2 LinearFilter,
   assert.ok(archSrc.includes('drape.position.set(cx, -0.05, 0.185)'), 'curtains placed forward at z=+0.185 clear of +0.16 windowsill');
   assert.ok(archSrc.includes('lamp.rotation.y = -0.48'), 'desk lamp angled inward toward the study desk');
   assert.ok(archSrc.includes('shadeOuter.castShadow = false'), 'lamp shade does not self-shadow the desk spotlight');
-  assert.ok(steamSrc.includes('const idleCount = 10;') && steamSrc.includes('new THREE.Sprite(') && steamSrc.includes('slot.maxOpacity = 0.22;'), 'idle mug steam uses pre-allocated zero-GC soft Sprite wisps');
+  assert.ok(steamSrc.includes('const idleCount = 10;') && steamSrc.includes('new THREE.Sprite(') && steamSrc.includes('slot.maxOpacity = 0.24;'), 'idle mug steam uses pre-allocated zero-GC soft Sprite wisps');
   assert.ok(skySrc.includes('mornRainSky') && skySrc.includes('wkRainSky') && roomV2Src.includes('rainSunDim'), 'rainy weather casts cohesive overcast sky and dims direct sun');
   assert.ok(eventsSrc.includes('outfitSwitchSeq') && eventsSrc.includes('resolveInteractableHit('), 'eventBindings wires cancellable outfit switching & alpha-aware hitbox');
 });
@@ -3257,9 +3257,9 @@ test('Stabilization Pass v2.8.0 (vc20): decoupled generated-status/LRU persisten
   ex.expressionCache.clearGenerated({ characterId: cid });
   assert.equal(ex.portraitCacheManager.getGeneratedCount(), 0, 'deleting character clears its generatedMap records cleanly');
 
-  // 2. Mug Steam Final Tweak check (circular spread across mug opening + slightly softer opacity)
+  // 2. Mug Steam Final Tweak check (center-clustered pre-Abyssal puff + soft opacity)
   const steamSrc = fs.readFileSync(path.join(rootDir, 'src', 'shaders', 'atmosphereShaders.js'), 'utf8');
-  assert.ok(steamSrc.includes('goldenAng') && steamSrc.includes('const maxRadius = 0.036;') && steamSrc.includes('const maxRadius = 0.031;'), 'mug steam scatters across full 0.042 ceramic opening');
+  assert.ok(steamSrc.includes('THREE.SRGBColorSpace') && steamSrc.includes('* 0.025') && steamSrc.includes('* 0.044'), 'mug steam uses SRGBColorSpace and cohesive center-clustered spread');
   assert.ok(steamSrc.includes('slot.baseScale = 0.14;') && steamSrc.includes('slot.maxOpacity = 0.42;') && steamSrc.includes('s.baseScale * (0.65 + p * 1.4)'), 'mug steam expands in world space with lush pre-Abyssal puff opacity');
 
   // 3. Gemini Canvas Offline Check & Proxy Resilience (model sanitization + 404/400 fallback + 429 rate-limit status)
@@ -4386,25 +4386,31 @@ test('Milestone 4c (v2.9.2-beta.1): <1,200-line headroom (<=960 splits), 3-sheet
   assert.ok(bindingsSrc.includes('bindAllResizableSheets'), 'all 3 sheets bound via bindAllResizableSheets()');
   assert.ok(publicCss.includes('--active-side-width'), 'app.css uses --active-side-width across side-by-side landscape sheets');
 
-  // 3. getLandscapeSheetWidthPx() reflects dragged/preset width of active 'face' and 'room' sheets + persists cleanly
+  // 3. Unified shared sheet sizing across 'chat', 'face', and 'room' + clean session persistence
   const { exports: ex } = loadRealAppHelpers({ innerWidth: 1440, innerHeight: 900 });
   ex.state.activeSheet = 'face';
   ex.setSheetLayoutState('face', { landscapePreset: 'wide', widthPx: null, widthRatio: null });
   assert.equal(ex.getLandscapeSheetWidthPx(), 600, 'active face wide preset returns 600px');
+  assert.equal(ex.getSheetLayoutState('chat').landscapePreset, 'wide', 'shared layout syncs face -> chat');
+  assert.equal(ex.getSheetLayoutState('room').landscapePreset, 'wide', 'shared layout syncs face -> room');
+
   ex.setSheetLayoutState('face', { widthPx: 518, widthRatio: 0.3597 });
   assert.equal(ex.getLandscapeSheetWidthPx(), 518, 'active face dragged widthPx returns 518px');
 
   ex.state.activeSheet = 'room';
+  assert.equal(ex.getLandscapeSheetWidthPx(), 518, 'switching from face to room keeps identical width without jumping');
   ex.setSheetLayoutState('room', { landscapePreset: 'narrow', widthPx: null, widthRatio: null });
   assert.equal(ex.getLandscapeSheetWidthPx(), 320, 'active room narrow preset returns 320px');
+  assert.equal(ex.getSheetLayoutState('chat').landscapePreset, 'narrow', 'shared layout syncs room -> chat');
   ex.setSheetLayoutState('room', { widthPx: 396, widthRatio: 0.275 });
   assert.equal(ex.getLandscapeSheetWidthPx(), 396, 'active room dragged widthPx returns 396px');
 
   const snap = ex.buildSessionPayload();
-  assert.equal(snap.sheetLayouts.face.widthPx, 518, 'face sheet dragged width persists in session payload');
-  assert.equal(snap.sheetLayouts.room.widthPx, 396, 'room sheet dragged width persists in session payload');
+  assert.equal(snap.chatWidthPx, 396, 'shared dragged width persists in session payload');
+  assert.equal(snap.sheetLayouts.face.widthPx, 396, 'face sheetLayouts mirrors shared width in session payload');
+  assert.equal(snap.sheetLayouts.room.widthPx, 396, 'room sheetLayouts mirrors shared width in session payload');
   const migrated = ex.migrateSessionPayload(snap);
-  assert.equal(migrated.sheetLayouts.face.widthPx, 518);
+  assert.equal(migrated.sheetLayouts.face.widthPx, 396);
   assert.equal(migrated.sheetLayouts.room.landscapePreset, 'narrow');
 
   // 4. Flattened single-file <script type="module"> parses cleanly with zero duplicate top-level identifiers
@@ -4653,10 +4659,12 @@ test('Milestone 4c Stabilization (v2.9.2-beta.2): pre-Abyssal Sprite steam pool,
   const mockThreeSteam = {
     Group: class { constructor() { this.children = []; } add(c) { this.children.push(c); } },
     Vector3: class { constructor(x = 0, y = 0, z = 0) { this.x = x; this.y = y; this.z = z; } clone() { return new mockThreeSteam.Vector3(this.x, this.y, this.z); } set(x, y, z) { this.x = x; this.y = y; this.z = z; } },
+    Color: class { constructor(r = 1, g = 1, b = 1) { this.r = r; this.g = g; this.b = b; } setRGB(r, g, b) { this.r = r; this.g = g; this.b = b; } setHex(h) { this.hex = h; } },
     SpriteMaterial: class { constructor(opts) { Object.assign(this, opts); } },
     Sprite: class { constructor(mat) { spriteAllocCount++; this.material = mat; this.position = new mockThreeSteam.Vector3(); this.scale = new mockThreeSteam.Vector3(1, 1, 1); this.visible = true; this.renderOrder = 0; } },
     CanvasTexture: class { constructor() { this.generateMipmaps = true; } },
     LinearFilter: 1006,
+    SRGBColorSpace: 'srgb',
   };
   const sCtx = { THREE: mockThreeSteam, document: undefined };
   vm.runInNewContext(`${steamSrc}\nglobalThis.createGpuMugSteam = createGpuMugSteam;`, sCtx);
@@ -4728,4 +4736,91 @@ test('Milestone 4c Stabilization (v2.9.2-beta.2): pre-Abyssal Sprite steam pool,
   assert.ok(audioSrc.includes("vBp.type = 'bandpass'") && audioSrc.includes('vBp.frequency.value = 1150') && audioSrc.includes('vBp.Q.value = 0.75'), 'vinyl uses warm 1150Hz bandpass filter');
   assert.ok(audioSrc.includes('Math.max(-0.14, Math.min(0.14, lp + dust))'), 'vinyl dust buffer caps smoothed amplitude at <= 0.14');
 });
+
+test('Milestone 4c Final Polish (v2.9.2-beta.3): 1:1 pre-Abyssal steam, unified sheet size, Offline-only badge, Quick Guide mood inspector & Gemini 4 defaults', () => {
+  // 1. Exact 1:1 pre-Abyssal mug steam (SRGBColorSpace, simultaneous delay=0 center puff at y=0.912, HDR color lift)
+  const steamSrc = stripModuleSyntax(fs.readFileSync(path.join(rootDir, 'src', 'shaders', 'atmosphereShaders.js'), 'utf8'));
+  const roomV2Src = fs.readFileSync(path.join(rootDir, 'src', 'scene', 'studyRoomV2.js'), 'utf8');
+  assert.ok(steamSrc.includes('THREE.SRGBColorSpace'), 'createFluffySteamCloudTexture sets SRGBColorSpace');
+  assert.ok(roomV2Src.includes('Boolean(composer?.isBypassingHDR?.())'), 'studyRoomV2 passes HDR bypass state to gpuSteam.update');
+  const mockThree = {
+    Group: class { constructor() { this.children = []; } add(c) { this.children.push(c); } },
+    Vector3: class { constructor(x = 0, y = 0, z = 0) { this.x = x; this.y = y; this.z = z; } clone() { return new mockThree.Vector3(this.x, this.y, this.z); } set(x, y, z) { this.x = x; this.y = y; this.z = z; } },
+    Color: class {
+      constructor(r = 1, g = 1, b = 1) { this.r = r; this.g = g; this.b = b; }
+      setRGB(r, g, b) { this.r = r; this.g = g; this.b = b; }
+      setHex(h) { this.hex = h; }
+    },
+    SpriteMaterial: class { constructor(opts) { Object.assign(this, opts); } },
+    Sprite: class { constructor(mat) { this.material = mat; this.position = new mockThree.Vector3(); this.scale = new mockThree.Vector3(1, 1, 1); this.visible = true; } },
+    CanvasTexture: class {},
+    LinearFilter: 1006,
+    SRGBColorSpace: 'srgb',
+  };
+  const sCtx = { THREE: mockThree, document: undefined };
+  vm.runInNewContext(`${steamSrc}\nglobalThis.createGpuMugSteam = createGpuMugSteam;`, sCtx);
+  const mugSteam = sCtx.createGpuMugSteam(new mockThree.Vector3(0.49, 0.922, 0.34));
+  mugSteam.triggerPuff();
+  mugSteam.update(0.05, 0.05, false, false);
+  const firstBurst = mugSteam.group.children.slice(10, 17);
+  assert.ok(firstBurst.every((s) => s.visible && s.material.opacity > 0), 'all 7 puff sprites spawn simultaneously with delay=0');
+  assert.ok(firstBurst.every((s) => Math.abs(s.position.x - 0.49) < 0.03 && Math.abs(s.position.z - 0.34) < 0.03), 'puff sprites cluster tightly at mug center');
+  assert.ok(firstBurst[0].material.color.r > 1.1, 'HDR mode lifts sprite color brightness gently');
+  mugSteam.update(0.05, 0.10, false, true);
+  assert.equal(firstBurst[0].material.color.hex, 0xfff8f0, 'Direct mode uses 0xfff8f0 sprite color');
+
+  // 2. Unified shared sheet size across chat, face, and room
+  const { exports: ex } = loadRealAppHelpers({ innerWidth: 390, innerHeight: 844 });
+  ex.setSheetLayoutState('chat', { detent: 'compact', heightPx: 245, heightRatio: 0.2903 });
+  assert.equal(ex.getSheetLayoutState('face').heightPx, 245, 'face reads shared portrait height from chat');
+  assert.equal(ex.getSheetLayoutState('room').heightPx, 245, 'room reads shared portrait height from chat');
+  ex.setSheetLayoutState('room', { detent: 'expanded', heightPx: 610, heightRatio: 0.7227 });
+  assert.equal(ex.getSheetLayoutState('chat').heightPx, 610, 'chat reads shared portrait height updated from room');
+
+  // 3. Smart #chat-mode-badge (hidden while online, amber Offline on fallback)
+  assert.ok(publicHtml.includes('id="chat-mode-badge" class="hidden '), '#chat-mode-badge defaults to hidden in public/index.html');
+  const modalsChatSrc = fs.readFileSync(path.join(rootDir, 'src', 'ui', 'modalsAndChatUI.js'), 'utf8');
+  const updStart = modalsChatSrc.indexOf('export function updateChatStatusUI()');
+  const updEnd = modalsChatSrc.indexOf('\n// =======', updStart);
+  assert.ok(updStart >= 0 && updEnd > updStart);
+  const fakeBadge = { textContent: '', className: 'hidden', classList: { add(c) { if (!this.className.includes(c)) this.className += ` ${c}`; }, remove(c) { this.className = this.className.replace(c, '').trim(); } } };
+  fakeBadge.classList.add = (c) => { fakeBadge.hidden = (c === 'hidden'); };
+  const fakeSub = { textContent: '' };
+  const chatCtx = {
+    state: { mode: 'evening', aiOffline: false },
+    aiConfig: { chatModel: 'gemini-4-hydrogen' },
+    MODE_META: { evening: { title: 'Evening Decompress' } },
+    AI_PROVIDER_META: { gemini: { defaultModel: 'gemini-4-hydrogen' } },
+    document: { getElementById: (id) => (id === 'chat-mode-badge' ? fakeBadge : (id === 'chat-status-sub' ? fakeSub : null)) },
+  };
+  vm.runInNewContext(`${modalsChatSrc.slice(updStart, updEnd).replace(/^export /, '')}\nglobalThis.updateChatStatusUI = updateChatStatusUI;`, chatCtx);
+  chatCtx.updateChatStatusUI();
+  assert.equal(fakeBadge.hidden, true, '#chat-mode-badge is hidden while online');
+  assert.ok(fakeSub.textContent.includes('gemini-4-hydrogen'), '#chat-status-sub displays active model');
+  chatCtx.state.aiOffline = true;
+  chatCtx.updateChatStatusUI();
+  assert.equal(fakeBadge.textContent, 'Offline');
+  assert.ok(fakeBadge.className.includes('bg-amber-500/25') && !fakeBadge.className.includes('hidden'), '#chat-mode-badge shows amber Offline pill on fallback');
+
+  // 4. Inspect Mood State moved cleanly into #quick-guide-modal (zero duplicate in #settings-modal)
+  const modalSrc = fs.readFileSync(path.join(rootDir, 'src', 'ui', 'secondaryModals.js'), 'utf8');
+  const moodCount = (modalSrc.match(/id="btn-toggle-mood-inspector"/g) || []).length;
+  assert.equal(moodCount, 1, 'exactly 1 #btn-toggle-mood-inspector exists (no duplicate)');
+  const settingsSlice = modalSrc.slice(modalSrc.indexOf('id="settings-modal"'), modalSrc.indexOf('id="pack-card-modal"'));
+  const guideSlice = modalSrc.slice(modalSrc.indexOf('id="quick-guide-modal"'), modalSrc.indexOf('id="study-prop-modal"'));
+  assert.ok(!settingsSlice.includes('btn-toggle-mood-inspector'), 'Inspect Mood State removed from Settings -> Memory & Data');
+  assert.ok(guideSlice.includes('id="btn-toggle-mood-inspector" type="button" aria-expanded="false"'), 'Inspect Mood State placed inside #quick-guide-modal under Active Companion');
+  const bindingsSrc = fs.readFileSync(path.join(rootDir, 'src', 'ui', 'sheetAndShortcutBindings.js'), 'utf8');
+  assert.ok(bindingsSrc.includes('renderMoodInspectorUI();'), 'renderQuickGuideModal refreshes renderMoodInspectorUI()');
+
+  // 5. Updated Nov 2026 Google Gemini API Model Roster & Cost-Smart Defaults
+  assert.equal(ex.aiConfig.chatModel, 'gemini-4-hydrogen', 'default Gemini chat model updated to gemini-4-hydrogen');
+  assert.equal(ex.aiConfig.imageModel, 'gemini-3.1-flash-lite-image', 'default Gemini image model updated to gemini-3.1-flash-lite-image');
+  const provSrc = fs.readFileSync(path.join(rootDir, 'src', 'ai', 'providerEngine.js'), 'utf8');
+  const imgProvSrc = fs.readFileSync(path.join(rootDir, 'src', 'ai', 'imageProviderEngine.js'), 'utf8');
+  assert.ok(provSrc.includes("quickModels: ['gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-3.5-flash-lite']"), 'Gemini quickModels updated to Nov 2026 roster');
+  assert.ok(provSrc.includes("model: 'google/gemini-3.8-flash'"), 'OpenRouter quick preset updated to google/gemini-3.8-flash');
+  assert.ok(imgProvSrc.includes("gemini: ['gemini-3.1-flash-lite-image', 'gemini-3.1-flash-image', 'gemini-3-pro-image']"), 'Gemini image quick models updated to Nano Banana 2 Lite default');
+});
+
 

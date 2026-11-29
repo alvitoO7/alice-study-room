@@ -99,6 +99,7 @@ export function createFluffySteamCloudTexture() {
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 96, 96);
   const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
   tex.generateMipmaps = false;
   tex.minFilter = THREE.LinearFilter;
   tex.magFilter = THREE.LinearFilter;
@@ -115,11 +116,14 @@ export function createGpuMugSteam(originPos) {
   const group = new THREE.Group();
   const cloudTex = createFluffySteamCloudTexture();
   const origin = originPos ? originPos.clone() : new THREE.Vector3(0.49, 0.922, 0.34);
+  const idleBaseY = origin.y >= 0.92 ? 0.910 : origin.y;
+  const puffBaseY = origin.y >= 0.92 ? 0.912 : origin.y;
+  const allSprites = [];
 
   const makeSprite = () => {
     const mat = new THREE.SpriteMaterial({
       map: cloudTex,
-      color: 0xfff8f0,
+      color: new THREE.Color(1.22, 1.18, 1.12),
       transparent: true,
       opacity: 0,
       depthTest: true,
@@ -131,24 +135,35 @@ export function createGpuMugSteam(originPos) {
     sprite.frustumCulled = false;
     sprite.visible = false;
     group.add(sprite);
+    allSprites.push(sprite);
     return sprite;
+  };
+
+  let lastDirectMode = null;
+  const syncHdrTint = (isDirect) => {
+    const direct = Boolean(isDirect);
+    if (direct === lastDirectMode) return;
+    lastDirectMode = direct;
+    for (let i = 0; i < allSprites.length; i++) {
+      const mat = allSprites[i].material;
+      if (!mat?.color) continue;
+      if (direct) mat.color.setHex(0xfff8f0);
+      else mat.color.setRGB(1.22, 1.18, 1.12);
+    }
   };
 
   const resetIdleSlot = (slot, stagger = false) => {
     const idx = slot.idx;
-    const goldenAng = idx * 2.39996323;
-    const radFrac = Math.sqrt((idx + 0.45) / idleCount);
-    const maxRadius = 0.031; // Spread across the 0.042 ceramic mug tea opening
     slot.life = 2.1 + Math.random() * 0.8;
     slot.age = stagger ? Math.random() * slot.life : 0;
     slot.vy = 0.075 + Math.random() * 0.030;
     slot.vx = (Math.random() - 0.5) * 0.016;
     slot.vz = (Math.random() - 0.5) * 0.016;
     slot.baseScale = 0.09;
-    slot.maxOpacity = 0.22;
-    slot.startX = origin.x + Math.cos(goldenAng) * radFrac * maxRadius;
-    slot.startY = origin.y + 0.006 + (idx % 4) * 0.0015;
-    slot.startZ = origin.z + Math.sin(goldenAng) * radFrac * maxRadius;
+    slot.maxOpacity = 0.24;
+    slot.startX = origin.x + (Math.random() - 0.5) * 0.044;
+    slot.startY = idleBaseY + (idx % 3) * 0.0012;
+    slot.startZ = origin.z + (Math.random() - 0.5) * 0.044;
     slot.x = slot.startX + slot.vx * slot.age;
     slot.y = slot.startY + slot.vy * slot.age;
     slot.z = slot.startZ + slot.vz * slot.age;
@@ -176,7 +191,7 @@ export function createGpuMugSteam(originPos) {
       vy: 0.15,
       vz: 0,
       x: origin.x,
-      y: origin.y,
+      y: puffBaseY,
       z: origin.z,
       baseScale: 0.14,
       maxOpacity: 0.42,
@@ -184,29 +199,23 @@ export function createGpuMugSteam(originPos) {
   }
 
   let puffCursor = 0;
-  let burstCounter = 0;
 
   const triggerPuff = () => {
-    burstCounter++;
-    const angleOffset = burstCounter * 0.85;
     for (let j = 0; j < puffBurstSize; j++) {
       const slot = puffPool[puffCursor];
       puffCursor = (puffCursor + 1) % puffPoolCount;
-      const goldenAng = (j * 2.39996323) + angleOffset;
-      const radFrac = Math.sqrt((j + 0.45) / puffBurstSize);
-      const maxRadius = 0.036; // Full ceramic mug mouth spread
       slot.active = true;
-      slot.delay = j * 0.035;
+      slot.delay = 0;
       slot.age = 0;
       slot.life = 2.1 + Math.random() * 0.8;
       slot.vy = 0.14 + Math.random() * 0.03;
-      slot.vx = Math.cos(goldenAng) * (0.012 + Math.random() * 0.010);
-      slot.vz = Math.sin(goldenAng) * (0.012 + Math.random() * 0.010);
+      slot.vx = (Math.random() - 0.5) * 0.016;
+      slot.vz = (Math.random() - 0.5) * 0.016;
       slot.baseScale = 0.14;
       slot.maxOpacity = 0.42;
-      slot.x = origin.x + Math.cos(goldenAng) * radFrac * maxRadius;
-      slot.y = origin.y + 0.010 + (j % 3) * 0.002;
-      slot.z = origin.z + Math.sin(goldenAng) * radFrac * maxRadius;
+      slot.x = origin.x + (Math.random() - 0.5) * 0.025;
+      slot.y = puffBaseY;
+      slot.z = origin.z + (Math.random() - 0.5) * 0.025;
       slot.sprite.position.set(slot.x, slot.y, slot.z);
       slot.sprite.material.opacity = 0;
       slot.sprite.scale.set(slot.baseScale * 0.65, slot.baseScale * 0.65, 1);
@@ -220,7 +229,8 @@ export function createGpuMugSteam(originPos) {
     uPixelRatio: { value: 1 },
   };
 
-  const update = (dt, t = 0, reducedMotion = false) => {
+  const update = (dt, t = 0, reducedMotion = false, isDirect = false) => {
+    syncHdrTint(isDirect);
     const stepDt = reducedMotion ? 0 : Math.min(0.05, Math.max(0, Number(dt) || 0));
     const nowT = Number(t) || 0;
     uniforms.uTime.value = nowT;
@@ -246,11 +256,6 @@ export function createGpuMugSteam(originPos) {
     for (let i = 0; i < puffPoolCount; i++) {
       const s = puffPool[i];
       if (!s.active) continue;
-      if (s.delay > 0) {
-        s.delay -= stepDt;
-        s.sprite.visible = false;
-        continue;
-      }
       s.age += stepDt;
       if (s.age >= s.life) {
         s.active = false;
@@ -273,7 +278,7 @@ export function createGpuMugSteam(originPos) {
   };
 
   // Seed initial frame pose cleanly so steam renders immediately on frame 1
-  update(0.016, 0, false);
+  update(0.016, 0, false, false);
 
   return {
     group,

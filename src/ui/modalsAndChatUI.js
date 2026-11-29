@@ -78,23 +78,16 @@ export function updateChatStatusUI() {
   const badge = document.getElementById('chat-mode-badge');
   const statusSub = document.getElementById('chat-status-sub');
   const baseTitle = MODE_META[state.mode]?.title || 'Evening Decompress';
-  const activeProv = aiConfig?.provider || 'gemini';
-  const usingCanvas = hasCanvasFallback() && activeProv === 'gemini' && !getProviderKeyInfo('gemini').key && !aiConfig?.baseUrl;
-  const provLabel = usingCanvas ? 'Gemini Canvas' : (AI_PROVIDER_META[activeProv]?.label || 'Gemini');
-  const shortModel = (aiConfig?.chatModel || 'gemini-3-flash-preview').split('/').pop();
-  const compact = shouldUseCompactPrompt(aiConfig);
+  const shortModel = (aiConfig?.chatModel || AI_PROVIDER_META.gemini.defaultModel).split('/').pop();
   if (state.aiOffline) {
     if (badge) {
-      badge.textContent = 'Offline Mode';
-      badge.className = 'text-xs px-2 py-0.5 rounded-full bg-amber-500/25 text-amber-200 border border-amber-300/35';
+      badge.textContent = 'Offline';
+      badge.className = 'text-xs px-2 py-0.5 rounded-full bg-amber-500/25 text-amber-200 border border-amber-300/35 shrink-0';
     }
     if (statusSub) statusSub.textContent = `${baseTitle} • Offline replies`;
   } else {
     if (badge) {
-      badge.textContent = usingCanvas
-        ? 'Gemini Canvas'
-        : (compact ? `${provLabel} · [tag]` : (activeProv !== 'gemini' ? provLabel : 'Reactive AI'));
-      badge.className = 'text-xs px-2 py-0.5 rounded-full bg-rose-500/25 text-rose-200 border border-rose-300/25';
+      badge.classList.add('hidden');
     }
     if (statusSub) statusSub.textContent = `${baseTitle} • ${shortModel}`;
   }
@@ -191,6 +184,13 @@ export function applyChatExpandedUI() {
       sheet.style.bottom = layout.bottomPx !== null ? `${layout.bottomPx}px` : '';
       sheet.style.height = `${layout.heightPx}px`;
       sheet.style.maxHeight = `${layout.maxHeightPx}px`;
+    }
+    for (const id of ['face', 'room']) {
+      const el = document.getElementById(`sheet-${id}`);
+      if (el) {
+        el.style.height = `${layout.heightPx}px`;
+        el.style.maxHeight = `${layout.maxHeightPx}px`;
+      }
     }
   }
   syncLayoutOrientationClass();

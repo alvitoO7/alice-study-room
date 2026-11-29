@@ -10,8 +10,8 @@ import {
 export { hasImageGenerationCapability };
 
 export const IMAGE_QUICK_MODELS = {
-  gemini: ['gemini-3.1-flash-image', 'gemini-2.5-flash-image', 'gemini-2.0-flash-preview-image-generation'],
-  openai: ['gpt-image-1', 'dall-e-3', 'google/gemini-2.5-flash-image-preview', 'black-forest-labs/flux-1-schnell'],
+  gemini: ['gemini-3.1-flash-lite-image', 'gemini-3.1-flash-image', 'gemini-3-pro-image'],
+  openai: ['gpt-image-1', 'dall-e-3', 'google/gemini-3.1-flash-lite-image', 'black-forest-labs/flux-1-schnell'],
 };
 
 async function fetchImageUrlAsDataUrl(url) {

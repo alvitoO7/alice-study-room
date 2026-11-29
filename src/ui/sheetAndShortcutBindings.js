@@ -65,6 +65,7 @@ import {
   chatInput,
   applyChatExpandedUI,
   autoResizeChatInput,
+  renderMoodInspectorUI,
 } from './modalsAndChatUI.js';
 
 export const FIRST_RUN_HINT_STORAGE_KEY = 'alice_quick_guide_hint_dismissed';
@@ -94,9 +95,12 @@ export function applySheetLayoutUI(sheetId = state.activeSheet) {
     if (document.body?.style) {
       document.body.style.setProperty('--active-side-width', `${land.widthPx}px`);
     }
-    if (sheet) {
-      sheet.style.height = '';
-      sheet.style.maxHeight = '';
+    for (const id of RESIZABLE_SHEET_IDS) {
+      const el = document.getElementById(`sheet-${id}`);
+      if (el) {
+        el.style.height = '';
+        el.style.maxHeight = '';
+      }
     }
     if (dragHandle) {
       const sizeNote = layoutState.widthPx ? `${land.widthPx}px wide` : `${land.preset} width`;
@@ -117,9 +121,12 @@ export function applySheetLayoutUI(sheetId = state.activeSheet) {
     if (document.body?.style) {
       document.body.style.removeProperty('--active-side-width');
     }
-    if (sheet) {
-      sheet.style.height = `${port.heightPx}px`;
-      sheet.style.maxHeight = `${port.maxHeightPx}px`;
+    for (const id of RESIZABLE_SHEET_IDS) {
+      const el = document.getElementById(`sheet-${id}`);
+      if (el) {
+        el.style.height = `${port.heightPx}px`;
+        el.style.maxHeight = `${port.maxHeightPx}px`;
+      }
     }
     if (dragHandle) {
       const sizeNote = layoutState.heightPx ? `${port.heightPx}px tall` : `${port.detent} height`;
@@ -498,6 +505,7 @@ export function renderQuickGuideModal() {
     });
     listEl.appendChild(btn);
   });
+  renderMoodInspectorUI();
 }
 
 export function openQuickGuideModal({ guardMs = 450 } = {}) {

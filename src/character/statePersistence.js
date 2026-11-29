@@ -840,42 +840,30 @@ export function getCacheKey(
     : `${cid}::${resolvedRef}::${outfit}::${expr}`;
 }
 
-export function getSheetLayoutState(sheetId = state.activeSheet || 'chat') {
-  if (sheetId === 'chat') {
-    return {
-      detent: state.chatDetent || 'half',
-      expanded: Boolean(state.chatExpanded),
-      heightPx: state.chatHeightPx ?? null,
-      heightRatio: state.chatHeightRatio ?? null,
-      widthPx: state.chatWidthPx ?? null,
-      widthRatio: state.chatWidthRatio ?? null,
-      landscapePreset: state.chatLandscapePreset || 'standard',
-    };
-  }
-  if (!state.sheetLayouts || typeof state.sheetLayouts !== 'object') {
-    state.sheetLayouts = { face: createDefaultSheetLayout(), room: createDefaultSheetLayout() };
-  }
-  const key = sheetId === 'face' ? 'face' : 'room';
-  if (!state.sheetLayouts[key]) state.sheetLayouts[key] = createDefaultSheetLayout();
-  return state.sheetLayouts[key];
+export function getSheetLayoutState(_sheetId = state.activeSheet || 'chat') {
+  return {
+    detent: state.chatDetent || 'half',
+    expanded: Boolean(state.chatExpanded),
+    heightPx: state.chatHeightPx ?? null,
+    heightRatio: state.chatHeightRatio ?? null,
+    widthPx: state.chatWidthPx ?? null,
+    widthRatio: state.chatWidthRatio ?? null,
+    landscapePreset: state.chatLandscapePreset || 'standard',
+  };
 }
 
-export function setSheetLayoutState(sheetId, patch = {}) {
-  if (!patch || typeof patch !== 'object') return getSheetLayoutState(sheetId);
-  if (sheetId === 'chat') {
-    if ('detent' in patch) state.chatDetent = patch.detent;
-    if ('expanded' in patch) state.chatExpanded = Boolean(patch.expanded);
-    if ('heightPx' in patch) state.chatHeightPx = patch.heightPx;
-    if ('heightRatio' in patch) state.chatHeightRatio = patch.heightRatio;
-    if ('widthPx' in patch) state.chatWidthPx = patch.widthPx;
-    if ('widthRatio' in patch) state.chatWidthRatio = patch.widthRatio;
-    if ('landscapePreset' in patch) state.chatLandscapePreset = patch.landscapePreset;
-    return getSheetLayoutState('chat');
-  }
-  const cur = getSheetLayoutState(sheetId);
-  const next = normalizeSheetLayout({ ...cur, ...patch });
-  state.sheetLayouts[sheetId === 'face' ? 'face' : 'room'] = next;
-  return next;
+export function setSheetLayoutState(_sheetId, patch = {}) {
+  if (!patch || typeof patch !== 'object') return getSheetLayoutState();
+  if ('detent' in patch) state.chatDetent = normalizeChatDetent(patch.detent, false);
+  if ('expanded' in patch) state.chatExpanded = Boolean(patch.expanded);
+  if ('heightPx' in patch) state.chatHeightPx = patch.heightPx;
+  if ('heightRatio' in patch) state.chatHeightRatio = patch.heightRatio;
+  if ('widthPx' in patch) state.chatWidthPx = patch.widthPx;
+  if ('widthRatio' in patch) state.chatWidthRatio = patch.widthRatio;
+  if ('landscapePreset' in patch) state.chatLandscapePreset = normalizeLandscapePreset(patch.landscapePreset, false);
+  const shared = normalizeSheetLayout(getSheetLayoutState());
+  state.sheetLayouts = { face: { ...shared }, room: { ...shared } };
+  return getSheetLayoutState();
 }
 
 export function isPortraitViewport() {
