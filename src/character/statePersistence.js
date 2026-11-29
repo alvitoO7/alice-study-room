@@ -84,7 +84,7 @@ export function createDefaultSessionSlice() {
     expandedEmotions: true, wheelFilter: 'primary', cameraPreset: 'desk',
     lampOn: true, fairyOn: true, userToggledLamp: false, userToggledFairy: false,
     rainMode: 'auto', graphicsQuality: 'auto', lastManualQuality: 'balanced',
-    bypassHDR: false, lowRamMode: false, idleThrottle30: false,
+    bypassHDR: false, lowRamMode: false, capFps30: false, idleThrottle30: false,
     trackingMode: 'follow', cutoutAlgo: 'chroma',
     tolerance: 48, feather: 2, portraitScale: 1.0, verticalOffset: 0.0, curveDepth: 0.08,
     chatDetent: 'half', chatExpanded: false,
@@ -155,7 +155,8 @@ export const state = {
   lastManualQuality: 'balanced', // Last non-auto tier ('lite' | 'balanced' | 'ultra')
   bypassHDR: false,              // Direct ACES+sRGB rendering (disposes offscreen HDR FBOs)
   lowRamMode: false,             // Local-LLM / low-RAM mode (implies bypassHDR + 6-slot portrait LRU)
-  idleThrottle30: false,         // Optional 30 FPS idle ambient pacing after 5s untouched (OFF by default)
+  capFps30: false,               // Opt-in constant 30 FPS battery/legacy cap (OFF by default; idle auto-30 is always on)
+  idleThrottle30: false,         // Legacy alias migrated cleanly into capFps30
   telemetryVisible: false,       // Engine Telemetry HUD (Key H, strictly OFF by default)
 
   referencePhoto: null,          // { id, name, base64, mimeType, dataUrl, imgElement, isDefault }
@@ -311,7 +312,8 @@ export function buildSessionPayload() {
     lastManualQuality,
     bypassHDR: Boolean(state.bypassHDR),
     lowRamMode: Boolean(state.lowRamMode),
-    idleThrottle30: Boolean(state.idleThrottle30),
+    capFps30: Boolean(state.capFps30),
+    idleThrottle30: Boolean(state.capFps30),
     trackingMode: state.trackingMode,
     cutoutAlgo: state.cutoutAlgo,
     tolerance: Number(state.tolerance),
@@ -548,7 +550,8 @@ export function applySessionData(sess) {
   state.lastManualQuality = migrated.lastManualQuality;
   state.bypassHDR = Boolean(migrated.bypassHDR);
   state.lowRamMode = Boolean(migrated.lowRamMode);
-  state.idleThrottle30 = Boolean(migrated.idleThrottle30);
+  state.capFps30 = Boolean(migrated.capFps30);
+  state.idleThrottle30 = state.capFps30;
   if (migrated.trackingMode === 'follow' || migrated.trackingMode === 'parallax') state.trackingMode = migrated.trackingMode;
   if (migrated.cutoutAlgo === 'chroma' || migrated.cutoutAlgo === 'feather') state.cutoutAlgo = migrated.cutoutAlgo;
   if (Number.isFinite(migrated.tolerance)) state.tolerance = Math.min(95, Math.max(14, migrated.tolerance));

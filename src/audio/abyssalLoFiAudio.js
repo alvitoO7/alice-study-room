@@ -16,6 +16,18 @@ import {
   LOFI_CHANNELS,
   normalizeLofiChannel,
 } from './lofiChannels.js';
+import {
+  buildSyntheticReverbImpulse,
+  buildCrossfadedNoiseBuffer,
+  buildVinylCrackleBuffer,
+  playFoleyClick,
+  playFoleyLampSwitch,
+  playFoleyMugClink,
+  playFoleyRadioTune,
+  playFoleyClockChime,
+  playFoleyChime,
+  playFoleyShutter,
+} from './audioBuffers.js';
 
 function _smoothParam(param, target, now, timeConst = 0.15) {
   if (!param) return;
@@ -51,6 +63,7 @@ export class AbyssalLoFiAudioEngine {
     this.voiceVolume = Math.max(0.05, Math.min(1.0, Number.isFinite(opts.voiceVolume) ? Number(opts.voiceVolume) : 0.50));
     this.foleyVolume = Math.max(0.0, Math.min(1.0, Number.isFinite(opts.foleyVolume) ? Number(opts.foleyVolume) : 0.75));
     this.lofiChannel = normalizeLofiChannel(opts.lofiChannel || 'auto');
+    this.liteAudioMode = Boolean(opts.liteAudioMode);
 
     this.ctx = null;
     this.musicMaster = null;        // Independent Lo-Fi music fade-in/out gain (0.0001 <-> 0.82)
@@ -69,6 +82,7 @@ export class AbyssalLoFiAudioEngine {
     this.reverbReturn = null;       // Wet reverb return -> compressor
     this.voiceInput = null;         // Optional dry+wet voice bus for playEmotionVoice()
     this.voiceReverbSend = null;    // Voice-to-Convolver send GainNode (default 0.065)
+    this._convolverConnected = false;
 
     this.rainPanner = null;
     this.musicPanner = null;
@@ -82,6 +96,8 @@ export class AbyssalLoFiAudioEngine {
     this.rainSource = null;
     this.vinylSource = null;
     this.lfo1 = null;
+    this._lfo1Gain = null;
+    this._lfo1Connected = false;
     this.lfo2 = null;
     this._pendingStopNodes = [];
     this._pendingRainStopNodes = [];
@@ -132,71 +148,15 @@ export class AbyssalLoFiAudioEngine {
   }
 
   _buildSyntheticReverbImpulse(seconds = this.reverbSeconds, decay = this.reverbDecay) {
-    const sr = this.ctx.sampleRate || 44100;
-    const len = Math.max(64, Math.floor(sr * seconds));
-    const buf = this.ctx.createBuffer(2, len, sr);
-    for (let ch = 0; ch < 2; ch++) {
-      const data = buf.getChannelData(ch);
-      let lp = 0;
-      for (let i = 0; i < len; i++) {
-        const t = i / len;
-        const env = Math.pow(1 - t, decay);
-        const white = (Math.random() * 2 - 1);
-        lp = lp * 0.72 + white * 0.28;
-        data[i] = lp * env * (ch === 0 ? 1.0 : 0.96);
-      }
-    }
-    return buf;
+    return buildSyntheticReverbImpulse(this.ctx, seconds, decay);
   }
 
   _buildCrossfadedNoiseBuffer(seconds = 6.0, fadeSamples = 4096, brownMix = 0.78) {
-    const sr = this.ctx.sampleRate || 44100;
-    const len = Math.max(256, Math.floor(sr * seconds));
-    const safeFade = Math.min(fadeSamples, Math.floor(len * 0.25));
-    const buf = this.ctx.createBuffer(2, len, sr);
-    for (let ch = 0; ch < 2; ch++) {
-      const raw = new Float32Array(len + safeFade);
-      let b0 = 0, b1 = 0, b2 = 0, brown = 0;
-      for (let i = 0; i < raw.length; i++) {
-        const w = Math.random() * 2 - 1;
-        b0 = 0.997 * b0 + w * 0.029;
-        b1 = 0.985 * b1 + w * 0.032;
-        b2 = 0.950 * b2 + w * 0.048;
-        const pink = (b0 + b1 + b2 + w * 0.06) * 1.4;
-        brown = (brown + 0.02 * w) / 1.02;
-        raw[i] = pink * (1 - brownMix) + brown * 3.4 * brownMix;
-      }
-      const out = buf.getChannelData(ch);
-      for (let i = 0; i < len; i++) out[i] = raw[i];
-      // Equal-power loop crossfade -> zero seam clicks!
-      for (let i = 0; i < safeFade; i++) {
-        const p = i / Math.max(1, safeFade);
-        const fadeIn = Math.sin(p * Math.PI * 0.5);
-        const fadeOut = Math.cos(p * Math.PI * 0.5);
-        out[i] = raw[i] * fadeIn + raw[len + i] * fadeOut;
-      }
-    }
-    return buf;
+    return buildCrossfadedNoiseBuffer(this.ctx, seconds, fadeSamples, brownMix);
   }
 
   _buildVinylCrackleBuffer(seconds = 5.0) {
-    const sr = this.ctx.sampleRate || 44100;
-    const len = Math.max(256, Math.floor(sr * seconds));
-    const buf = this.ctx.createBuffer(1, len, sr);
-    const data = buf.getChannelData(0);
-    let lp = 0;
-    let dustRem = 0;
-    let dustAmp = 0;
-    for (let i = 0; i < len; i++) {
-      if (dustRem <= 0 && Math.random() > 0.99965) {
-        dustRem = 5;
-        dustAmp = (Math.random() * 0.07 + 0.05) * (Math.random() > 0.5 ? 1 : -1);
-      }
-      const dust = dustRem > 0 ? dustAmp * Math.sin(((6 - dustRem--) / 6) * Math.PI) : 0;
-      lp = lp * 0.82 + (Math.random() * 2 - 1) * 0.009 * 0.18;
-      data[i] = Math.max(-0.14, Math.min(0.14, lp + dust));
-    }
-    return buf;
+    return buildVinylCrackleBuffer(this.ctx, seconds);
   }
 
   _buildGraph() {
@@ -234,6 +194,7 @@ export class AbyssalLoFiAudioEngine {
     this.reverbReturn.gain.value = 0.34;
     this.reverbSend.connect(this.convolver);
     this.convolver.connect(this.reverbLp);
+    this._convolverConnected = true;
     this.reverbLp.connect(this.reverbReturn);
     this.reverbReturn.connect(this.compressor);
 
@@ -289,6 +250,59 @@ export class AbyssalLoFiAudioEngine {
     if (this.musicPanner.pan) this.musicPanner.pan.value = 0.14;
     this.rainPanner.connect(this.rainMaster);
     this.musicPanner.connect(this.musicMaster);
+
+    if (this.liteAudioMode) {
+      this.setLiteAudioMode(true);
+    }
+  }
+
+  /**
+   * Lite Audio DSP Bypass for legacy phones (e.g. 2017 Galaxy A5):
+   * Bypasses 0.85s stereo ConvolverNode FFT and audio-rate lfo1->rainFilter.frequency modulation
+   * while preserving clean steady bandpass rain wash, cheap lfo2 gain breeze, and full lush reverb on Balanced/Ultra/PC.
+   */
+  setLiteAudioMode(enabled) {
+    this.liteAudioMode = Boolean(enabled);
+    if (!this.ctx) return this.liteAudioMode;
+    const now = this.ctx.currentTime || 0;
+
+    if (this.liteAudioMode) {
+      if (this.reverbReturn?.gain) _smoothParam(this.reverbReturn.gain, 0, now, 0.03);
+      if (this.ambientReverbSend?.gain) _smoothParam(this.ambientReverbSend.gain, 0, now, 0.03);
+      if (this.reverbSend?.gain) _smoothParam(this.reverbSend.gain, 0, now, 0.03);
+      if (this.foleyReverbSend?.gain) _smoothParam(this.foleyReverbSend.gain, 0, now, 0.03);
+      if (this.voiceReverbSend?.gain) _smoothParam(this.voiceReverbSend.gain, 0, now, 0.03);
+      if (this._convolverConnected && this.convolver && this.reverbLp) {
+        try { this.convolver.disconnect(this.reverbLp); } catch (_) {}
+        this._convolverConnected = false;
+      }
+      if (this._lfo1Connected && this._lfo1Gain && this.rainFilter?.frequency) {
+        try { this._lfo1Gain.disconnect(this.rainFilter.frequency); } catch (_) {}
+        this._lfo1Connected = false;
+      }
+    } else {
+      if (!this._convolverConnected && this.convolver && this.reverbLp) {
+        try {
+          this.convolver.connect(this.reverbLp);
+          this._convolverConnected = true;
+        } catch (_) {}
+      }
+      if (this.reverbReturn?.gain) _smoothParam(this.reverbReturn.gain, 0.34, now, 0.05);
+      if (this.ambientReverbSend?.gain) _smoothParam(this.ambientReverbSend.gain, 0.24, now, 0.05);
+      if (this.reverbSend?.gain) _smoothParam(this.reverbSend.gain, 0.28, now, 0.05);
+      if (this.foleyReverbSend?.gain) _smoothParam(this.foleyReverbSend.gain, 0.26, now, 0.05);
+      if (this.voiceReverbSend?.gain) {
+        const wet = this.affectiveProfile?.voiceReverbWet ?? this.defaultVoiceReverbWet;
+        _smoothParam(this.voiceReverbSend.gain, wet, now, 0.05);
+      }
+      if (this.rainPlaying && !this._lfo1Connected && this._lfo1Gain && this.rainFilter?.frequency) {
+        try {
+          this._lfo1Gain.connect(this.rainFilter.frequency);
+          this._lfo1Connected = true;
+        } catch (_) {}
+      }
+    }
+    return this.liteAudioMode;
   }
 
   setMusicVolume(v) {
@@ -402,7 +416,7 @@ export class AbyssalLoFiAudioEngine {
     this.defaultVoiceReverbWet = Math.max(0.0, Math.min(1.0, Number(wetGain) || 0));
     this.affectiveProfile.voiceReverbWet = this.defaultVoiceReverbWet;
     if (this.ctx && this.voiceReverbSend) {
-      _smoothParam(this.voiceReverbSend.gain, this.defaultVoiceReverbWet, this.ctx.currentTime, 0.05);
+      _smoothParam(this.voiceReverbSend.gain, this.liteAudioMode ? 0 : this.defaultVoiceReverbWet, this.ctx.currentTime, 0.05);
     }
   }
 
@@ -422,12 +436,14 @@ export class AbyssalLoFiAudioEngine {
     const dryNode = ctx.createGain();
     dryNode.gain.value = Math.max(0, dryGain);
     const wetNode = ctx.createGain();
-    wetNode.gain.value = Math.max(0, reverbWet);
+    wetNode.gain.value = this.liteAudioMode ? 0 : Math.max(0, reverbWet);
 
     sourceNode.connect(dryNode);
     dryNode.connect(this.compressor);
-    sourceNode.connect(wetNode);
-    wetNode.connect(this.convolver);
+    if (!this.liteAudioMode) {
+      sourceNode.connect(wetNode);
+      wetNode.connect(this.convolver);
+    }
 
     const releaseDuck = autoDuck
       ? this.duckForVoice(durationSec, { level: duckLevel, attackSec, releaseSec })
@@ -660,7 +676,13 @@ export class AbyssalLoFiAudioEngine {
     const lfo1Gain = ctx.createGain();
     lfo1Gain.gain.value = 185;
     this.lfo1.connect(lfo1Gain);
-    lfo1Gain.connect(this.rainFilter.frequency);
+    this._lfo1Gain = lfo1Gain;
+    if (!this.liteAudioMode) {
+      lfo1Gain.connect(this.rainFilter.frequency);
+      this._lfo1Connected = true;
+    } else {
+      this._lfo1Connected = false;
+    }
 
     this.lfo2 = ctx.createOscillator();
     this.lfo2.frequency.value = 0.113;
@@ -677,10 +699,10 @@ export class AbyssalLoFiAudioEngine {
     this.lfo1.start(now);
     this.lfo2.start(now);
 
-    // Stochastic Window Raindrop Glass Taps / Morning Birdsong Whispers
+    // Stochastic Window Raindrop Glass Taps / Morning Birdsong Whispers (skipped in Lite mode)
     const scheduleNatureDetail = () => {
       if (!this.rainPlaying || !this.ctx) return;
-      if (!this.pausedForVisibility && this.ctx.state === 'running') {
+      if (!this.liteAudioMode && !this.pausedForVisibility && this.ctx.state === 'running') {
         const curRain = this._resolveRainTarget();
         if (curRain.droplets) {
           this._playRaindropTap();
@@ -713,9 +735,11 @@ export class AbyssalLoFiAudioEngine {
     }
     this._disposeNodes(this._pendingRainStopNodes);
 
-    const nodesToStop = [this.rainSource, this.lfo1, this.lfo2].filter(Boolean);
+    const nodesToStop = [this.rainSource, this.lfo1, this.lfo2, this._lfo1Gain].filter(Boolean);
     this.rainSource = null;
     this.lfo1 = null;
+    this._lfo1Gain = null;
+    this._lfo1Connected = false;
     this.lfo2 = null;
     this._pendingRainStopNodes = nodesToStop;
 
@@ -1003,189 +1027,37 @@ export class AbyssalLoFiAudioEngine {
   // --- TACTILE PROP FOLEY SFX ---
 
   playClick(freq = 640) {
-    if (!this.unlockAndResume()) return;
-    if (this.foleyVolume <= 0.001) return;
-    const now = this.ctx.currentTime;
-    const osc = this.ctx.createOscillator();
-    const g = this.ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime?.(freq, now);
-    osc.frequency.exponentialRampToValueAtTime?.(freq * 1.24, now + 0.052);
-    g.gain.setValueAtTime?.(0.001, now);
-    g.gain.linearRampToValueAtTime?.(0.045, now + 0.008);
-    g.gain.exponentialRampToValueAtTime?.(0.0008, now + 0.08);
-    osc.connect(g);
-    g.connect(this.foleyMaster || this.compressor || this.ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.09);
+    if (!this.unlockAndResume() || this.foleyVolume <= 0.001) return;
+    playFoleyClick(this.ctx, this.foleyMaster || this.compressor || this.ctx.destination, freq);
   }
 
   playLampSwitch(turningOn = true) {
-    if (!this.unlockAndResume()) return;
-    if (this.foleyVolume <= 0.001) return;
-    const ctx = this.ctx;
-    const now = ctx.currentTime;
-    const dest = this.foleyMaster || this.compressor || ctx.destination;
-    const buf = ctx.createBuffer(1, Math.max(32, Math.floor((ctx.sampleRate || 44100) * 0.025)), ctx.sampleRate || 44100);
-    const d = buf.getChannelData(0);
-    for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (d.length * 0.22));
-    const src = ctx.createBufferSource();
-    src.buffer = buf;
-    const bp = ctx.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.frequency.value = turningOn ? 2400 : 1650;
-    bp.Q.value = 2.0;
-    const ng = ctx.createGain();
-    ng.gain.value = 0.20;
-    src.connect(bp);
-    bp.connect(ng);
-    ng.connect(dest);
-    src.start(now);
-
-    const osc = ctx.createOscillator();
-    const g = ctx.createGain();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime?.(turningOn ? 880 : 540, now);
-    osc.frequency.exponentialRampToValueAtTime?.(turningOn ? 520 : 320, now + 0.045);
-    g.gain.setValueAtTime?.(0.055, now);
-    g.gain.exponentialRampToValueAtTime?.(0.0008, now + 0.055);
-    osc.connect(g);
-    g.connect(dest);
-    osc.start(now);
-    osc.stop(now + 0.06);
+    if (!this.unlockAndResume() || this.foleyVolume <= 0.001) return;
+    playFoleyLampSwitch(this.ctx, this.foleyMaster || this.compressor || this.ctx.destination, turningOn);
   }
 
   playMugClink() {
-    if (!this.unlockAndResume()) return;
-    if (this.foleyVolume <= 0.001) return;
-    const ctx = this.ctx;
-    const now = ctx.currentTime;
-    const dest = this.foleyMaster || this.compressor || ctx.destination;
-    [1380, 2120].forEach((f, idx) => {
-      const osc = ctx.createOscillator();
-      const g = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.value = f;
-      g.gain.setValueAtTime?.(0.001, now + idx * 0.006);
-      g.gain.linearRampToValueAtTime?.(idx === 0 ? 0.042 : 0.024, now + 0.01);
-      g.gain.exponentialRampToValueAtTime?.(0.0008, now + 0.22);
-      osc.connect(g);
-      g.connect(dest);
-      osc.start(now + idx * 0.006);
-      osc.stop(now + 0.24);
-    });
-    const len = Math.max(64, Math.floor((ctx.sampleRate || 44100) * 0.34));
-    const buf = ctx.createBuffer(1, len, ctx.sampleRate || 44100);
-    const d = buf.getChannelData(0);
-    for (let i = 0; i < len; i++) {
-      const p = i / len;
-      d[i] = (Math.random() * 2 - 1) * Math.sin(p * Math.PI);
-    }
-    const src = ctx.createBufferSource();
-    src.buffer = buf;
-    const bp = ctx.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.frequency.value = 1850;
-    bp.Q.value = 1.2;
-    const g = ctx.createGain();
-    g.gain.value = 0.048;
-    src.connect(bp);
-    bp.connect(g);
-    g.connect(dest);
-    src.start(now + 0.04);
+    if (!this.unlockAndResume() || this.foleyVolume <= 0.001) return;
+    playFoleyMugClink(this.ctx, this.foleyMaster || this.compressor || this.ctx.destination);
   }
 
   playRadioTune() {
     if (!this.ctx || this.foleyVolume <= 0.001) return;
-    const ctx = this.ctx;
-    const now = ctx.currentTime;
-    const len = Math.max(64, Math.floor((ctx.sampleRate || 44100) * 0.26));
-    const buf = ctx.createBuffer(1, len, ctx.sampleRate || 44100);
-    const d = buf.getChannelData(0);
-    for (let i = 0; i < len; i++) {
-      const p = i / len;
-      d[i] = (Math.random() * 2 - 1) * Math.sin(p * Math.PI) * 0.7;
-    }
-    const src = ctx.createBufferSource();
-    src.buffer = buf;
-    const bp = ctx.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.frequency.setValueAtTime?.(950, now);
-    bp.frequency.exponentialRampToValueAtTime?.(2600, now + 0.14);
-    bp.frequency.exponentialRampToValueAtTime?.(1200, now + 0.25);
-    bp.Q.value = 2.4;
-    const g = ctx.createGain();
-    g.gain.value = 0.09;
-    src.connect(bp);
-    bp.connect(g);
-    g.connect(this.foleyMaster || this.compressor || ctx.destination);
-    src.start(now);
+    playFoleyRadioTune(this.ctx, this.foleyMaster || this.compressor || this.ctx.destination);
   }
 
   playClockChime() {
-    if (!this.unlockAndResume()) return;
-    if (this.foleyVolume <= 0.001) return;
-    const ctx = this.ctx;
-    const now = ctx.currentTime;
-    const dest = this.foleyMaster || this.compressor || ctx.destination;
-    [587.33, 440.0].forEach((f, i) => {
-      const osc = ctx.createOscillator();
-      const g = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.value = f;
-      g.gain.setValueAtTime?.(0.001, now + i * 0.18);
-      g.gain.linearRampToValueAtTime?.(0.052, now + i * 0.18 + 0.02);
-      g.gain.exponentialRampToValueAtTime?.(0.0006, now + i * 0.18 + 0.65);
-      osc.connect(g);
-      g.connect(dest);
-      osc.start(now + i * 0.18);
-      osc.stop(now + i * 0.18 + 0.70);
-    });
+    if (!this.unlockAndResume() || this.foleyVolume <= 0.001) return;
+    playFoleyClockChime(this.ctx, this.foleyMaster || this.compressor || this.ctx.destination);
   }
 
   playChime() {
-    if (!this.unlockAndResume()) return;
-    if (this.foleyVolume <= 0.001) return;
-    const now = this.ctx.currentTime;
-    const dest = this.foleyMaster || this.compressor || this.ctx.destination;
-    [523.25, 659.25, 783.99].forEach((f, i) => {
-      const osc = this.ctx.createOscillator();
-      const g = this.ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.value = f;
-      g.gain.setValueAtTime?.(0.001, now + i * 0.065);
-      g.gain.linearRampToValueAtTime?.(0.042, now + i * 0.065 + 0.018);
-      g.gain.exponentialRampToValueAtTime?.(0.0006, now + i * 0.065 + 0.36);
-      osc.connect(g);
-      g.connect(dest);
-      osc.start(now + i * 0.065);
-      osc.stop(now + i * 0.065 + 0.38);
-    });
+    if (!this.unlockAndResume() || this.foleyVolume <= 0.001) return;
+    playFoleyChime(this.ctx, this.foleyMaster || this.compressor || this.ctx.destination);
   }
 
   playShutter() {
-    if (!this.unlockAndResume()) return;
-    if (this.foleyVolume <= 0.001) return;
-    const now = this.ctx.currentTime;
-    const sr = this.ctx.sampleRate || 44100;
-    const buf = this.ctx.createBuffer(1, Math.max(32, Math.floor(sr * 0.075)), sr);
-    const d = buf.getChannelData(0);
-    for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (d.length * 0.24));
-    const src = this.ctx.createBufferSource();
-    src.buffer = buf;
-    const hp = this.ctx.createBiquadFilter();
-    hp.type = 'highpass';
-    hp.frequency.value = 1450;
-    const g = ctxSafeGain(this.ctx, 0.22);
-    src.connect(hp);
-    hp.connect(g);
-    g.connect(this.foleyMaster || this.compressor || this.ctx.destination);
-    src.start(now);
+    if (!this.unlockAndResume() || this.foleyVolume <= 0.001) return;
+    playFoleyShutter(this.ctx, this.foleyMaster || this.compressor || this.ctx.destination);
   }
-}
-
-function ctxSafeGain(ctx, val) {
-  const g = ctx.createGain();
-  g.gain.value = val;
-  return g;
 }

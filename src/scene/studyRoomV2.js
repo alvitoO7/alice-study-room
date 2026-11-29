@@ -220,6 +220,7 @@ function _bakeStaticShadows() {
 }
 
 function _applyLiteFillRateOverrides(isLite) {
+  audioEngine?.setLiteAudioMode?.(Boolean(isLite));
   applyLiteFillRateOverridesOnScene({ isLite, renderer, scene, arch, bakeStaticShadows: _bakeStaticShadows });
 }
 
@@ -719,6 +720,7 @@ function _collectTelemetryMetrics(extra = {}) {
     portraitCacheManager,
     state,
     idlePaced: Boolean(extra?.idlePaced),
+    paceReason: extra?.paceReason || 'active60',
   });
 }
 
@@ -839,7 +841,7 @@ export function animate(nowMs = performance.now()) {
     || (nowMs - state.lastInteractionTime < 2000);
 
   const idlePace = shouldThrottleIdleFrame({
-    idleThrottle30: Boolean(state.idleThrottle30),
+    capFps30: Boolean(state.capFps30),
     reducedMotion: Boolean(state.reducedMotion),
     isActive,
     nowMs,
@@ -923,7 +925,7 @@ export function animate(nowMs = performance.now()) {
     composer.setQualityTier(nextTier);
     resizeStudyRoom(survival?.currentDpr, { renderImmediately: false });
     if (survival?.hudVisible) {
-      survival.renderTelemetryHud(_collectTelemetryMetrics({ idlePaced: idlePace.throttled }));
+      survival.renderTelemetryHud(_collectTelemetryMetrics({ idlePaced: idlePace.throttled, paceReason: idlePace.reason }));
     }
     appHooks.updateEngineControlsUI?.();
   }
@@ -935,7 +937,7 @@ export function animate(nowMs = performance.now()) {
 
   // 8. Single-MSAA Filmic HDR Composite (or Direct bypassHDR) + 60 FPS Watchdog Tick
   composer.render(scene, camera);
-  survival?.tick(frameDeltaMs / 1000, _collectTelemetryMetrics({ idlePaced: idlePace.throttled }));
+  survival?.tick(frameDeltaMs / 1000, _collectTelemetryMetrics({ idlePaced: idlePace.throttled, paceReason: idlePace.reason }));
 }
 
 export function getSceneHandles() {

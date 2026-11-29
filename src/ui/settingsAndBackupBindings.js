@@ -700,6 +700,12 @@ export function bindSettingsAndBackupEvents() {
   };
 
   exportPackBtn?.addEventListener('click', async () => {
+    if (exportPackBtn.disabled) return;
+    const prevLabel = exportPackBtn.textContent;
+    exportPackBtn.disabled = true;
+    exportPackBtn.textContent = '⏳ Packing...';
+    showToast('⏳ Preparing Portrait Pack...');
+    await new Promise((r) => setTimeout(r, 0));
     try {
       audioEngine.playClick(720);
       packModalCache.clear();
@@ -742,6 +748,9 @@ export function bindSettingsAndBackupEvents() {
       audioEngine.playChime();
     } catch (err) {
       showToast(err?.message || 'Could not export Portrait Pack');
+    } finally {
+      exportPackBtn.disabled = false;
+      exportPackBtn.textContent = prevLabel;
     }
   });
 
@@ -772,6 +781,10 @@ export function bindSettingsAndBackupEvents() {
   });
 
   runPackExportBtn?.addEventListener('click', async () => {
+    if (runPackExportBtn.disabled) return;
+    const prevRunLabel = runPackExportBtn.textContent;
+    runPackExportBtn.disabled = true;
+    runPackExportBtn.textContent = '⏳ Exporting...';
     const scope = packScopeSelect?.value || 'all';
     const method = packMethodSelect?.value || 'zip';
     try {
@@ -811,6 +824,9 @@ export function bindSettingsAndBackupEvents() {
       }
     } catch (err) {
       showToast(err?.message || 'Could not export Portrait Pack');
+    } finally {
+      runPackExportBtn.disabled = false;
+      runPackExportBtn.textContent = prevRunLabel;
     }
   });
 

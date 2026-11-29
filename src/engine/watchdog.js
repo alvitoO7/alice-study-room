@@ -20,11 +20,13 @@ export const IDLE_PACING_AFTER_MS = 5000;
 export const IDLE_PACING_INTERVAL_MS = 33.0;
 
 /**
- * Pure idle ambient frame-pacing helper (30 FPS after 5s untouched, instant 60 FPS wake on activity).
- * Also preserves reduced-motion 4 FPS ambient throttling when reducedMotion is active.
+ * Pure idle ambient & battery-cap frame-pacing helper:
+ * - Opt-in `capFps30`: constant ~30 FPS cap (active & idle) -> reason 'cap30'
+ * - Default (`capFps30: false`): always-on 30 FPS idle pacing after >5s untouched -> reason 'idle30',
+ *   with instant 60 FPS wake on any interaction or animation -> reason 'active60'.
  */
 export function shouldThrottleIdleFrame({
-  idleThrottle30 = false,
+  capFps30 = false,
   reducedMotion = false,
   isActive = false,
   nowMs = 0,
@@ -33,21 +35,22 @@ export function shouldThrottleIdleFrame({
   idleAfterMs = IDLE_PACING_AFTER_MS,
   idleFrameIntervalMs = IDLE_PACING_INTERVAL_MS,
 } = {}) {
+  if (capFps30) {
+    const skipFrame = lastRenderMs > 0 && (nowMs - lastRenderMs) < idleFrameIntervalMs;
+    return { throttled: true, skipFrame, reason: 'cap30' };
+  }
   if (isActive) {
-    return { throttled: false, skipFrame: false };
+    return { throttled: false, skipFrame: false, reason: 'active60' };
   }
   if (reducedMotion) {
     const skipFrame = lastRenderMs > 0 && (nowMs - lastRenderMs) < 250;
-    return { throttled: true, skipFrame };
-  }
-  if (!idleThrottle30) {
-    return { throttled: false, skipFrame: false };
+    return { throttled: true, skipFrame, reason: 'reduced' };
   }
   if ((nowMs - lastInteractionTime) < idleAfterMs) {
-    return { throttled: false, skipFrame: false };
+    return { throttled: false, skipFrame: false, reason: 'active60' };
   }
   const skipFrame = lastRenderMs > 0 && (nowMs - lastRenderMs) < idleFrameIntervalMs;
-  return { throttled: true, skipFrame };
+  return { throttled: true, skipFrame, reason: 'idle30' };
 }
 
 export const GRAPHICS_QUALITY_PRESETS = Object.freeze({
@@ -276,6 +279,7 @@ export class AbyssalSurvivalController {
       generatedCount: 0,
       bypassHDR: false,
       idlePaced: false,
+      paceReason: 'active60',
       renderWidth: 0,
       renderHeight: 0,
       gpuTextures: 0,
@@ -419,6 +423,7 @@ export class AbyssalSurvivalController {
       generatedCount = 0,
       bypassHDR = false,
       idlePaced = false,
+      paceReason = 'active60',
       renderWidth = 0,
       renderHeight = 0,
       gpuTextures = 0,
@@ -435,7 +440,8 @@ export class AbyssalSurvivalController {
       ? `${Math.round(renderWidth)}×${Math.round(renderHeight)} (${gpuTextures}t/${gpuGeometries}g)`
       : `0×0 (${gpuTextures}t/${gpuGeometries}g)`;
     const setTxt = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
-    setTxt('tele-fps', idlePaced ? `${fps} FPS (Idle)` : `${fps} FPS`);
+    const paceSuffix = paceReason === 'cap30' ? ' (Cap)' : ' (Idle)';
+    setTxt('tele-fps', idlePaced ? `${fps} FPS${paceSuffix}` : `${fps} FPS`);
     setTxt('tele-ms', `${this.ewmaMs.toFixed(1)} ms (max ${Math.round(worstMs)} ms)`);
     setTxt('tele-dpr', `${this.currentDpr.toFixed(2)}× / ${bypassHDR ? 'Direct' : `${msaaSamples}×AA`}`);
     setTxt('tele-draws', `${sceneDrawCalls}`);
@@ -482,6 +488,7 @@ export class AbyssalSurvivalController {
       qualityPreset: this.qualityPreset,
       lowRamMode: this.lowRamMode,
       idlePaced: Boolean(this._lastMetrics.idlePaced),
+      paceReason: this._lastMetrics.paceReason || 'active60',
       hudVisible: this.hudVisible,
       renderWidth: this._lastMetrics.renderWidth || 0,
       renderHeight: this._lastMetrics.renderHeight || 0,
@@ -499,6 +506,7 @@ export class AbyssalSurvivalController {
       generatedCount: metrics.generatedCount || 0,
       bypassHDR: Boolean(metrics.bypassHDR),
       idlePaced: Boolean(metrics.idlePaced),
+      paceReason: metrics.paceReason || (metrics.idlePaced ? 'idle30' : 'active60'),
       renderWidth: Number(metrics.renderWidth) || 0,
       renderHeight: Number(metrics.renderHeight) || 0,
       gpuTextures: Number(metrics.gpuTextures) || 0,

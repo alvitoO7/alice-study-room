@@ -539,21 +539,22 @@ export function toggleQuickGuideModal() {
 
 export function syncIdlePowerSaverUI() {
   if (typeof document === 'undefined') return;
-  const idleOn = Boolean(state.idleThrottle30);
+  const capOn = Boolean(state.capFps30);
   const btn = document.getElementById('btn-toggle-idle-fps');
   const track = document.getElementById('idle-fps-track');
-  if (btn) btn.setAttribute('aria-checked', String(idleOn));
-  if (track) track.classList.toggle('on', idleOn);
+  if (btn) btn.setAttribute('aria-checked', String(capOn));
+  if (track) track.classList.toggle('on', capOn);
 }
 
 export function toggleIdlePowerSaver(forceValue = null, { announce = true } = {}) {
   markActiveInteraction();
-  const next = forceValue === null ? !state.idleThrottle30 : Boolean(forceValue);
+  const next = forceValue === null ? !state.capFps30 : Boolean(forceValue);
+  state.capFps30 = next;
   state.idleThrottle30 = next;
   syncIdlePowerSaverUI();
   saveSessionState();
   if (announce) {
-    showToast(next ? '🔋 Idle Power Saver ON (30 FPS after 5s idle)' : '🔋 Idle Power Saver OFF (steady 60 FPS)');
+    showToast(next ? '🔋 Lock 30 FPS Cap ON (constant 30 FPS)' : '🔋 Lock 30 FPS Cap OFF (60 FPS active / 30 FPS idle)');
   }
   return next;
 }
@@ -572,7 +573,7 @@ export function bindIdlePowerSaverToggle() {
   if (!btn || btn.dataset.idleFpsBound === '1') return false;
   btn.dataset.idleFpsBound = '1';
   btn.addEventListener('click', () => {
-    audioEngine.playClick(state.idleThrottle30 ? 580 : 760);
+    audioEngine.playClick(state.capFps30 ? 580 : 760);
     toggleIdlePowerSaver();
   });
   return true;

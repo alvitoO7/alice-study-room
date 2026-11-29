@@ -134,7 +134,14 @@ export function applyAliceRelightingAndHalo({ aliceUniforms, aliceRimHalo, liveA
   }
 }
 
-export function collectEngineTelemetryMetrics({ renderer, composer, portraitCacheManager, state, idlePaced = false }) {
+export function collectEngineTelemetryMetrics({
+  renderer,
+  composer,
+  portraitCacheManager,
+  state,
+  idlePaced = false,
+  paceReason = 'active60',
+}) {
   const winW = typeof window !== 'undefined' ? (window.innerWidth || 1) : 1;
   const winH = typeof window !== 'undefined' ? (window.innerHeight || 1) : 1;
   const dw = renderer?.domElement?.width || Math.round(winW * (renderer?.getPixelRatio?.() || 1));
@@ -148,6 +155,7 @@ export function collectEngineTelemetryMetrics({ renderer, composer, portraitCach
     generatedCount: portraitCacheManager.getGeneratedCount(),
     bypassHDR: composer ? composer.isBypassingHDR() : Boolean(state?.bypassHDR),
     idlePaced: Boolean(idlePaced),
+    paceReason,
     renderWidth: dw,
     renderHeight: dh,
     gpuTextures: Number(mem.textures) || 0,
