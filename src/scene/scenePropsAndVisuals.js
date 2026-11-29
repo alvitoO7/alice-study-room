@@ -388,7 +388,7 @@ export function configureOrbitControls(controls, { camAnim, markActiveInteractio
     if (camAnim) camAnim.active = false;
     markActiveInteraction?.();
   });
-  controls.addEventListener('change', () => markActiveInteraction?.());
+  controls.addEventListener('end', () => markActiveInteraction?.());
 }
 
 export function applyCameraPresetPose({ camera, controls, camAnim, preset, presetName, immediate, reducedMotion }) {

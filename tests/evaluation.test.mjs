@@ -2792,10 +2792,10 @@ test('AbyssalLoFiAudioEngine uses cozy 0.7-1.0s dorm reverb, 5-8% voice wet, dec
   if (audio.rainStopTimer) clearTimeout(audio.rainStopTimer);
 });
 
-test('Milestone 4d (v2.9.3-beta.2 / vc35), extracted app.css, Milestones 1-8 docs & <1,200-line acyclic module graph', () => {
+test('Milestone 4d (v2.9.3-beta.3 / vc36), extracted app.css, Milestones 1-8 docs & <1,200-line acyclic module graph', () => {
   // 1. Exact versioned build files exist
-  assert.equal(path.basename(distHtmlPath), 'alice_study_room_v2.9.3-beta.2.html');
-  assert.equal(path.basename(distApkPath), 'AliceStudyRoom-v2.9.3-beta.2-vc35.apk');
+  assert.equal(path.basename(distHtmlPath), 'alice_study_room_v2.9.3-beta.3.html');
+  assert.equal(path.basename(distApkPath), 'AliceStudyRoom-v2.9.3-beta.3-vc36.apk');
   assert.ok(fs.existsSync(distHtmlPath), 'versioned single-file HTML must exist');
   assert.ok(fs.existsSync(distApkPath), 'versioned signed APK must exist');
 
@@ -2963,7 +2963,7 @@ test('Stabilization Pass v2.8.0-beta.2: mobile RAM budgets, WebGL2 LinearFilter,
   assert.ok(archSrc.includes('drape.position.set(cx, -0.05, 0.185)'), 'curtains placed forward at z=+0.185 clear of +0.16 windowsill');
   assert.ok(archSrc.includes('lamp.rotation.y = -0.48'), 'desk lamp angled inward toward the study desk');
   assert.ok(archSrc.includes('shadeOuter.castShadow = false'), 'lamp shade does not self-shadow the desk spotlight');
-  assert.ok(steamSrc.includes('const idleCount = 10;') && steamSrc.includes('new THREE.Sprite(') && steamSrc.includes('slot.maxOpacity = 0.13;'), 'idle mug steam uses pre-allocated zero-GC soft Sprite wisps');
+  assert.ok(steamSrc.includes('const idleCount = 10;') && steamSrc.includes('new THREE.Sprite(') && steamSrc.includes('slot.maxOpacity = 0.11;'), 'idle mug steam uses pre-allocated zero-GC soft Sprite wisps');
   assert.ok(skySrc.includes('mornRainSky') && skySrc.includes('wkRainSky') && roomV2Src.includes('rainSunDim'), 'rainy weather casts cohesive overcast sky and dims direct sun');
   assert.ok(eventsSrc.includes('outfitSwitchSeq') && eventsSrc.includes('resolveInteractableHit('), 'eventBindings wires cancellable outfit switching & alpha-aware hitbox');
 });
@@ -3266,7 +3266,7 @@ test('Stabilization Pass v2.8.0 (vc20): decoupled generated-status/LRU persisten
   // 2. Mug Steam Final Tweak check (center-clustered pre-Abyssal puff + soft opacity)
   const steamSrc = fs.readFileSync(path.join(rootDir, 'src', 'shaders', 'atmosphereShaders.js'), 'utf8');
   assert.ok(steamSrc.includes('THREE.SRGBColorSpace') && steamSrc.includes('* 0.025') && steamSrc.includes('* 0.044'), 'mug steam uses SRGBColorSpace and cohesive center-clustered spread');
-  assert.ok(steamSrc.includes('slot.baseScale = 0.115;') && steamSrc.includes('slot.maxOpacity = 0.22;') && steamSrc.includes('s.baseScale * (0.65 + p * 1.4)') && steamSrc.includes('sc * 0.78, sc * 1.12'), 'mug steam expands in world space with delicate wispy hot-mug opacity');
+  assert.ok(steamSrc.includes('slot.baseScale = 0.14;') && steamSrc.includes('slot.maxOpacity = 0.40;') && steamSrc.includes('s.baseScale * (0.65 + p * 1.4)') && steamSrc.includes('sc * 0.62, sc * 1.25'), 'mug steam pairs slender idle wisps with lush round tap-puff clouds');
 
   // 3. Gemini Canvas Offline Check & Proxy Resilience (model sanitization + 404/400 fallback + 429 rate-limit status)
   const staleStorage = new Map([
@@ -5074,8 +5074,8 @@ test('Milestone 4d (v2.9.3-beta.1): Desktop Auto Tier Step-Down (<48 FPS -> Bala
   let falseTierEvents = 0;
   safeCtrl.onDprChange = () => { falseDprEvents++; };
   safeCtrl.onTierChange = () => { falseTierEvents++; };
-  for (let i = 0; i < 300; i++) {
-    safeCtrl.tick(0.034, { idlePaced: true, paceReason: 'cap30' }); // intentional ~34 ms cap30 delta
+  for (let i = 0; i < 40; i++) {
+    safeCtrl.tick(0.0333, { idlePaced: true, paceReason: 'idle30' }); // intentional 33.3 ms idle30
   }
   assert.equal(safeCtrl.ewmaMs, initEwma, 'idlePaced frames NEVER mutate survival.ewmaMs');
   assert.equal(safeCtrl.currentDpr, initDpr, 'idlePaced frames NEVER trigger false DPR step-down');
@@ -5083,8 +5083,16 @@ test('Milestone 4d (v2.9.3-beta.1): Desktop Auto Tier Step-Down (<48 FPS -> Bala
   assert.equal(falseDprEvents, 0);
   assert.equal(falseTierEvents, 0);
   assert.equal(safeCtrl.getTelemetry().idlePaced, true);
+  assert.equal(safeCtrl.getTelemetry().paceReason, 'idle30');
+  assert.equal(safeCtrl.getTelemetry().fps, 30, 'idle30 measures real ~30 FPS via displayEwmaMs');
+
+  // Real measured sub-30 FPS under Cap mode (e.g. 45 ms on Galaxy A5 -> 22 FPS (Cap)) without polluting ewmaMs
+  for (let i = 0; i < 40; i++) {
+    safeCtrl.tick(0.045, { idlePaced: true, paceReason: 'cap30' });
+  }
+  assert.equal(safeCtrl.ewmaMs, initEwma, 'cap30 slow frames still NEVER mutate watchdog ewmaMs');
+  assert.equal(safeCtrl.getTelemetry().fps, 22, 'cap30 reports real measured 22 FPS instead of hardcoded 30');
   assert.equal(safeCtrl.getTelemetry().paceReason, 'cap30');
-  assert.equal(safeCtrl.getTelemetry().fps, 30);
 
   // 4. Persistence & Settings -> Audio & GFX toggle markup/binding + strict watchlist line guard
   assert.equal(ex.createDefaultSessionSlice().capFps30, false, 'capFps30 defaults to false');
@@ -5112,7 +5120,7 @@ test('Milestone 4d (v2.9.3-beta.1): Desktop Auto Tier Step-Down (<48 FPS -> Bala
   assert.ok(settingsBindLines < 1180, `settingsAndBackupBindings.js stays < 1,180 lines (got ${settingsBindLines})`);
 });
 
-test('Milestone 4d Stabilization (v2.9.3-beta.2): Lite Audio DSP Bypass, Export Pack Lock/Toast & Delicate Bloom-Safe Mug Steam', () => {
+test('Milestone 4d Stabilization (v2.9.3-beta.3): Lite Audio DSP Bypass, Export Pack Lock/Toast, Desktop Idle Fixes & Split Mug Steam', () => {
   const { exports: app } = loadRealAppHelpers();
 
   // 1. Lite Audio DSP Bypass: bypasses ConvolverNode + lfo1->rainFilter.frequency and restores cleanly
@@ -5186,7 +5194,20 @@ test('Milestone 4d Stabilization (v2.9.3-beta.2): Lite Audio DSP Bypass, Export 
   const roomV2Src = fs.readFileSync(path.join(rootDir, 'src', 'scene', 'studyRoomV2.js'), 'utf8');
   assert.ok(roomV2Src.includes('audioEngine?.setLiteAudioMode?.(Boolean(isLite));'), 'studyRoomV2 wires audioEngine.setLiteAudioMode');
 
-  // 2. Export Pack processing toast, 1-frame yield & double-tap disabled guard
+  // 2. Desktop Idle 30 FPS Fixes: OrbitControls uses 'end' (not 'change') & pointermove ignores <4px jitter
+  const propsSrc = fs.readFileSync(path.join(rootDir, 'src', 'scene', 'scenePropsAndVisuals.js'), 'utf8');
+  assert.ok(
+    propsSrc.includes("controls.addEventListener('end', () => markActiveInteraction?.())")
+      && !propsSrc.includes("controls.addEventListener('change'"),
+    'configureOrbitControls uses start/end instead of change so damping decay does not block idle 30 FPS',
+  );
+  const eventsSrc = fs.readFileSync(path.join(rootDir, 'src', 'ui', 'eventBindings.js'), 'utf8');
+  assert.ok(
+    eventsSrc.includes('Math.hypot(e.clientX - lastMoveX, e.clientY - lastMoveY) >= 4'),
+    'pointermove ignores <4px optical-mouse desk jitter',
+  );
+
+  // 3. Export Pack processing toast, 1-frame yield & double-tap disabled guard
   const settingsBindSrc = fs.readFileSync(path.join(rootDir, 'src', 'ui', 'settingsAndBackupBindings.js'), 'utf8');
   assert.ok(
     settingsBindSrc.includes('if (exportPackBtn.disabled) return;')
@@ -5203,7 +5224,7 @@ test('Milestone 4d Stabilization (v2.9.3-beta.2): Lite Audio DSP Bypass, Export 
     'runPackExportBtn has double-tap lock and finally restore',
   );
 
-  // 3. Delicate Hot-Mug Steam: bloom-safe <1.0 HDR tint, subtle opacity & wispy vertical proportion
+  // 4. Split Mug Steam: delicate slender idle wisps (0.11 opacity, 0.62/1.25 aspect) + lush round tap puff (0.14 scale, 0.40 opacity, <1.0 HDR)
   const steamSrc = stripModuleSyntax(fs.readFileSync(path.join(rootDir, 'src', 'shaders', 'atmosphereShaders.js'), 'utf8'));
   const mockThree = {
     Group: class { constructor() { this.children = []; } add(c) { this.children.push(c); } },
@@ -5223,13 +5244,16 @@ test('Milestone 4d Stabilization (v2.9.3-beta.2): Lite Audio DSP Bypass, Export 
   vm.runInNewContext(`${steamSrc}\nglobalThis.createGpuMugSteam = createGpuMugSteam;`, sCtx);
   const mugSteam = sCtx.createGpuMugSteam(new mockThree.Vector3(0.49, 0.922, 0.34));
   mugSteam.triggerPuff();
-  mugSteam.update(0.5, 0.5, false, false);
+  for (let k = 0; k < 30; k++) {
+    mugSteam.update(0.04, 0.04 * (k + 1), false, false);
+  }
   const idleSprite = mugSteam.group.children[0];
   const puffSprite = mugSteam.group.children[10];
-  assert.ok(idleSprite.material.color.r < 1.0 && idleSprite.material.color.g < 1.0 && idleSprite.material.color.b < 1.0, 'HDR steam tint stays strictly < 1.0');
-  assert.ok(idleSprite.material.opacity <= 0.15, `idle steam opacity stays delicate <= 0.15 (got ${idleSprite.material.opacity})`);
-  assert.ok(puffSprite.material.opacity <= 0.25, `puff steam opacity stays delicate <= 0.25 (got ${puffSprite.material.opacity})`);
-  assert.ok(puffSprite.scale.y > puffSprite.scale.x * 1.35, 'steam sprites use wispy vertical proportion (0.78 / 1.12)');
+  assert.ok(idleSprite.material.color.r < 1.0 && puffSprite.material.color.r < 1.0, 'both idle & puff HDR tints stay < 1.0 (bloom-safe)');
+  assert.ok(idleSprite.material.opacity <= 0.14, `idle steam wisps stay delicate <= 0.14 (got ${idleSprite.material.opacity})`);
+  assert.ok(idleSprite.scale.y > idleSprite.scale.x * 1.8, 'idle wisps use slender 0.62 / 1.25 vertical ratio');
+  assert.ok(puffSprite.material.opacity > 0.25 && puffSprite.material.opacity <= 0.42, `tap puff restores lush billowing opacity (got ${puffSprite.material.opacity})`);
+  assert.equal(Math.round(puffSprite.scale.x * 1000), Math.round(puffSprite.scale.y * 1000), 'tap puff uses round 1:1 billowing sprite scale');
 });
 
 

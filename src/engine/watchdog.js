@@ -262,6 +262,7 @@ export class AbyssalSurvivalController {
     );
 
     this.ewmaMs = 16.67;
+    this.displayEwmaMs = 16.67;
     this._frameSpikes = [];
     this.framesSinceAdjust = 0;
     this._slowTierWindows = 0;
@@ -429,7 +430,8 @@ export class AbyssalSurvivalController {
       gpuTextures = 0,
       gpuGeometries = 0,
     } = metrics || {};
-    const fps = idlePaced ? 30 : Math.round(1000 / Math.max(1, this.ewmaMs));
+    const measuredMs = idlePaced ? this.displayEwmaMs : this.ewmaMs;
+    const fps = Math.round(1000 / Math.max(1, this.displayEwmaMs));
     const worstMs = this.getWorstFrameMs();
     const presetLabel = GRAPHICS_QUALITY_PRESETS[this.qualityPreset]?.label || 'Auto';
     const tierLabels = ['T0 Bloom4', 'T1 Bloom2', 'T2 Direct'];
@@ -442,7 +444,7 @@ export class AbyssalSurvivalController {
     const setTxt = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
     const paceSuffix = paceReason === 'cap30' ? ' (Cap)' : ' (Idle)';
     setTxt('tele-fps', idlePaced ? `${fps} FPS${paceSuffix}` : `${fps} FPS`);
-    setTxt('tele-ms', `${this.ewmaMs.toFixed(1)} ms (max ${Math.round(worstMs)} ms)`);
+    setTxt('tele-ms', `${measuredMs.toFixed(1)} ms (max ${Math.round(worstMs)} ms)`);
     setTxt('tele-dpr', `${this.currentDpr.toFixed(2)}× / ${bypassHDR ? 'Direct' : `${msaaSamples}×AA`}`);
     setTxt('tele-draws', `${sceneDrawCalls}`);
     setTxt('tele-res', resStr);
@@ -477,8 +479,9 @@ export class AbyssalSurvivalController {
 
   getTelemetry() {
     return {
-      fps: this._lastMetrics.idlePaced ? 30 : Math.round(1000 / Math.max(1, this.ewmaMs)),
+      fps: Math.round(1000 / Math.max(1, this.displayEwmaMs)),
       ewmaMs: Number(this.ewmaMs.toFixed(1)),
+      displayEwmaMs: Number(this.displayEwmaMs.toFixed(1)),
       worstFrameMs: Number(this.getWorstFrameMs().toFixed(1)),
       dpr: this.currentDpr,
       maxDpr: this.maxDpr,
@@ -522,7 +525,10 @@ export class AbyssalSurvivalController {
       }
     }
 
-    // Critical watchdog safety: intentional 30 FPS idle pacing must NEVER pollute ewmaMs
+    const displayMs = Math.min(250, Math.max(4, dtSeconds * 1000));
+    this.displayEwmaMs = this.displayEwmaMs * 0.78 + displayMs * 0.22;
+
+    // Critical watchdog safety: intentional 30 FPS idle/cap pacing must NEVER pollute ewmaMs
     // or trigger false DPR / quality-tier step-downs!
     if (m.idlePaced) {
       const now = typeof performance !== 'undefined' ? performance.now() : Date.now();

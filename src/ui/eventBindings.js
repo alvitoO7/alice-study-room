@@ -799,9 +799,15 @@ export function bindEvents() {
     state.pointer.y = -((e.clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1;
   };
 
+  let lastMoveX = null;
+  let lastMoveY = null;
   domEl.addEventListener('pointermove', (e) => {
     if (!e.isPrimary) return;
-    markActiveInteraction();
+    if (e.buttons > 0 || lastMoveX === null || Math.hypot(e.clientX - lastMoveX, e.clientY - lastMoveY) >= 4) {
+      lastMoveX = e.clientX;
+      lastMoveY = e.clientY;
+      markActiveInteraction();
+    }
     updatePointerNdcFromEvent(e);
   }, { passive: true });
 
