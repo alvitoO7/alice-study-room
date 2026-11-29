@@ -218,6 +218,7 @@
 - [ ] **[Major - Candidate for 6 / 8]** `"External Brain"` Two-Tier Companion Memory Architecture: keep `~15` Pinned Core Facts + `~25` Rolling Active Memories in prompt context, and evict older memories into a searchable on-device **Cold Archive** (`IndexedDB`/JSON, `500–1,000+` entries) retrieved dynamically per turn via `0.2 ms` keyword/tag scoring instead of FIFO-deleting old memories.
 - [ ] **[Minor - Candidate for 5b]** Interactable 3D Window (Time & Weather Reaction): 1-tap makes the companion remark on current time/weather/rain (paired with Milestone `5b`'s 5-preset Time System); defer Bed & secondary room-spot anchors to Milestone `7` to avoid hollow "coming soon" stubs.
 - [ ] **[Major - Candidate for 6]** Zero-Background Companion Reminders & Away Check-Ins: Android OS-scheduled notifications via native `AlarmManager` / `BroadcastReceiver` (`0%` always-on background drain; app stays completely closed until OS fires the alarm and launches straight into an in-character check-in message), paired with in-tab/on-return overdue reminders on `.html`/Canvas.
+- [ ] **[Minor - Candidate for 5b / 7]** Opt-In Subtle Gyroscope Parallax (`±6°–10°` gentle depth sway layered over touch orbit—NOT full 360° gyro orbit which causes fatigue/motion sickness): works on Android APK (`SensorManager` / `deviceorientation`) & standalone mobile HTTPS/PWA, gracefully hidden when sandboxed Gemini Canvas iframes block motion sensors.
 - [ ] **[Major - v4+ R&D]** True free-roam open world (explicitly parked beyond Milestone 8's Connected-Node architecture).
 
 
