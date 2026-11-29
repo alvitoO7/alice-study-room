@@ -117,12 +117,13 @@
 
 ---
 
-## Milestone 4d (`v2.9.3`) — `feat/perf-lite-fillrate-pacing` *(Queued · Pre-Milestone Review Required)*
+## Milestone 4d (`v2.9.3`) — `feat/perf-lite-fillrate-pacing` *(Pre-Milestone Review Complete · Ready to Branch)*
 
 - [ ] **[P1 - Legacy Mobile GPU] True Legacy-Phone `Lite` Fill-Rate Mode**
-  - Validated against 2017 Samsung Galaxy A5 (`Mali-T830`, `< 300 MB` RAM yet fragment-shader bound): add `body.gfx-lite` (`backdrop-filter: none`), disable shadow maps + 3 secondary `PointLight`s in `Lite`, reduce `windowSky` FBM octaves, and allow `0.50 MP` (`~0.65×` DPR) pixel cap on legacy mobile GPUs.
+  - Validated against 2017 Samsung Galaxy A5 (`Mali-T830`, `< 300 MB` RAM yet fragment-shader bound): add `body.gfx-lite` (`backdrop-filter: none` + opaque dark-glass fallback), disable shadow maps (`renderer.shadowMap.enabled = false` + `castShadow = false` + one-time `receiveShadow` material refresh) + 3 secondary `PointLight`s (`windowFillLight`, `deskLampBounce`, `laptopScreenLight` + dim `radioGlowLight`) with subtle ambient compensation in `Lite`, cut `windowSkyShader.js` FBM octaves (`4 → 2` via `uLiteMode`) & secondary rain layers, and enforce `MOBILE_LITE_MAX_RENDER_PIXELS = 500_000` (`0.50 MP` / `0.65×` DPR floor) on mobile `Lite` while keeping `LOW_RAM_MAX_RENDER_PIXELS = 1_100_000` for desktop `Lite`.
 - [ ] **[P2 - Thermal & Battery Pacing] Adaptive Desktop `Auto` Tier Step-Down + Optional `30 FPS` Idle Pacing**
-  - Step Desktop `Auto` down (`Tier 0 → Tier 1 Balanced`) when sustained `< 48 FPS` on integrated GPUs, and add optional `30 FPS` idle ambient pacing (`> 5s` no input, instant `60 FPS` wake on pointer/key/touch/`camAnim`) to save laptop/phone battery & thermals.
+  - Step Desktop `Auto` down (`Tier 0 → Tier 1 Balanced`, `2× MSAA` + 2-level bloom) when sustained `< 48 FPS` (`ewmaMs > 20.8 ms`) persists across 2 consecutive evaluation windows on integrated GPUs (no automatic ping-pong back up).
+  - Add optional **`🔋 Idle Power Saver (30 FPS)`** toggle inside `⚙️ Settings → Audio & GFX` (OFF by default; persisted; throttles to `~30 FPS` after `> 5s` no input with instant `60 FPS` wake on pointer/touch/key/camera/crossfade, without polluting `survival.ewmaMs` into false DPR step-downs!).
 
 ---
 
