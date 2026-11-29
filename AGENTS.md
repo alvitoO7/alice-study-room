@@ -41,5 +41,5 @@ Never branch off a stale local `main`. Never trust another agent's self-reported
   - **`[idea]` / `[consult]`:** Assess trade-offs, answer technical questions, and log to `## Idea Pool` **only** (do **not** generate a coding `/goal` prompt unless asked).
   - **`[qa]` / `[bug]`:** Diagnose root causes, triage `NOW` vs. `LATER`, and prepare a Stabilization `/goal` prompt (or Beat 4 Merge if clean).
   - **`[audit]`:** Read-only 6-Pillar Health Audit ([`docs/AUDIT_GUIDE.md`](./docs/AUDIT_GUIDE.md))—zero code/scope edits.
-- **Smaller-Model Chat Report Contract:** Coding prompts must end with a tail-anchored **Final Chat Output Contract** requiring the Coding Session to print a concise 5-bullet result summary + 3 human QA steps in chat (not only in the Git commit body).
+- **Smaller-Model Chat Report Contract:** Coding prompts must end with a tail-anchored **Final Chat Output Contract** requiring the Coding Session to print a concise 5-bullet engineering result summary + **3–6 atomic human QA steps** (proportional to changed surfaces, 1 clear check per area — not only in the Git commit body).
 
