@@ -267,6 +267,14 @@
   5. **Single-Branch Cloud Clones:** Cloud sandboxes cloned with `+refs/heads/main:refs/remotes/origin/main` hide remote feature branches from `git fetch origin` until you check `git ls-remote --heads origin` or widen `remote.origin.fetch` to `+refs/heads/*:refs/remotes/origin/*`.
 - **The Rule:** Keep global toast layers above every modal (`z-[80]+`), dolly back with a narrower vertical FOV on `aspect > 1.95` ultrawide screens, use world-space sprites/quads instead of oversized `gl_PointSize` particles, low-pass procedural noise transients for phone speakers, and verify `git ls-remote` before assuming a remote branch wasn't pushed.
 
+### 4.16 VSync Harmonics (`40 Hz ÷ 2 = 20 FPS`), Real vs. Watchdog Telemetry & Legacy WebAudio DSP Starvation
+- **How you hit it:** Milestone `4d` (`v2.9.3`) uncovered 3 crisp real-hardware physics lessons:
+  1. **VSync Harmonics Explained Both `40 FPS` & `20 FPS` Idle:** When a Windows laptop panel runs at `40 Hz` (`25 ms` per `requestAnimationFrame` vsync — common on battery / Intel Display Power Saving), forcing the discrete GPU has zero effect because the *display itself* ticks every `25 ms`. Then our `33 ms` idle skip skips tick 1 (`25 < 33`) and renders tick 2 (`50 >= 33`), producing an exact `40 ÷ 2 = 20 FPS` idle harmonic!
+  2. **Separate *Display* Telemetry From *Watchdog* EWMA:** Hardcoding `fps = idlePaced ? 30 : ...` hid real performance (`22 FPS` on a legacy phone) and made idle pacing unverifiable. Tracking a separate `displayEwmaMs` on every rendered frame while freezing `ewmaMs` during intentional pacing shows exact real FPS without triggering false DPR drops.
+  3. **WebAudio `ConvolverNode` + Audio-Rate `BiquadFilter` Starves Legacy CPUs:** On the 2017 Galaxy A5 (`Exynos 7880`), running a `0.85s` stereo FFT `ConvolverNode` alongside an `OscillatorNode` modulating `rainFilter.frequency` at audio-rate (`48,000` coefficient recalcs/sec) caused audio underrun crackling when Rain turned on; bypassing both in `Lite` mode eliminated crackling completely and even lifted frame smoothness.
+- **The Rule:** Never hardcode telemetry numbers (always measure `displayEwmaMs` separately from closed-loop watchdog state), recognize `rAF` divisors (`40 Hz → 20 FPS`, `60 Hz → 30 FPS`), and strip `ConvolverNode` + audio-rate filter modulation in `Lite` mode for legacy CPUs.
+
+
 
 
 
