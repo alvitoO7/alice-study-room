@@ -1,6 +1,6 @@
 # Human QA & Problem-Retraced Testing Guide (`docs/QA_TESTING_GUIDE.md`)
 
-> **Purpose:** Your hands-on **Human Testing Handbook** built directly from every real-device bug report across `v2.6.2` → `v2.9.2-beta`. Every test below (`HT-01` – `HT-18`) maps a real problem you previously hit to the exact **step-by-step action** and **Pass/Fail check** on your Android phone and PC.
+> **Purpose:** Your hands-on **Human Testing Handbook** built directly from every real-device bug report across `v2.6.2` → `v2.9.3`. Every test below (`HT-01` – `HT-19`) maps a real problem you previously hit to the exact **step-by-step action** and **Pass/Fail check** on your Android phone and PC.
 > See [`PLAYBOOK.md`](./PLAYBOOK.md) for Beat 0–5 workflow, [`AUDIT_GUIDE.md`](./AUDIT_GUIDE.md) for read-only audits, and [`DEVELOPER_FIELD_GUIDE.md`](./DEVELOPER_FIELD_GUIDE.md) for engineering lessons.
 
 ---
@@ -10,11 +10,12 @@
 | Release Type | Time | Run These Tests |
 | :--- | :---: | :--- |
 | **Tiny Hotfix / Targeted Fix** | ~2–3 min | `HT-01`, `HT-02`, `HT-03`, `HT-04` + the specific `HT-##` for the changed area |
-| **Milestone Release Candidate (e.g. `v2.9.2`)** | ~7–9 min | Full pass **`HT-01` → `HT-18`** across Android APK + Desktop `.html` / Canvas |
+| **Milestone Release Candidate (e.g. `v2.9.3`)** | ~8–10 min | Full pass **`HT-01` → `HT-19`** across Android APK + Desktop `.html` / Canvas |
 | **Milestone 4c (`v2.9.2-beta`) Primary Focus** | ~4–5 min | `HT-01`, `HT-03`, **`HT-05`**, **`HT-08`**, **`HT-09`**, **`HT-10`**, **`HT-18`** |
+| **Milestone 4d (`v2.9.3-beta`) Primary Focus** | ~4–5 min | `HT-01`, **`HT-11`**, **`HT-12`**, **`HT-17`** (Export Pack), **`HT-19`** |
 
 > **Why Human Testing Still Matters (3-Layer Pyramid):**
-> - **Layer 1 (`npm test`, `54+` tests):** Proves logic, migrations, API fallbacks, LRU/shader math, `< 1,200`-line & acyclic-graph caps, and bundle contents.
+> - **Layer 1 (`npm test`, `63+` tests):** Proves logic, migrations, API fallbacks, LRU/shader math, `< 1,200`-line & acyclic-graph caps, and bundle contents.
 > - **Layer 2 (Headless Chrome WebGL CDP across `390×844` / `844×390` / `1440×900`):** Proves real boot, CSS loading, zero console/AudioContext errors, and bounding-box geometry.
 > - **Layer 3 (This Guide — Real Phone + PC):** The **only** layer that catches real Android WebView RAM/thermals, soft-keyboard bounce, `backdrop-filter` flicker, touch ghost-clicks, speaker vs. headphone acoustics, smooth feel, and UX clutter.
 
@@ -169,13 +170,22 @@
   3. **3D Staging, Chair Swivel, Fluffy Steam, Adaptive Icon & 2-Tap Props:** Compare Alice's proportions in `19.5:9` phone landscape against her `Character` thumbnails; orbit left/right watching the desk tuck, swivel chair, and wall clock clearance from the curtain; tap the **Coffee Mug** (billowing pre-Abyssal puff), double-tap **Laptop** (`💻 Study Desk`) and **Notebook** (`📓 Schedule & Study Log`), and check the **Samsung One UI launcher icon** for zero squircle crop.
 - **Pass Criteria:** Smooth 1-tap preset cycling & camera framing in both orientations; zero `Narrow` badge overlap; natural `19.5:9` proportions & subtle chair swivel; lush billowing mug steam above the rim; reliable 2-tap Laptop & Notebook modals; clean squircle-safe launcher icon.
 
+#### `HT-19` — Legacy-Phone `Lite` Fill-Rate, Lite Audio DSP Bypass, Desktop `Auto` Step-Down & Idle `30 FPS` Pacing
+- **Originating Bug Report (`v2.9.3-beta.1` – `beta.3`):** 2017 Galaxy A5 (`Mali-T830`) stuttered in `Lite` despite low RAM (fragment-shader bound by `backdrop-filter` glass, shadows & 4-octave sky FBM); Rain ON caused audio crackle (`ConvolverNode` + audio-rate `rainFilter` LFO starving the CPU); Telemetry HUD showed a hardcoded `30 FPS` during idle; a Windows `40 Hz` panel read `20 FPS` idle; double-tapping **⬇ Export Pack** fired twice. *(Automated guards: Tests 61–63)*
+- **How to Test:**
+  1. **Legacy Phone `Lite`:** On the oldest available Android phone, set `⚙️ Settings → Audio & GFX` to `Auto` OFF → **`Lite`**, enable Telemetry HUD, orbit + swap 5 expressions with **Rain ON** and Lo-Fi playing for ~30s.
+  2. **Idle Pacing & Honest Telemetry:** Stop touching the screen/mouse for `> 5s` and watch HUD FPS; then touch/orbit once. Toggle **`🔋 Lock 30 FPS Cap`** ON and OFF.
+  3. **Desktop `Auto` Step-Down:** On an integrated-GPU laptop with `Auto` ON, keep the room busy (orbit) for ~10s while watching the resolved tier.
+  4. **Export Lock & Steam:** Double-tap **⬇ Export Pack**, then compare the idle mug steam with a mug tap.
+- **Pass Criteria:** `Lite` glass panels are opaque (no blur), there are no shadows, and both visuals and audio stay smooth and crackle-free with Rain ON. Idle HUD shows a **measured** FPS (≈ `30`, or an `rAF` divisor such as `20` on a `40 Hz` panel) and wakes to full FPS instantly on input. Desktop `Auto` steps down to `Balanced` once under sustained `< 48 FPS` and never ping-pongs back. Export shows `⏳ Exporting...` and fires only once. Idle steam is delicate wisps; a tap produces a lush puff.
+
 ---
 
 ## 3. Coding Session Pre-Handoff Standard (Layers 1 & 2)
 
 Before pushing any branch for your Human QA pass above, every coding session must complete:
 1. **Fresh `main` Sync:** `git fetch origin && git checkout main && git pull --ff-only origin main` (per [`AGENTS.md`](../AGENTS.md)).
-2. **Dual Target Builds:** `npm run build:singlefile && npm run build:apk` (signed via Drive keystore, verified by `apksigner`).
+2. **Dual Target Builds:** `npm run build:singlefile && npm run build:apk` (signed via Drive keystore, verified by `apksigner`). **Required before Layer 1:** `tests/evaluation.test.mjs` reads the gitignored `dist/*.html` at load (the whole suite aborts with `0` tests without it) and `dist/*.apk` in Tests `10`, `21`, `35`.
 3. **Layer 1 (`npm test`):** `100%` passing (`0` failed, `0` skipped) including new regression tests for every bug fixed + `< 1,200`-line headroom & acyclic module checks.
 4. **Layer 2 (Headless Chrome WebGL CDP):** Verified across `390×844`, `844×390`, and `1440×900` with `0` console errors, `0` AudioContext warnings, CSS loaded, and viewport geometry checked.
 5. **Zero-Copy-Paste Commit Handoff:** Record `npm test` count, max file line counts, artifact sizes, and CDP pass summary inside the pushed commit message body (or Draft PR) so the Advisor can audit directly via `git fetch`.

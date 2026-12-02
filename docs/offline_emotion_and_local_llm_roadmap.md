@@ -16,7 +16,7 @@
 ### 0.1 Finalized Design Decisions
 1. **Mood UI Visibility:** Place the **8-Axis Mood Meter + Personality Archetype Selector** inside a collapsible **"Inspect Mood State"** panel inside `#memory-modal`, keeping the main 3D HUD completely clean and uncluttered.
 2. **Finalized Execution Sequence:**
-   - **Step 0 (Pre-`v2.7.0` Modularization + Abyssal Rendering Integration):** Split [index.html](file:///home/antigravity/alice-study-room/public/index.html) (`~9.4k` lines) into clean ES modules (`src/affective/`, `src/scene/`, `src/shaders/`, `src/audio/`, `src/ai/`, `src/character/`) and integrate validated Abyssal rendering modules while keeping `20/20` tests, `build-apk.sh`, and `build-singlefile.mjs` green.
+   - **Step 0 (Pre-`v2.7.0` Modularization + Abyssal Rendering Integration):** Split [index.html](../public/index.html) (`~9.4k` lines) into clean ES modules (`src/affective/`, `src/scene/`, `src/shaders/`, `src/audio/`, `src/ai/`, `src/character/`) and integrate validated Abyssal rendering modules while keeping `20/20` tests, `build-apk.sh`, and `build-singlefile.mjs` green.
    - **Phase 1 (`v2.7.0`):** Unified Always-On 37-Expression Pool + Character-Agnostic Affective Engine (VAD/GEW + 8-Axis Plutchik Decay + Composable Offline Brain + Collapsible "Inspect Mood State" in `#memory-modal`).
    - **Phase 2A (Offline Activities — formerly Phase 5):** Built-in Pomodoro / Focus Timer synced to 3D desk clock & affective vector + guided one-tap emotional check-ins.
    - **Phase 2B (Offline PWA — formerly Phase 2):** Service Worker precaching + `manifest.json` + Multi-Provider Web Unification (leaving Gemini Canvas cleanly).
@@ -26,7 +26,7 @@
 ### 0.2 Four Zero-Rewrite Architectural Guardrails
 
 #### Rule 1 — Modular ES Architecture First (Step 0)
-Before adding `v2.7.0` features, decompose the monolithic `~9,400`-line [index.html](file:///home/antigravity/alice-study-room/public/index.html) into clean, independently testable ES modules under `src/`:
+Before adding `v2.7.0` features, decompose the monolithic `~9,400`-line [index.html](../public/index.html) into clean, independently testable ES modules under `src/`:
 
 ```text
 src/
@@ -39,17 +39,17 @@ src/
 ```
 
 - **Build & Test Continuity Contract:**
-  - [evaluation.test.mjs](file:///home/antigravity/alice-study-room/tests/evaluation.test.mjs) must continue passing **all 20 existing tests** (plus new modular unit tests), importing real ES module exports cleanly.
-  - [scripts/build-apk.sh](file:///home/antigravity/alice-study-room/scripts/build-apk.sh) must stage/bundle the modular `src/` assets into `assets/www/` with zero CDN dependencies.
-  - [scripts/build-singlefile.mjs](file:///home/antigravity/alice-study-room/scripts/build-singlefile.mjs) must inline the bundled JS modules, compiled Tailwind CSS, 148 portraits, and 13 MP3 voice clips into a valid standalone single-file HTML (`dist/alice_s_study_room_mobile_2_5d_edition.html`).
+  - [evaluation.test.mjs](../tests/evaluation.test.mjs) must continue passing **all 20 existing tests** (plus new modular unit tests), importing real ES module exports cleanly.
+  - [scripts/build-apk.sh](../scripts/build-apk.sh) must stage/bundle the modular `src/` assets into `assets/www/` with zero CDN dependencies.
+  - [scripts/build-singlefile.mjs](../scripts/build-singlefile.mjs) must inline the bundled JS modules, compiled Tailwind CSS, 148 portraits, and 13 MP3 voice clips into a valid standalone single-file HTML (`dist/alice_s_study_room_mobile_2_5d_edition.html`).
 
 #### Rule 2 — Character-Agnostic Persistence & Face-Lock Prompts from Day 1 of `v2.7.0`
 - **Namespace All Companion Data Under `characterId` (Default: `"alice"`):**
   - Session state, long-term memories, affective state (`user_perception`, `ai_internal_mood`, `baseline_personality`, `last_updated_unix`), and custom voice packs in IndexedDB are keyed by `characterId` (e.g., `characters["alice"]` / IndexedDB key `[characterId, exprKey]`), with automatic one-way migration from legacy flat `v2.6.x` keys (`alice_study_session_v1`, `alice_memories_v1`, `alice_voice_pack_db_v1`) and backward-compatible JSON Export/Import.
 - **Bind Personality Archetype to the Character Profile:**
   - Each character record owns its `archetype`, `baseline_personality`, `decay_rate`, `name`, `personaSummary`, and active outfit/voice metadata—so switching characters later automatically swaps memories, voice pack, mood history, and temperament with zero schema migration.
-- **Remove Hardcoded Alice Physical Traits from the Custom-Reference Branch of [`generateExpressionPortrait()`](file:///home/antigravity/alice-study-room/public/index.html#L3850):**
-  - Currently, line [`3880–3881`](file:///home/antigravity/alice-study-room/public/index.html#L3880-L3881) injects Alice's jet-black bob, bangs, winged eyeliner, and ruby-crimson eyes *even when `refObj` is a user-uploaded custom photo*.
+- **Remove Hardcoded Alice Physical Traits from the Custom-Reference Branch of [`generateExpressionPortrait()`](../public/index.html):**
+  - Currently, line [`3880–3881`](../public/index.html) injects Alice's jet-black bob, bangs, winged eyeliner, and ruby-crimson eyes *even when `refObj` is a user-uploaded custom photo*.
   - In `v2.7.0`, when a custom reference photo (`refObj && !refObj.isDefault`) is supplied, `identityInstruction` becomes strictly **character-agnostic** (*"Preserve the EXACT facial identity, skin tone, face shape, hair color, hairstyle, eye color, eyebrows, nose, lips, and distinctive physical traits of the person in the provided reference image. They must be unmistakably the exact same person."*). Alice's specific physical description is kept only in the default `"alice"` character profile / no-reference fallback.
 
 #### Rule 3 — Validated 3D / 2.5D Rendering Rules (from Abyssal R&D Prototype)
@@ -58,7 +58,7 @@ src/
   - **NEVER** render single-image room dioramas floating inside a black void.
 - **Required Rendering Architecture (ALWAYS Keep):**
   - Maintain a **real enclosed 3D room shell** (Study Room now; extensible to future enclosed environments such as a Café or a protected-clearing Outdoors shell later).
-  - Render characters using **zero-warp cylindrical 2.5D portrait geometry (`curveDepth = 0.08`)** combined with our **v2.6.0 shoulder-locked `1:1` (`640×640`) landmark normalization** ([`measurePortraitLandmarks()`](file:///home/antigravity/alice-study-room/public/index.html#L2551), [`computeNormalizedPortraitTransform()`](file:///home/antigravity/alice-study-room/public/index.html#L2657)).
+  - Render characters using **zero-warp cylindrical 2.5D portrait geometry (`curveDepth = 0.08`)** combined with our **v2.6.0 shoulder-locked `1:1` (`640×640`) landmark normalization** ([`measurePortraitLandmarks()`](../public/index.html), [`computeNormalizedPortraitTransform()`](../public/index.html)).
 
 #### Rule 4 — Unified Local-LLM + Graphics Coexistence Performance-Tier Hook
 Reserve a centralized **Performance-Tier Controller** (`src/scene/performanceTier.js`) queried by the renderer, portrait texture cache, and AI backends:
@@ -75,13 +75,13 @@ Reserve a centralized **Performance-Tier Controller** (`src/scene/performanceTie
 
 | Subsystem | Current Implementation (`v2.6.2`) | Current Limitation |
 |---|---|---|
-| **Code Structure** | Single `~9,396`-line [index.html](file:///home/antigravity/alice-study-room/public/index.html) | Too monolithic for clean multi-character, shader/rendering, PWA, and local-LLM expansion |
-| **Visual Emotions** | 5 Core ([`EXPRESSIONS`](file:///home/antigravity/alice-study-room/public/index.html#L1452)) + 32 Plutchik ([`PLUTCHIK_EXPRESSIONS`](file:///home/antigravity/alice-study-room/public/index.html#L1495)) backed by `148` shoulder-locked `1:1` WebP portraits across 4 outfits | Stateless per turn; `state.expandedEmotions` defaults to `false` (locking Alice to 5 positive/neutral moods and blocking 6 of 13 voice clips); unbounded `expressionCache` texture growth |
-| **Face-Lock Prompting** | [`generateExpressionPortrait()`](file:///home/antigravity/alice-study-room/public/index.html#L3850) (`1:1` aspect ratio) | Hardcodes Alice's physical traits inside the `refObj` branch, interfering with custom uploaded characters |
-| **Voice Cues** | 13 normalized MP3 cues mapped across 37 slots ([`PREBUILT_VOICE_CLIPS`](file:///home/antigravity/alice-study-room/public/index.html#L4434), [`VOICE_FALLBACK_MAP`](file:///home/antigravity/alice-study-room/public/index.html#L4437)) + IndexedDB custom packs | Triggered per turn/tap only; not namespaced per `characterId` |
-| **Mood Inference** | [`inferMood()`](file:///home/antigravity/alice-study-room/public/index.html#L7324-L7434) word-bounded regex rules | Flat single-label classification; no negation flipping (`"not happy"`), no intensifiers, no Arousal vs. Control distinction |
-| **Offline Replies** | [`parseChatReply()`](file:///home/antigravity/alice-study-room/public/index.html#L7436-L7518) + static `PLUTCHIK_FALLBACK_REPLIES` (1 line per emotion) | Repetitive offline; ignores memories, clock, room lighting, and user helplessness/control |
-| **Persistence & Backup** | [`buildSessionPayload()`](file:///home/antigravity/alice-study-room/public/index.html#L2070), [`buildBackupPayload()`](file:///home/antigravity/alice-study-room/public/index.html#L2165), [`importBackupJson()`](file:///home/antigravity/alice-study-room/public/index.html#L2178) + `AndroidBridge` prefs | Flat Alice-only keys; no persistent affective mood vector or personality baseline |
+| **Code Structure** | Single `~9,396`-line [index.html](../public/index.html) | Too monolithic for clean multi-character, shader/rendering, PWA, and local-LLM expansion |
+| **Visual Emotions** | 5 Core ([`EXPRESSIONS`](../public/index.html)) + 32 Plutchik ([`PLUTCHIK_EXPRESSIONS`](../public/index.html)) backed by `148` shoulder-locked `1:1` WebP portraits across 4 outfits | Stateless per turn; `state.expandedEmotions` defaults to `false` (locking Alice to 5 positive/neutral moods and blocking 6 of 13 voice clips); unbounded `expressionCache` texture growth |
+| **Face-Lock Prompting** | [`generateExpressionPortrait()`](../public/index.html) (`1:1` aspect ratio) | Hardcodes Alice's physical traits inside the `refObj` branch, interfering with custom uploaded characters |
+| **Voice Cues** | 13 normalized MP3 cues mapped across 37 slots ([`PREBUILT_VOICE_CLIPS`](../public/index.html), [`VOICE_FALLBACK_MAP`](../public/index.html)) + IndexedDB custom packs | Triggered per turn/tap only; not namespaced per `characterId` |
+| **Mood Inference** | [`inferMood()`](../public/index.html) word-bounded regex rules | Flat single-label classification; no negation flipping (`"not happy"`), no intensifiers, no Arousal vs. Control distinction |
+| **Offline Replies** | [`parseChatReply()`](../public/index.html) + static `PLUTCHIK_FALLBACK_REPLIES` (1 line per emotion) | Repetitive offline; ignores memories, clock, room lighting, and user helplessness/control |
+| **Persistence & Backup** | [`buildSessionPayload()`](../public/index.html), [`buildBackupPayload()`](../public/index.html), [`importBackupJson()`](../public/index.html) + `AndroidBridge` prefs | Flat Alice-only keys; no persistent affective mood vector or personality baseline |
 | **Local AI Support** | OpenAI-compatible HTTP endpoint (Ollama / LM Studio / Termux `llama.cpp`) | Requires external local server; single-file Canvas build locks to `data-canvas-only="true"` |
 
 ---
@@ -304,7 +304,7 @@ export function updateAffectiveState(aff, profile, vad, hints = {}, nowUnix = Da
 |---|---|---|---|
 | **Static Offline PWA (PC & Mobile Web)** | Service Worker precaches HTML + ES modules + CSS + Three.js + 148 portraits + 13 MP3s | **WebLLM (WebGPU)** + **Chrome `LanguageModel` (Gemini Nano)** + Loopback (`Ollama` / `LM Studio`) | Replaces raw `file://` HTML (which blocks Web Workers, SW, and OPFS model caches) |
 | **Native Android APK (`AliceStudyRoom-v2.apk`)** | Bundled in `assets/www/` | **LiteRT-LM** (`.litertlm` / `.task`, Google AI Edge Gallery ecosystem) + Termux `llama-server` | Weights never bundled in APK; imported from phone storage or downloaded once |
-| **Single-File HTML (`dist/*.html`)** | Base64-inlined portraits, voices, CSS & bundled JS | Cloud APIs / Gemini Canvas / `localhost` Ollama | Maintained continuously via [build-singlefile.mjs](file:///home/antigravity/alice-study-room/scripts/build-singlefile.mjs) |
+| **Single-File HTML (`dist/*.html`)** | Base64-inlined portraits, voices, CSS & bundled JS | Cloud APIs / Gemini Canvas / `localhost` Ollama | Maintained continuously via [build-singlefile.mjs](../scripts/build-singlefile.mjs) |
 
 ## 7. Small Local Model Prompting & Graphics Coexistence
 - **Dual Prompt Profile (`src/ai/`):**
