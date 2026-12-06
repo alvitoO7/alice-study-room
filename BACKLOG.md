@@ -127,27 +127,39 @@
 
 ---
 
-## Milestone 5a (`v2.10.0`) — `feat/character-studio-v2` *(Queued · Pre-Milestone Review Required)*
+## Milestone 5a (`v2.10.0`) — `feat/character-studio-v2` *(Beat 0 Locked · Next Up)*
 
-- [ ] **[P1 - Cutout & Prompt Quality] Chroma-Key & Tier-Proportional Pose Restraint Upgrade**
-  - Upgrade `processPortraitCutout()` with median/quartile border chroma sampling + interior enclosed-loop green/magenta island removal + reference-background ignore instruction so runtime Face-Lock cutouts match prebuilt Alice quality, and use calm arms-down facial-first prompts for Mild/Primary moods so poses don't jump theatrically between turns.
-  - *Cost Guardrail:* Validate prompt/cutout tweaks on **1 single pose (`✨ Paint AI`)** or free Gemini Canvas first—never test prompt changes via `Full 32 Pack` on a billed API key.
-- [ ] **[P1 - Character Assets] Manual Multi-File Expression Pack Uploads**
-  - Add manual multi-file expression pack uploads in Face Studio (filename-matched by emotion key, mirroring Voice Studio's bulk uploader) for 100% offline pre-drawn or externally generated custom packs.
-- [ ] **[P1 - Quality] Custom Outfit Profiles (`outfits[]` Schema With `palette`) & Vision Auto-Describe**
-  - Define per-character `outfits[]` schema (including swatch `palette` colors) inside `characterProfile` instead of globally applying Alice's 4 outfits to custom companions, mirroring **`Saved API Profiles` CRUD UX** (add / save / switch / delete named outfit profiles per character).
-  - **Dependency Rule:** Define and stabilize the `outfits[]` schema (with `palette`) *before* building procedural SVG Outfit Picker icons!
-  - Run an optional one-time vision auto-describe pass on first photo upload to preserve headgear (hijab, glasses, hats, accessories) and lock the photo's own clothing as default **Outfit 1**.
-- [ ] **[P1 - Character Consistency & Expressive Depth] Grounded Character Lore / Bio Card, Custom Personality Trait Sliders & Dual-Beat Expressive Chat**
-  - Add a grounded, editable per-character **Bio Card / Lore Sheet** (`backstory`, `studies_or_work`, `quirks & hobbies`, `current_life_arc` — pre-populated with canon Alice lore while 100% customizable for custom companions) injected cleanly into character context so LLMs never invent inconsistent details.
-  - Add **3–4 human Personality Trait Sliders** (**Warmth**, **Energy / Playfulness**, **Calmness / Recovery**, **Sensitivity**) mapped cleanly onto `baseline_personality` + `decay_rate`, turning the 3 existing archetypes (`☕ Cozy Buddy`, `🌿 Calm Guide`, `⚡ Sidekick`) into 1-tap presets + `Custom` state (avoiding raw 8-axis `Disgust`/`Fear` sliders).
-  - Pair with a **2-Part Expressive Chat Directive**: *(1) Attuned response to user input* + *(2) Companion's own authentic expression/perspective* drawn from `ai_internal_mood` and active Bio Card life context.
-- [ ] **[P2 - Packaging] Full Character Bundle `.zip` Export / Import**
-  - Extend Milestone 4b's `.zip` pack format to bundle full character profiles, compressed base photo, custom voices, and generated portraits together while keeping text-only JSON backups lean.
+- [ ] **[P0 - Step 0 Hygiene] Split `settingsAndBackupBindings.js` & Decouple Fresh-Clone `npm test`:**
+  - Extract Portrait Pack Bridge & AI/Image Provider bindings (`~548` lines) from `src/ui/settingsAndBackupBindings.js` (`1,175` → `< 700` lines) into `src/ui/packAndAiBindings.js`, and keep `modalsAndChatUI.js` (`1,089` lines) untouched by placing new Studio v2 UI in `faceAndVoiceStudioUI.js` or a dedicated `src/ui/characterStudioV2UI.js`.
+  - Lazy-load `dist/*.html` & `dist/*.apk` in `tests/evaluation.test.mjs` (decoupling Test `35`'s doc-sync assertions from APK presence) so `npm test` runs cleanly on a fresh clone (`t.skip` only on missing `dist/*` checks), paired with `"test:release": "STRICT_DIST_TESTS=1 node --test tests/evaluation.test.mjs"` enforcing `0 failed, 0 skipped` on Coding Session handoffs.
+- [ ] **[P1 - Wardrobe Schema & Vision] Custom Outfit Profiles (`outfits[]` With `palette`) & First-Upload Vision Auto-Describe:**
+  - Define per-character `outfits[]` schema (`id`, `short`, `name`, `prompt`, `chromaKey`, `palette: [primaryHex, accentHex]`, `builtIn`) inside `characterProfile` (`resolveCharacterOutfits` / `resolveOutfitMeta` across studio, selfie bar, pack export scope, backups, and chat context). Default Alice preserves exact `red`/`cream`/`denim`/`green` 148-WebP offline parity; custom companions get isolated outfits (zero Alice sweater leakage) with `Saved API Profiles`-style CRUD.
+  - *Dependency & Combinatorial Guardrails:* Stabilize `outfits[]` before rendering outfit swatches; custom outfits use **on-demand single-pose generation** or explicit `Quick Starter (5)` (never auto-queueing `37 × N` billed calls).
+  - Optional 1-shot vision auto-describe on first custom photo upload (gracefully skipped offline) to preserve headwear/accessories (hijab, glasses, hats) in `appearancePrompt` and lock the photo's own clothing as default **Outfit 1** (auto-selecting `#FF00FF` magenta key if clothing is green).
+- [ ] **[P1 - Cutout & Prompt Quality] Chroma-Key Quartile/Island Upgrade & Tier-Proportional Pose Restraint:**
+  - Upgrade `processPortraitCutout()` with border median/quartile chroma estimation + connected-component enclosed-loop `#00FF00`/`#FF00FF` pocket removal (clearing arm-waist/hair gaps without eroding green irises, jewelry, or interior clothing details) + pass-through preservation for already-transparent PNG/WebP uploads (`1:1` shoulder landmarks still normalized).
+  - Add reference-background ignore instructions + calm arms-down facial-first prompts for Mild/Primary moods so poses don't jump theatrically between turns. *Cost Guardrail:* Validate live prompt/cutout changes on **1 single pose (`✨ Paint AI`)** or free Canvas first.
+- [ ] **[P1 - Offline Assets & Creator Kit] Manual Multi-File Expression Pack Uploads & Starter Prompt Kit Export:**
+  - Add multi-file image pack upload in `Character → Appearance & Poses` auto-matching filenames/aliases (`happy.png`, `01_warm.webp`, etc.) to the 37 emotion keys for the active `outfit` (`IndexedDB` persisted across reloads), paired with a 1-tap **Starter Prompt Kit** export (`PROMPT_GUIDE.txt` + `pack-template.json` + Alice default `reference.jpg` via `.zip`/`data:` + clipboard bridge).
+
+> **Locked Beat 0 Exit Criteria:** (1) All ES modules acyclic & `< 1,090` lines (`settingsAndBackupBindings.js` `< 700`); fresh-clone `npm test` green & `npm run test:release` `100%` (`0` skipped). (2) Custom companions have isolated `outfits[]` CRUD + optional vision Outfit-1/headgear lock while Alice's 148 prebuilt WebPs stay instant offline. (3) Border-quartile + enclosed-loop cutout passes synthetic pixel tests (uneven border, arm loop, protected green iris) & calm Mild/Primary pose check. (4) Multi-file pack upload & Starter Prompt Kit work offline across reloads.
 
 ---
 
-## Milestone 5b (`v2.10.1`) — `feat/time-schedule-photo-mode` *(Queued · Pre-Milestone Review Required)*
+## Milestone 5b (`v2.10.1`) — `feat/soul-emotion-memory-bundle` *(Queued · Pre-Milestone Review Required)*
+
+- [ ] **[P1 - Affective Architecture] Expression-First Emotion Engine Refactor & 11-Bug Fix Pass:**
+  - Execute the verified 4-stage upgrade in [`docs/audits/v2.9.3-emotion-engine-audit.md`](./docs/audits/v2.9.3-emotion-engine-audit.md): fix all 11 bugs across `vadLexicon.js`, `affectiveEngine.js`, `chatMoodEngine.js`, and `offlineComposer.js` (including full EN/ID offline parity), and introduce Cowen & Keltner-inspired Expressive Styles + 5–8 contextual pose shortlists in prompts while keeping all 37 catalog keys accepted in `parseChatReply()` as an escape hatch.
+- [ ] **[P1 - Persona & Agency] Grounded Bio Card, 4 Personality Trait Sliders & Flexible Conversational Agency:**
+  - Editable per-character **Bio Card** (`backstory`, `studies_or_work`, `quirks & hobbies`, `current_life_arc` — canon Alice defaults + custom companion fields), **4 Personality Trait Sliders** (`Warmth`, `Energy / Playfulness`, `Calmness / Recovery`, `Sensitivity` mapped to `baseline_personality` + `decay_rate` with 3 Archetype presets + `Custom`), and **Flexible Conversational Agency** (*Attune + Optional Self-Perspective*—attune fully when the user vents/needs help, weave in authentic self-perspective during banter/casual chat, preserving `<= 180`-token compact mode).
+- [ ] **[P1 - Memory Continuity] 3-Tier Smart Memory Eviction & `📌 Pin` Protection:**
+  - Replace blind `MAX_MEMORIES = 40` FIFO `shift()` with `core` / `preference` / `situational` tiers + `📌 Pin` toggle: never auto-evict `core` or pinned facts (name, major, pets), evict `situational` items first, raise stored text cap (`~60–80` items), and inject `core + top relevant` per turn.
+- [ ] **[P2 - Packaging] Full Character Bundle `.zip` Export / Import:**
+  - Extend `.zip` pack format to bundle finalized `characterProfile` (`outfits[]`, `bioCard`, `traitSliders`), memories, compressed base photo, custom voices, and generated portraits together while keeping text-only JSON backups lean.
+
+---
+
+## Milestone 5c (`v2.10.2`) — `feat/time-schedule-photo-mode` *(Queued · Pre-Milestone Review Required)*
 
 - [ ] **[P2 - Lighting Terminology] Rename `"Weekend"` → `"Golden Hour"`**
   - Decouple lighting preset naming cleanly from the day of the week.
@@ -155,7 +167,7 @@
   - Support **Morning / Afternoon / Golden Hour / Evening / Night** lighting presets with **Auto Real Clock** vs. **Lock Time**.
   - *Guardrail:* Reuse the existing single static shadow map and re-bake once (`~4 ms`) only when the active time preset transitions (do **not** allocate 5 shadow maps in VRAM).
 - [ ] **[P1 - Character-Agnostic Schedule] Character-Agnostic Weekly Schedule**
-  - Drive the Weekly Schedule dynamically from the active `characterProfile` and its `outfits[]` schema instead of Alice-specific hardcoded schedule entries.
+  - Drive the Weekly Schedule dynamically from the active `characterProfile`, its `outfits[]` schema, and `bioCard` instead of Alice-specific hardcoded schedule entries.
 - [ ] **[P2 - Photo Mode] Rename Selfie → Photo Mode With `1× / 2× / 3×` Quality Tiers & Framing Controls**
   - Upgrade Selfie capture to **Photo Mode** with selectable `1× / 2× / 3×` resolution/quality tiers and expanded camera framing controls.
   - *Guardrail:* Cap Photo Mode's `3×` multiplier to `2×` max on `Lite` / Low-RAM phones to prevent Android WebView OOM crashes.
@@ -211,17 +223,15 @@
 > *Note: Earlier `v2.8.0` Idea Pool entries were triaged and promoted into Milestones `4a`–`7` per [`docs/audits/v2.8.0-audit.md`](./docs/audits/v2.8.0-audit.md).*
 
 - [ ] **[Major - Strategic]** Optional `"Sim Mode"` (more realistic person pacing/dynamics vs. study partner — parked for deep strategic reassessment).
-- [ ] **[Minor - Candidate for 5a]** Add-Character Onboarding Guide + Exportable Alice Reference & Starter Prompt Kit (allow exporting default Alice's `base/reference.jpg` + `PROMPT_GUIDE.txt` / JSON template containing identity/appearance prompt, outfit chroma-key hex rules `#00FF00` vs `#FF00FF`, framing specs, and all 37 emotion filenames so creators can generate packs externally or in Canvas).
 - [ ] **[Minor]** Custom ambient audio track file loading into the Lo-Fi player (deferred from Milestone 4a).
 - [ ] **[Minor]** Revisit Music vs. Voice volume contrast once the Unified Volume Mixer (Milestone 4a) & expanded Voice Library (Milestone 6) are live.
-- [ ] **[Minor - Candidate for 5a]** Companion Bundle UX extras *(core `.zip` bundle scope lives in Milestone 5a → **Full Character Bundle `.zip` Export / Import**; only the non-duplicated extras are parked here)*: `Import / Export Companion` `.png Card` variant, modular Pose/Voice merge actions kept inside Outfit/Voice sections, and optional long-press quick-export menu on companion pills (`>= 500 ms` stationary hold, cancel on `> 8px` `touchmove` so horizontal scrolling never misfires).
+- [ ] **[Minor - Candidate for 5b]** Companion Bundle UX extras *(core `.zip` bundle scope lives in Milestone 5b → **Full Character Bundle `.zip` Export / Import**; only the non-duplicated extras are parked here)*: `Import / Export Companion` `.png Card` variant, modular Pose/Voice merge actions kept inside Outfit/Voice sections, and optional long-press quick-export menu on companion pills (`>= 500 ms` stationary hold, cancel on `> 8px` `touchmove` so horizontal scrolling never misfires).
 - [ ] **[Major - Candidate for 6 / 8]** `"External Brain"` Two-Tier Companion Memory Architecture: keep `~15` Pinned Core Facts + `~25` Rolling Active Memories in prompt context, and evict older memories into a searchable on-device **Cold Archive** (`IndexedDB`/JSON, `500–1,000+` entries) retrieved dynamically per turn via `0.2 ms` keyword/tag scoring instead of FIFO-deleting old memories.
-- [ ] **[Minor - Candidate for 5b]** Interactable 3D Window (Time & Weather Reaction): 1-tap makes the companion remark on current time/weather/rain (paired with Milestone `5b`'s 5-preset Time System); defer Bed & secondary room-spot anchors to Milestone `7` to avoid hollow "coming soon" stubs.
+- [ ] **[Minor - Candidate for 5c]** Interactable 3D Window (Time & Weather Reaction): 1-tap makes the companion remark on current time/weather/rain (paired with Milestone `5c`'s 5-preset Time System); defer Bed & secondary room-spot anchors to Milestone `7` to avoid hollow "coming soon" stubs.
 - [ ] **[Major - Candidate for 6]** Zero-Background Companion Reminders & Away Check-Ins: Android OS-scheduled notifications via native `AlarmManager` / `BroadcastReceiver` (`0%` always-on background drain; app stays completely closed until OS fires the alarm and launches straight into an in-character check-in message), paired with in-tab/on-return overdue reminders on `.html`/Canvas.
-- [ ] **[Minor - Candidate for 5b / 7]** Opt-In Subtle Gyroscope Parallax (`±6°–10°` gentle depth sway layered over touch orbit—NOT full 360° gyro orbit which causes fatigue/motion sickness): works on Android APK (`SensorManager` / `deviceorientation`) & standalone mobile HTTPS/PWA, gracefully hidden when sandboxed Gemini Canvas iframes block motion sensors.
+- [ ] **[Minor - Candidate for 5c / 7]** Opt-In Subtle Gyroscope Parallax (`±6°–10°` gentle depth sway layered over touch orbit—NOT full 360° gyro orbit which causes fatigue/motion sickness): works on Android APK (`SensorManager` / `deviceorientation`) & standalone mobile HTTPS/PWA, gracefully hidden when sandboxed Gemini Canvas iframes block motion sensors.
 - [ ] **[Major - v4+ R&D]** True free-roam open world (explicitly parked beyond Milestone 8's Connected-Node architecture).
-- [ ] **[Major - Candidate for 5b]** Expression-First Affective Engine Refactor & 11-Bug Fix Pass (see [`docs/audits/v2.9.3-emotion-engine-audit.md`](./docs/audits/v2.9.3-emotion-engine-audit.md)): fix all 11 code-verified perception/salience/reconciliation/override/offline-bridge bugs across `vadLexicon.js`, `affectiveEngine.js`, `chatMoodEngine.js`, and `offlineComposer.js`; add Cowen & Keltner-inspired Expressive Styles + 6–8 contextual pose shortlist in prompts (keeping 37-key parser escape-hatch tolerance); and replace rigid 2-part chat templating with flexible **Attune + Optional Self-Perspective** conversational agency.
-- [ ] **[Minor/Major - Candidate for 5b]** 3-Tier Smart Memory Eviction & `📌 Pin` Protection (`core` / `preference` / `situational`): stop `MAX_MEMORIES = 40` blind FIFO `shift()` from erasing Day-1 identity facts (name, major, pets); protect `core` & user-pinned (`📌`) memories from auto-eviction, evict short-lived `situational` items first, raise stored text cap (~60–80 items) while injecting `core + top relevant` per turn (bridges cleanly to Milestone 6/8's Cold Archive).
 - [ ] **[Minor - Candidate for 7]** Autonomous Multi-Spot Room Presence ("Living Room States"): when Multi-Spot Room lands in Milestone 7, let the companion occupy Desk / Bed / Window / Balcony via deterministic time-block + session seed (`>= 15–30m` dwell time rather than chaotic per-tap RNG), paired with a 1-tap Chat camera glide so finding her feels cozy rather than tedious.
 - [ ] **[Major - Strategic / Post-v3]** Out-of-Room "Away Messenger" Phone UI (Campus / Café / Lecture Hall Selfie + Chat): parked at back of queue for deep strategic assessment alongside Milestone 8 Multi-Worlds—simulate a phone-messenger mode where Alice sends a situational selfie when away from her dorm, balancing zero-surprise image API costs (pre-baked vs. opt-in) and preserving the 3D study room as the core differentiator.
 - [ ] **[Major - Strategic / v4+ Vision]** Introductory Story Mode Prologue + Cozy Sandbox Study Mode Split (`Multi-Spot Room [M7] → Multi-Location [M8] → Story Mode [v4+]`): structured first-meeting narrative & relationship-shaping arc built once Lore, Affective Display Rules, Affinity, and Multi-Location nodes are mature, while keeping the current free-form desk setup as infinite-replay **Cozy Sandbox Mode**.
+

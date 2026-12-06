@@ -35,13 +35,20 @@
 
 ```mermaid
 flowchart LR
-    PRE["0. Pre-Milestone Review\n(Pick 3-4 items + Exit Criteria)"] --> B1["1. Branch + 4-Line Spec\n(Draft it yourself first!)"]
+    RES["0R. Deep Research (Optional)\n(Gemini Web on Major topics)"] -.-> PRE["0. Pre-Milestone Review\n(Pick 3-4 items + Exit Criteria)"]
+    PRE --> B1["1. Branch + 4-Line Spec\n(Draft it yourself first!)"]
     B1 --> B2["2. Build & Test\n(PC + Phone + npm test)"]
     B2 --> B3["3. Triage & Stabilize\n(Blockers -> fix now;\nIdeas -> Idea Pool)"]
     B3 --> B4["4. Merge, Tag & Push\n(Update CONTEXT + BACKLOG)"]
     B4 --> POST["5. Post-Milestone Assessment\n(Audit health + Idea Pool\n+ Re-prioritize timeline)"]
     POST --> PRE
+    POST -.-> RES
 ```
+
+### Beat 0R — Deep Research & Creative Brainstorming *(Optional — `[Major]` Topics Only)*
+- Run on **Gemini Web (Deep Research / Canvas)** *only* for `[Major]` design, psychology, lore, or architectural leaps (e.g., Emotion Engine theory, Canon Lore, Memory Tiers, Story Mode)—skip directly to **Beat 0** for straightforward UI/CRUD/bug-fix milestones to avoid analysis paralysis.
+- Give Gemini Web [`GEMINI_WEB_CONTEXT_BRIEF.md`](./GEMINI_WEB_CONTEXT_BRIEF.md) (synced in Google Drive `Alice's Study Room/Gemini-Web-Brainstorming/`), save raw outputs in Drive, and bring mature findings back to the Advisor to verify against live code before promoting to [`BACKLOG.md`](../BACKLOG.md).
+- **Session Hygiene (`/compact` vs. Fresh Session):** Use `/compact` *within* a single Milestone (`Beat 0 → Beat 3`) when a thread grows long; start a **Fresh Session** *between* Milestones and for **Full Audits** so stale line numbers or summary bias never carry over.
 
 ### Beat 0 — Pre-Milestone Review *(Before Creating a Branch)*
 1. Pick **one focused Milestone scope** (~3–4 cohesive items max—split oversized Milestones into `4a` / `4b`!).
@@ -78,7 +85,7 @@ Looks good! All Exit Criteria are met. Please:
 ### Beat 5 — Post-Milestone Assessment *(Before Starting the Next Milestone)*
 1. **Health & Housekeeping Check:** Verify test count, mobile RAM/FPS, Git tags exist on GitHub, and Android signing keystore is backed up privately.
 2. **Idea Pool Review:** Deeply assess **Major** ideas (feasibility, product direction, combinatorial math), promote ready items, and consciously **hold or drop** ideas that don't fit yet.
-3. **Timeline Re-Prioritization:** Reorder upcoming Milestones in [`BACKLOG.md`](../BACKLOG.md) based on what matters *most* right now, then enter Beat 0 for the next Milestone.
+3. **Timeline Re-Prioritization:** Reorder upcoming Milestones in [`BACKLOG.md`](../BACKLOG.md) based on what matters *most* right now, then enter Beat 0R (if `[Major]`) or Beat 0 for the next Milestone.
 
 ---
 
@@ -93,4 +100,4 @@ Looks good! All Exit Criteria are met. Please:
 | Bucket / Platform | Use It For (Quota-Smart Split) | Never Put Here |
 | :--- | :--- | :--- |
 | **GitHub + Antigravity** *(Code & Engineering Hub)* | Source code, `tests/`, APK/HTML builds, `AGENTS.md`, `CONTEXT.md`, `BACKLOG.md`, `docs/`, and GitHub Release binaries | Private signing keystores, API keys, raw photo dumps |
-| **Gemini App + Google Drive Project** *(Private Vault & Creative Prep)* | `AliceStudyRoom-Signing/` keystore, custom character reference photos, `.zip` portrait/voice packs, Adaptive Icon & Room v2 moodboards, QA screenshots, creative dialogue/bio drafting *(keep superseded media inside an `_ARCHIVE/` subfolder so Drive Gemini search stays clean)* | Copies of `CONTEXT.md`, `BACKLOG.md`, `docs/`, or app source code |
+| **Gemini App + Google Drive Project** *(Private Vault & Creative Prep)* | `AliceStudyRoom-Signing/` keystore, `Gemini-Web-Brainstorming/` (holding [`GEMINI_WEB_CONTEXT_BRIEF.md`](./GEMINI_WEB_CONTEXT_BRIEF.md) + lore/research drafts), custom character reference photos, `.zip` portrait/voice packs, Adaptive Icon & Room v2 moodboards, QA screenshots *(keep superseded media inside an `_ARCHIVE/` subfolder so Drive Gemini search stays clean)* | Copies of `CONTEXT.md`, `BACKLOG.md`, `docs/`, or app source code |
