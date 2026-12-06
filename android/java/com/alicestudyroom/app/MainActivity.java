@@ -648,7 +648,15 @@ public class MainActivity extends Activity {
                     String joined = String.join(",", accepts).toLowerCase(Locale.US);
                     if (joined.contains(".zip") || joined.contains("zip")) {
                         resolvedType = "*/*";
-                        pickerTitle = "Choose Portrait Pack (.zip / .png)";
+                        if (joined.contains("image/")) {
+                            intent.putExtra(
+                                    Intent.EXTRA_MIME_TYPES,
+                                    new String[]{"application/zip", "application/x-zip-compressed", "image/*"}
+                            );
+                            pickerTitle = "Choose Pack (.zip / Card) or Pose Images";
+                        } else {
+                            pickerTitle = "Choose Portrait Pack (.zip / .png)";
+                        }
                     } else if (joined.contains("image/")) {
                         resolvedType = "image/*";
                         pickerTitle = isMulti ? "Choose Pose Pack Images" : "Choose Reference Photo";

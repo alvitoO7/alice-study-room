@@ -1,6 +1,8 @@
 import {
   EXPRESSION_MAP,
+  resolveCharacterOutfits,
   resolveOutfitMeta,
+  buildRecoveredOutfitEntry,
   DEFAULT_ALICE_APPEARANCE_PROMPT,
   DEFAULT_ALICE_IDENTITY_LOCK_PROMPT,
   deriveCharacterNameFromFilename,
@@ -19,6 +21,7 @@ import {
   listCharacterProfiles,
   createCustomCharacterSlot,
   updateActiveCharacterProfile,
+  upsertActiveCharacterOutfit,
   switchCharacter,
   saveSessionState,
   expressionCache,
@@ -715,11 +718,17 @@ export async function hydrateActiveCharacterAssets() {
   // Register ALL saved generated expressions into decoupled generatedMap (lightweight source of truth)
   const savedExprs = await loadCharacterPortraitsFromDB(charId).catch(() => []);
   const fallbackRefId = state.referencePhoto?.id || (charId === 'alice' ? 'default' : `base_${charId}`);
+  const outfitCounts = new Map();
+  const outfitChromaHints = new Map();
+
   for (const rec of savedExprs) {
     if (!rec?.dataUrl || !rec.outfit || !rec.exprKey) continue;
+    outfitCounts.set(rec.outfit, (outfitCounts.get(rec.outfit) || 0) + 1);
+    if (rec.chromaHint && !outfitChromaHints.has(rec.outfit)) {
+      outfitChromaHints.set(rec.outfit, rec.chromaHint);
+    }
     const recRefId = rec.refId || fallbackRefId;
-    const cKey = getCacheKey(rec.outfit, rec.exprKey, recRefId, charId);
-    expressionCache.setGenerated?.(cKey, {
+    const genEntry = {
       dataUrl: rec.dataUrl,
       thumbUrl: rec.thumbUrl || rec.dataUrl,
       chromaHint: rec.chromaHint || 'green',
@@ -729,7 +738,47 @@ export async function hydrateActiveCharacterAssets() {
       refId: recRefId,
       aspect: rec.aspect || 1.0,
       createdAt: rec.updatedAt || Date.now(),
-    });
+    };
+    expressionCache.setGenerated?.(getCacheKey(rec.outfit, rec.exprKey, recRefId, charId), genEntry);
+    if (charId !== 'alice' && recRefId !== fallbackRefId) {
+      expressionCache.setGenerated?.(getCacheKey(rec.outfit, rec.exprKey, fallbackRefId, charId), {
+        ...genEntry,
+        refId: fallbackRefId,
+      });
+    }
+  }
+
+  // Automatic IndexedDB orphan-outfit recovery (restores pre-update 'red', 'default_outfit', or custom imported outfits)
+  if (outfitCounts.size > 0) {
+    const existingIds = new Set(resolveCharacterOutfits(getActiveCharacterProfile()).map((o) => o.id));
+    let recoveredAny = false;
+    for (const [outfitId] of outfitCounts.entries()) {
+      if (!existingIds.has(outfitId)) {
+        const res = upsertActiveCharacterOutfit(buildRecoveredOutfitEntry(outfitId, outfitChromaHints.get(outfitId)));
+        if (res.ok) {
+          existingIds.add(outfitId);
+          recoveredAny = true;
+        }
+      }
+    }
+    if (charId !== 'alice' && (outfitCounts.get(state.outfit) || 0) === 0) {
+      let bestOutfit = state.outfit;
+      let bestCount = 0;
+      for (const [outfitId, cnt] of outfitCounts.entries()) {
+        if (cnt > bestCount) {
+          bestCount = cnt;
+          bestOutfit = outfitId;
+        }
+      }
+      if (bestCount > 0 && bestOutfit !== state.outfit) {
+        state.outfit = bestOutfit;
+        saveSessionState();
+        recoveredAny = true;
+      }
+    }
+    if (recoveredAny) {
+      appHooks.updateOutfitUI?.(state.outfit);
+    }
   }
 
   // Hydrate ONLY the currently active expression into GPU VRAM immediately (all others re-hydrate lazily!)

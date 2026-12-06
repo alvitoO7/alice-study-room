@@ -73,7 +73,7 @@ export const MAX_MEMORIES = 40;
 export const MAX_MEMORY_LEN = 140;
 
 export function createDefaultSessionSlice(profile = null) {
-  const defaultOutfit = resolveValidOutfitKey(profile, (!profile || profile.id === 'alice') ? 'red' : 'default_outfit');
+  const defaultOutfit = resolveValidOutfitKey(profile, (!profile || profile.id === 'alice') ? 'red' : 'signature');
   return {
     version: 2, savedAt: null, mode: 'evening', outfit: defaultOutfit, expression: 'warm',
     expandedEmotions: true, wheelFilter: 'primary', cameraPreset: 'desk',
@@ -719,13 +719,13 @@ export function updateActiveCharacterProfile(patch = {}) {
 }
 export function upsertActiveCharacterOutfit(draft = {}) {
   const res = upsertCharacterOutfit(getActiveCharacterProfile(), draft);
-  if (res.ok) updateActiveCharacterProfile({ outfits: res.outfits });
+  if (res.ok) updateActiveCharacterProfile({ outfits: res.outfits, customOutfitsInitialized: true });
   return res;
 }
 export function deleteActiveCharacterOutfit(outfitId) {
   const res = deleteCharacterOutfit(getActiveCharacterProfile(), outfitId);
   if (!res.ok) return res;
-  updateActiveCharacterProfile({ outfits: res.outfits });
+  updateActiveCharacterProfile({ outfits: res.outfits, customOutfitsInitialized: true });
   if (state.outfit === outfitId) { state.outfit = res.nextOutfitId || resolveValidOutfitKey(state.characterProfile); saveSessionState(); }
   return res;
 }

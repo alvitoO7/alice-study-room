@@ -15,8 +15,10 @@ import {
   renderPackCardPngDataUrl,
   importPortraitPackFromSource,
 } from '../character/portraitPackBridge.js';
+import { importManualPosePackFiles } from '../character/portraitController.js';
 import {
   bytesToBase64,
+  extractZipFromPngCard,
   ingestPackClipboardText,
 } from '../character/portraitPackZip.js';
 import {
@@ -306,16 +308,55 @@ export function bindPackAndAiEvents({ triggerDataUrlDownload, copyTextWithFallba
   });
 
   packImportInput?.addEventListener('change', async (e) => {
-    const file = e.target?.files?.[0];
-    if (!file) return;
+    const files = Array.from(e.target?.files || []);
+    if (files.length === 0) return;
+    const prevLabel = importPackBtn?.textContent;
+    if (importPackBtn) {
+      importPackBtn.disabled = true;
+      importPackBtn.textContent = '⏳ Importing...';
+    }
     try {
-      const buf = new Uint8Array(await file.arrayBuffer());
-      const res = await importPortraitPackFromSource(buf);
+      const containerBuffers = [];
+      const looseImages = [];
+      for (const file of files) {
+        const buf = new Uint8Array(await file.arrayBuffer());
+        const isZipMagic = buf.length >= 2 && buf[0] === 0x50 && buf[1] === 0x4b;
+        const isAlpkCard = !isZipMagic && extractZipFromPngCard(buf) !== null;
+        if (isZipMagic || isAlpkCard) {
+          containerBuffers.push(buf);
+        } else {
+          looseImages.push(file);
+        }
+      }
+
+      let totalImported = 0;
+      let totalUnmatched = 0;
+      let importedBase = false;
+      for (const buf of containerBuffers) {
+        const res = await importPortraitPackFromSource(buf);
+        totalImported += res.importedCount || 0;
+        if (res.importedBase) importedBase = true;
+      }
+      if (looseImages.length > 0) {
+        const res = await importManualPosePackFiles(looseImages, { outfitKey: state.outfit });
+        totalImported += res.matchedCount || 0;
+        totalUnmatched += res.unmatchedCount || 0;
+      }
+
       renderAllExpressionUIs();
       audioEngine.playChime();
-      showToast(`✅ Imported ${res.importedCount} poses for ${getActiveCharacterProfile()?.name || 'Companion'}!`);
+      const charName = getActiveCharacterProfile()?.name || 'Companion';
+      const outfitShort = resolveOutfitMeta(getActiveCharacterProfile(), state.outfit)?.short || state.outfit;
+      const unmNote = totalUnmatched > 0 ? ` (${totalUnmatched} unmatched)` : '';
+      const baseNote = totalImported === 0 && importedBase ? 'reference photo' : `${totalImported} pose(s)`;
+      showToast(`✅ Imported ${baseNote} for ${charName} (${outfitShort})${unmNote}!`);
     } catch (err) {
-      showToast(`Pack import failed: ${err?.message || 'Invalid .zip or .png Card'}`);
+      showToast(`Pack import failed: ${err?.message || 'Invalid .zip, Card, or Pose Images'}`);
+    } finally {
+      if (importPackBtn) {
+        importPackBtn.disabled = false;
+        if (prevLabel) importPackBtn.textContent = prevLabel;
+      }
     }
   });
 

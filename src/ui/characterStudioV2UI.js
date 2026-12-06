@@ -16,9 +16,6 @@ import {
   saveSessionState,
 } from '../character/statePersistence.js';
 import {
-  importManualPosePackFiles,
-} from '../character/portraitController.js';
-import {
   buildStarterPromptKitZip,
 } from '../character/portraitPackBridge.js';
 import {
@@ -299,36 +296,6 @@ export function bindCharacterStudioV2Events({
     _onSelectOutfitCb?.(res.nextOutfitId || state.outfit);
     saveSessionState();
     showToast('🗑️ Deleted custom outfit');
-  });
-
-  // Multi-File Expression Pose Pack Upload
-  const uploadPoseBtn = document.getElementById('btn-upload-pose-pack');
-  const poseInput = document.getElementById('pose-pack-file-input');
-  uploadPoseBtn?.addEventListener('click', () => {
-    audioEngine.playClick(740);
-    poseInput?.click();
-  });
-
-  poseInput?.addEventListener('change', async (e) => {
-    const files = Array.from(e.target?.files || []);
-    if (files.length === 0) return;
-    if (e.target) e.target.value = '';
-    const prevText = uploadPoseBtn?.innerHTML;
-    if (uploadPoseBtn) uploadPoseBtn.disabled = true;
-    showToast(`⬆️ Processing ${files.length} pose image(s)...`);
-    try {
-      const res = await importManualPosePackFiles(files, { outfitKey: state.outfit });
-      audioEngine.playChime();
-      const unmNote = res.unmatchedCount > 0 ? ` (${res.unmatchedCount} unmatched)` : '';
-      showToast(`✅ Imported ${res.matchedCount} pose(s) for ${resolveOutfitMeta(getActiveCharacterProfile(), res.outfitKey).short}${unmNote}`);
-    } catch (_) {
-      showToast('⚠️ Could not import those pose images');
-    } finally {
-      if (uploadPoseBtn) {
-        uploadPoseBtn.disabled = false;
-        if (prevText) uploadPoseBtn.innerHTML = prevText;
-      }
-    }
   });
 
   // Starter Prompt Kit (.zip + clipboard summary) Export

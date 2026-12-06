@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
+import zlib from 'node:zlib';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createAppServer } from '../server.mjs';
@@ -71,6 +72,7 @@ const PURE_LOGIC_MODULES = [
   path.join(rootDir, 'src', 'scene', 'keyboardOrbit.js'),
   path.join(rootDir, 'src', 'audio', 'lofiChannels.js'),
   path.join(rootDir, 'src', 'character', 'memoryAndResetUtils.js'),
+  path.join(rootDir, 'src', 'character', 'zipInflateRaw.js'),
   path.join(rootDir, 'src', 'character', 'portraitPackZip.js'),
   path.join(rootDir, 'src', 'character', 'portraitLandmarks.js'),
   path.join(rootDir, 'src', 'character', 'chromaCutoutUtils.js'),
@@ -477,6 +479,10 @@ function loadRealAppHelpers({
       buildActiveCharacterPackZip,
       importPortraitPackFromSource,
       buildStarterPromptKitZip,
+      inflateRawPure,
+      inflateRawBytes,
+      createDefaultCustomOutfitsList,
+      buildRecoveredOutfitEntry,
       ${controllerExports}
     };
   `;
@@ -2877,6 +2883,7 @@ test('AbyssalLoFiAudioEngine uses cozy 0.7-1.0s dorm reverb, 5-8% voice wet, dec
 const M5A_REQUIRED_MODULES = [
   'src/character/outfitProfiles.js',
   'src/character/chromaCutoutUtils.js',
+  'src/character/zipInflateRaw.js',
   'src/character/memoryAndResetUtils.js',
   'src/character/portraitPackZip.js',
   'src/character/portraitPackBridge.js',
@@ -2912,12 +2919,12 @@ const M5A_REQUIRED_MODULES = [
   'src/ui/eventBindings.js',
 ];
 
-test('Milestone 5a (v2.10.0-beta / vc37): version sync, Milestones 1-8 docs & <1,090-line acyclic module headroom (always-on)', () => {
+test('Milestone 5a (v2.10.0-beta.2 / vc38): version sync, Milestones 1-8 docs & <1,090-line acyclic module headroom (always-on)', () => {
   // 1. Exact versioned artifact names & package.json / AndroidManifest.xml sync
   const pkg = JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8'));
-  assert.equal(pkg.version, '2.10.0-beta');
-  assert.equal(path.basename(distHtmlPath), 'alice_study_room_v2.10.0-beta.html');
-  assert.equal(path.basename(distApkPath), 'AliceStudyRoom-v2.10.0-beta-vc37.apk');
+  assert.equal(pkg.version, '2.10.0-beta.2');
+  assert.equal(path.basename(distHtmlPath), 'alice_study_room_v2.10.0-beta.2.html');
+  assert.equal(path.basename(distApkPath), 'AliceStudyRoom-v2.10.0-beta.2-vc38.apk');
 
   // 2. Room, Top HUD, Drag Chat & Telemetry IDs present + public/index.html stays < 850 lines
   const htmlLines = publicHtml.split('\n').length;
@@ -4411,6 +4418,7 @@ test('v2.9.1-beta.5: smooth OrbitControls.update(), damping flush, scroll-safe 2
     Array,
     Object,
     Map,
+    Set,
     Promise,
     state: ex.state,
     appHooks: {},
@@ -4418,8 +4426,12 @@ test('v2.9.1-beta.5: smooth OrbitControls.update(), damping flush, scroll-safe 2
     DEFAULT_ALICE_APPEARANCE_PROMPT: ex.DEFAULT_ALICE_APPEARANCE_PROMPT,
     resolveCharacterOutfits: ex.resolveCharacterOutfits,
     resolveOutfitMeta: ex.resolveOutfitMeta,
+    buildRecoveredOutfitEntry: ex.buildRecoveredOutfitEntry,
     sanitizeExpressionPromptForCustomRef: ex.sanitizeExpressionPromptForCustomRef,
+    matchPortraitFilenameToKey: ex.matchPortraitFilenameToKey,
     upsertActiveCharacterOutfit: ex.upsertActiveCharacterOutfit,
+    saveSessionState: () => true,
+    processPortraitCutout: ex.processPortraitCutout,
     DEFAULT_REFERENCE_DATA_URL: ex.DEFAULT_REFERENCE_DATA_URL,
     getActiveCharacterId: () => 'custom_test',
     getActiveCharacterProfile: () => ({ id: 'custom_test', name: 'Mina' }),
@@ -5457,14 +5469,14 @@ test('Milestone 5a: per-character outfits[] isolation, CRUD protection, #FF00FF 
   assert.equal(ex.deleteActiveCharacterOutfit('red').reason, 'built_in_protected', 'Alice built-in outfit cannot be deleted');
   assert.equal(ex.upsertActiveCharacterOutfit({ id: 'red', short: 'Hack' }).reason, 'built_in_protected', 'Alice built-in outfit cannot be overwritten');
 
-  // 2. Custom companion starts with clean 1-outfit list (ZERO Alice sweater leakage!)
+  // 2. Custom companion starts with Signature + 4 editable/deletable classics (builtIn: false)
   const customRec = ex.createCustomCharacterSlot({ name: 'Alya' });
   const alyaOutfits = ex.resolveCharacterOutfits(customRec.profile);
-  assert.equal(alyaOutfits.length, 1);
-  assert.equal(alyaOutfits[0].id, 'default_outfit');
-  assert.equal(alyaOutfits[0].short, 'Casual Signature');
-  assert.equal(ex.state.outfit, 'default_outfit', 'switching to custom companion sets clean default_outfit');
-  assert.equal(ex.deleteActiveCharacterOutfit('default_outfit').reason, 'last_outfit_protected', 'cannot delete last remaining outfit');
+  assert.equal(alyaOutfits.length, 5);
+  assert.equal(alyaOutfits[0].id, 'signature');
+  assert.equal(alyaOutfits[0].short, 'Signature');
+  assert.ok(alyaOutfits.every((o) => o.builtIn === false));
+  assert.equal(ex.state.outfit, 'signature', 'switching to custom companion sets clean signature default');
 
   // 3. Green clothing auto-detection (#FF00FF Magenta) & eye-color false-positive protection
   assert.equal(ex.detectGreenClothingHint({ prompt: 'a pastel pink cardigan worn by someone with emerald eyes' }), false, 'emerald eyes do NOT trigger green-clothing magenta key');
@@ -5485,12 +5497,13 @@ test('Milestone 5a: per-character outfits[] isolation, CRUD protection, #FF00FF 
 
   const delRes = ex.deleteActiveCharacterOutfit(addedGreen.outfit.id);
   assert.equal(delRes.ok, true);
-  assert.equal(ex.resolveCharacterOutfits(ex.getActiveCharacterProfile()).length, 1);
+  assert.equal(ex.resolveCharacterOutfits(ex.getActiveCharacterProfile()).length, 5);
 
-  // 4. Legacy backup record lacking outfits[] migrates cleanly without Alice leakage
-  const migratedProfile = ex.createCharacterProfile({ id: 'char_legacy', name: 'Nadia', outfits: [{ id: 'red', short: 'Red Turtleneck', name: 'Red Chunky Cable-Knit Turtleneck Sweater', prompt: 'a vibrant crimson-red chunky cable-knit turtleneck sweater' }] });
-  assert.equal(migratedProfile.outfits[0].id, 'default_outfit', 'legacy custom slot strips stale leaked Alice built-in outfits');
-  assert.equal(ex.resolveValidOutfitKey(migratedProfile, 'red'), 'default_outfit', 'invalid outfit clamps cleanly onto custom companion outfit');
+  // 4. Legacy backup record lacking outfits[] migrates cleanly to Signature + 4 editable classics
+  const migratedProfile = ex.createCharacterProfile({ id: 'char_legacy', name: 'Nadia' });
+  assert.equal(migratedProfile.outfits[0].id, 'signature', 'legacy custom slot migrates cleanly with signature first');
+  assert.equal(ex.resolveValidOutfitKey(migratedProfile, 'red'), 'red', 'legacy red outfit stays valid on custom companion');
+  assert.equal(ex.resolveValidOutfitKey(migratedProfile, 'unknown_key'), 'signature', 'unknown outfit clamps cleanly to signature');
 
   // 5. Optional 1-shot vision auto-describe populates headwear/accessories & auto-magenta, skips offline / text-only
   assert.equal(ex.hasVisionDescribeCapability({ provider: 'openai', chatModel: 'deepseek-chat', apiKeys: { openai: 'k' } }), false, 'text-only deepseek model skips vision describe');
@@ -5739,32 +5752,348 @@ test('Milestone 5a: multi-file matchPortraitFilenameToKey, importManualPosePackF
     { name: 'readme_notes.jpg', dataUrl: tinyPngUrl },
   ]);
   assert.equal(importRes.characterId, alyaRec.profile.id);
-  assert.equal(importRes.outfitKey, 'default_outfit');
+  assert.equal(importRes.outfitKey, 'signature');
   assert.equal(importRes.matchedCount, 2);
   assert.equal(importRes.unmatchedCount, 1);
   assert.deepEqual(Array.from(importRes.matchedKeys), ['warm', 'annoyance']);
-  assert.equal(ex.isPortraitGenerated('default_outfit', 'warm', `base_${alyaRec.profile.id}`, alyaRec.profile.id), true);
-  assert.equal(ex.isPortraitGenerated('default_outfit', 'annoyance', `base_${alyaRec.profile.id}`, alyaRec.profile.id), true);
+  assert.equal(ex.isPortraitGenerated('signature', 'warm', `base_${alyaRec.profile.id}`, alyaRec.profile.id), true);
+  assert.equal(ex.isPortraitGenerated('signature', 'annoyance', `base_${alyaRec.profile.id}`, alyaRec.profile.id), true);
 
-  // 3. Starter Prompt Kit ZIP contains PROMPT_GUIDE.txt (all 37 filenames + green rule), pack-template.json, and custom base photo when present
+  // 3. Starter Prompt Kit ZIP contains PROMPT_GUIDE.txt (all 37 .webp filenames + green rule), manifest.json, pack-template.json, and custom base photo
   ex.state.referencePhoto = { id: `base_${alyaRec.profile.id}`, dataUrl: tinyPngUrl, isDefault: false };
   const kit = await ex.buildStarterPromptKitZip();
   assert.match(kit.filename, /^alya-starter-prompt-kit\.zip$/);
   const unpacked = await ex.detectAndUnpackPortraitContainer(kit.zipBytes);
   assert.equal(unpacked.has('PROMPT_GUIDE.txt'), true);
+  assert.equal(unpacked.has('manifest.json'), true);
   assert.equal(unpacked.has('pack-template.json'), true);
   assert.equal(unpacked.has('base/reference.png'), true);
 
   const decoder = new TextDecoder('utf-8');
   const guideText = decoder.decode(unpacked.get('PROMPT_GUIDE.txt'));
   assert.ok(guideText.includes('#00FF00') && guideText.includes('#FF00FF'), 'guide documents #00FF00 vs #FF00FF green-clothing rule');
+  assert.ok(guideText.includes('QUICK AI GENERATOR PROMPT'), 'guide opens with copy-ready Quick AI Generator Prompt');
+  assert.ok(guideText.includes('640x640 .webp'), 'guide recommends 640x640 .webp for compact ~2 MB packs');
   for (const expr of ex.ALL_EXPRESSIONS) {
-    assert.ok(guideText.includes(`${expr.key}.png`), `PROMPT_GUIDE.txt lists ${expr.key}.png`);
+    assert.ok(guideText.includes(`${expr.key}.webp`), `PROMPT_GUIDE.txt lists ${expr.key}.webp`);
   }
-  const tpl = JSON.parse(decoder.decode(unpacked.get('pack-template.json')));
-  assert.equal(tpl.portraits.length, 37, 'pack-template.json lists all 37 portrait targets');
-  assert.equal(tpl.portraits[0].outfit, 'default_outfit');
+  for (const sigKey of ['warm', 'happy', 'cozy', 'thinking', 'excited']) {
+    assert.ok(guideText.includes(`${sigKey}.webp  [signature]`), `${sigKey} carries [signature] tier label`);
+  }
+  const tpl = JSON.parse(decoder.decode(unpacked.get('manifest.json')));
+  assert.equal(tpl.portraits.length, 37, 'manifest.json lists all 37 portrait targets');
+  assert.equal(tpl.portraits[0].outfit, 'signature');
 });
+
+test('Milestone 5a Beat 3 (v2.10.0-beta.2): Signature + 4 editable/deletable classics, deletion persistence & IndexedDB orphan-outfit auto-recovery', async () => {
+  const h = loadRealAppHelpers({ includePortraitController: true });
+  const ex = h.exports;
+
+  // 1. Brand-new custom companion initializes with 5 outfits: Signature first + 4 editable/deletable classics (builtIn: false)
+  const rec = ex.createCustomCharacterSlot({ name: 'Kirana' });
+  const cid = rec.profile.id;
+  const initialOutfits = ex.resolveCharacterOutfits(rec.profile);
+  assert.deepEqual(Array.from(initialOutfits, (o) => o.id), ['signature', 'red', 'cream', 'denim', 'green']);
+  assert.equal(initialOutfits[0].short, 'Signature');
+  assert.equal(initialOutfits[0].name, 'Signature Outfit');
+  assert.ok(initialOutfits.every((o) => o.builtIn === false), 'all 5 outfits on custom companion are editable/deletable');
+  assert.equal(ex.state.outfit, 'signature', 'brand-new custom companion defaults to signature outfit');
+
+  // 2. Deleting classic outfits sticks after customOutfitsInitialized=true (cannot delete last remaining)
+  assert.equal(ex.deleteActiveCharacterOutfit('red').ok, true);
+  assert.equal(ex.deleteActiveCharacterOutfit('cream').ok, true);
+  assert.equal(ex.deleteActiveCharacterOutfit('denim').ok, true);
+  assert.equal(ex.deleteActiveCharacterOutfit('green').ok, true);
+  const afterDeletes = ex.resolveCharacterOutfits(ex.getActiveCharacterProfile());
+  assert.deepEqual(Array.from(afterDeletes, (o) => o.id), ['signature'], 'deleted classics stay deleted once customOutfitsInitialized=true');
+  assert.equal(ex.getActiveCharacterProfile().customOutfitsInitialized, true);
+  assert.equal(ex.deleteActiveCharacterOutfit('signature').reason, 'last_outfit_protected', 'last remaining outfit is protected');
+
+  // 3. IndexedDB orphan-outfit recovery: pre-update custom companion with saved 'red' portraits (and custom 'orange')
+  const tinyWebp = 'data:image/webp;base64,UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=';
+  await ex.saveCharacterPortraitToDB(cid, 'red', 'warm', { dataUrl: tinyWebp, thumbUrl: tinyWebp, chromaHint: 'green', refId: 'legacy_ref_99', aspect: 1.0 });
+  await ex.saveCharacterPortraitToDB(cid, 'red', 'happy', { dataUrl: tinyWebp, thumbUrl: tinyWebp, chromaHint: 'green', refId: 'legacy_ref_99', aspect: 1.0 });
+  await ex.saveCharacterPortraitToDB(cid, 'orange', 'cozy', { dataUrl: tinyWebp, thumbUrl: tinyWebp, chromaHint: 'green', refId: 'legacy_ref_99', aspect: 1.0 });
+
+  assert.equal(ex.state.outfit, 'signature');
+  await ex.hydrateActiveCharacterAssets();
+
+  const recoveredIds = Array.from(ex.resolveCharacterOutfits(ex.getActiveCharacterProfile()), (o) => o.id);
+  assert.ok(recoveredIds.includes('red'), 'auto-recovers orphaned pre-update red outfit from IndexedDB');
+  assert.ok(recoveredIds.includes('orange'), 'auto-recovers custom orphaned orange outfit from IndexedDB');
+  assert.equal(ex.state.outfit, 'red', 'auto-selects outfit with the most saved portraits (red: 2 > orange: 1 > signature: 0)');
+  assert.equal(ex.isPortraitGenerated('red', 'warm', `base_${cid}`, cid), true, 'aliases legacy refId onto fallbackRefId so portrait shows Generated');
+  assert.equal(ex.isPortraitGenerated('red', 'happy', `base_${cid}`, cid), true);
+});
+
+test('Milestone 5a Beat 3 (v2.10.0-beta.2): DEFLATE RFC 1951 inflate (>64KB) & external custom-companion-core5-pack.zip (pack.json + orange + #00FF00 cutout)', async () => {
+  const h = loadRealAppHelpers({ includePortraitController: true });
+  const ex = h.exports;
+
+  // Helper to build a real DEFLATE-compressed (method=8) ZIP archive using node:zlib
+  const crcTable = (() => {
+    const t = new Uint32Array(256);
+    for (let i = 0; i < 256; i++) {
+      let c = i;
+      for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+      t[i] = c >>> 0;
+    }
+    return t;
+  })();
+  const calcCrc32 = (u8) => {
+    let c = 0xffffffff;
+    for (let i = 0; i < u8.length; i++) c = crcTable[(c ^ u8[i]) & 0xff] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  };
+  const buildDeflateZip = (files) => {
+    const enc = new TextEncoder();
+    const locals = [];
+    const centrals = [];
+    let offset = 0;
+    for (const f of files) {
+      const nameBytes = enc.encode(f.name);
+      const raw = typeof f.data === 'string' ? enc.encode(f.data) : new Uint8Array(f.data);
+      const comp = new Uint8Array(zlib.deflateRawSync(raw));
+      const crc = calcCrc32(raw);
+
+      const lh = new Uint8Array(30 + nameBytes.length + comp.length);
+      const lv = new DataView(lh.buffer);
+      lv.setUint32(0, 0x04034b50, true);
+      lv.setUint16(4, 20, true);
+      lv.setUint16(8, 8, true); // DEFLATE
+      lv.setUint32(14, crc, true);
+      lv.setUint32(18, comp.length, true);
+      lv.setUint32(22, raw.length, true);
+      lv.setUint16(26, nameBytes.length, true);
+      lh.set(nameBytes, 30);
+      lh.set(comp, 30 + nameBytes.length);
+      locals.push(lh);
+
+      const ch = new Uint8Array(46 + nameBytes.length);
+      const cv = new DataView(ch.buffer);
+      cv.setUint32(0, 0x02014b50, true);
+      cv.setUint16(4, 20, true);
+      cv.setUint16(6, 20, true);
+      cv.setUint16(10, 8, true); // DEFLATE
+      cv.setUint32(16, crc, true);
+      cv.setUint32(20, comp.length, true);
+      cv.setUint32(24, raw.length, true);
+      cv.setUint16(28, nameBytes.length, true);
+      cv.setUint32(42, offset, true);
+      ch.set(nameBytes, 46);
+      centrals.push(ch);
+
+      offset += lh.length;
+    }
+    const cdSize = centrals.reduce((s, b) => s + b.length, 0);
+    const eocd = new Uint8Array(22);
+    const ev = new DataView(eocd.buffer);
+    ev.setUint32(0, 0x06054b50, true);
+    ev.setUint16(8, files.length, true);
+    ev.setUint16(10, files.length, true);
+    ev.setUint32(12, cdSize, true);
+    ev.setUint32(16, offset, true);
+    const out = new Uint8Array(offset + cdSize + 22);
+    let pos = 0;
+    for (const p of locals) { out.set(p, pos); pos += p.length; }
+    for (const p of centrals) { out.set(p, pos); pos += p.length; }
+    out.set(eocd, pos);
+    return out;
+  };
+
+  // 1. Verify >64 KB DEFLATE payload decompresses via both inflateRawPure and inflateRawBytes without backpressure stall
+  const bigPayload = new Uint8Array(110 * 1024);
+  for (let i = 0; i < bigPayload.length; i++) bigPayload[i] = (i * 31 + (i >> 5)) & 0xff;
+  const bigComp = new Uint8Array(zlib.deflateRawSync(bigPayload));
+  const pureOut = ex.inflateRawPure(bigComp);
+  assert.equal(pureOut.length, bigPayload.length, 'pure-JS RFC 1951 inflateRawPure handles >64KB dynamic Huffman payload');
+  assert.equal(calcCrc32(pureOut), calcCrc32(bigPayload), 'pure-JS inflate matches exact CRC32');
+  const streamOut = await ex.inflateRawBytes(bigComp);
+  assert.equal(calcCrc32(streamOut), calcCrc32(bigPayload), 'inflateRawBytes handles >64KB payload without backpressure hang');
+
+  // 2. Stateful RGBA canvas + Image mock so imported #00FF00 green-screen PNG runs real processPortraitCutout()!
+  const w = 32, ht = 32;
+  const greenScreenRgba = new Uint8ClampedArray(w * ht * 4);
+  for (let y = 0; y < ht; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = (y * w + x) * 4;
+      const inSubject = x >= 8 && x <= 23 && y >= 5 && y <= 31;
+      greenScreenRgba[i] = inSubject ? 210 : 0;
+      greenScreenRgba[i + 1] = inSubject ? 130 : 255;
+      greenScreenRgba[i + 2] = inSubject ? 70 : 0;
+      greenScreenRgba[i + 3] = 255;
+    }
+  }
+  const cutoutResults = [];
+  h.sandbox.Image = class MockGreenImage {
+    constructor() {
+      this.width = w;
+      this.height = ht;
+      this.naturalWidth = w;
+      this.naturalHeight = ht;
+      this._rgba = new Uint8ClampedArray(greenScreenRgba);
+    }
+    set src(v) {
+      this._src = v;
+      if (typeof this.onload === 'function') setTimeout(() => this.onload(), 0);
+    }
+    get src() { return this._src || ''; }
+  };
+  h.sandbox.document.createElement = () => {
+    const c = {
+      width: 64,
+      height: 64,
+      _rgba: new Uint8ClampedArray(64 * 64 * 4),
+      getContext() {
+        return {
+          imageSmoothingEnabled: true,
+          imageSmoothingQuality: 'high',
+          globalCompositeOperation: 'source-over',
+          fillStyle: '#000',
+          clearRect() { c._rgba = new Uint8ClampedArray(Math.max(1, c.width * c.height * 4)); },
+          drawImage(src, a1, a2, a3, a4, a5, a6, a7, a8) {
+            const need = Math.max(1, c.width * c.height * 4);
+            if (c._rgba.length !== need) c._rgba = new Uint8ClampedArray(need);
+            const sRgba = src?._rgba;
+            if (!sRgba || !src.width || !src.height) return;
+            const dx = a5 !== undefined ? Math.round(a5) : Math.round(a1 || 0);
+            const dy = a6 !== undefined ? Math.round(a6) : Math.round(a2 || 0);
+            const dw = a7 !== undefined ? Math.round(a7) : Math.round(a3 || src.width);
+            const dh = a8 !== undefined ? Math.round(a8) : Math.round(a4 || src.height);
+            const sx0 = a5 !== undefined ? Math.round(a1 || 0) : 0;
+            const sy0 = a6 !== undefined ? Math.round(a2 || 0) : 0;
+            const sw = a5 !== undefined ? Math.round(a3 || src.width) : src.width;
+            const sh = a5 !== undefined ? Math.round(a4 || src.height) : src.height;
+            if (dw <= 0 || dh <= 0 || sw <= 0 || sh <= 0) return;
+            for (let py = 0; py < dh; py++) {
+              const ty = dy + py;
+              if (ty < 0 || ty >= c.height) continue;
+              const sy = Math.min(src.height - 1, Math.max(0, sy0 + Math.floor((py * sh) / dh)));
+              for (let px = 0; px < dw; px++) {
+                const tx = dx + px;
+                if (tx < 0 || tx >= c.width) continue;
+                const sx = Math.min(src.width - 1, Math.max(0, sx0 + Math.floor((px * sw) / dw)));
+                const si = (sy * src.width + sx) * 4;
+                const di = (ty * c.width + tx) * 4;
+                c._rgba[di] = sRgba[si]; c._rgba[di + 1] = sRgba[si + 1]; c._rgba[di + 2] = sRgba[si + 2]; c._rgba[di + 3] = sRgba[si + 3];
+              }
+            }
+          },
+          getImageData(_x, _y, gw, gh) {
+            const need = Math.max(1, gw * gh * 4);
+            if (c._rgba.length !== need) c._rgba = new Uint8ClampedArray(need);
+            return { data: new Uint8ClampedArray(c._rgba) };
+          },
+          putImageData(imgData) {
+            c._rgba = new Uint8ClampedArray(imgData.data);
+            if (c.width === 640 && c.height === 640) cutoutResults.push(new Uint8ClampedArray(c._rgba));
+          },
+          fillRect() {}, save() {}, restore() {}, beginPath() {}, arc() {}, fill() {}, stroke() {},
+          createLinearGradient: () => ({ addColorStop() {} }),
+          createRadialGradient: () => ({ addColorStop() {} }),
+        };
+      },
+      toDataURL: (mime = 'image/webp') => `data:${mime};base64,UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=`,
+    };
+    return c;
+  };
+
+  // 3. Build external DEFLATE pack structured like custom-companion-core5-pack.zip (pack.json + pack-template.json, NO manifest.json)
+  const customRec = ex.createCustomCharacterSlot({ name: 'Raya' });
+  const cid = customRec.profile.id;
+  const core5 = ['warm', 'happy', 'cozy', 'thinking', 'excited'];
+  const packMeta = {
+    format: 'alice-portrait-pack-v1',
+    characterName: 'Raya',
+    defaultOutfit: 'orange',
+    basePath: 'base/reference.jpg',
+    outfits: [{ id: 'orange', short: 'Orange Outer', name: 'Orange Outer Jacket', prompt: 'a warm terracotta orange outer jacket', palette: ['#e59a54', '#f5f4f0'], chromaKey: 'green' }],
+    portraits: core5.map((k) => ({ outfit: 'orange', exprKey: k, path: `portraits/orange/${k}.png`, chromaHint: 'green', aspect: 1.0 })),
+  };
+  const fakePng = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
+  const fakeJpg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4]);
+  const deflateZip = buildDeflateZip([
+    { name: 'pack.json', data: JSON.stringify(packMeta) },
+    { name: 'pack-template.json', data: JSON.stringify(packMeta) },
+    { name: 'base/reference.jpg', data: fakeJpg },
+    ...core5.map((k) => ({ name: `portraits/orange/${k}.png`, data: fakePng })),
+  ]);
+
+  const importRes = await ex.importPortraitPackFromSource(deflateZip);
+  assert.equal(importRes.importedCount, 5);
+  assert.equal(importRes.importedBase, true);
+  assert.equal(importRes.activeOutfit, 'orange');
+  assert.equal(ex.state.outfit, 'orange', 'auto-switches state.outfit to imported orange outfit');
+  const outfitsNow = ex.resolveCharacterOutfits(ex.getActiveCharacterProfile());
+  const orangeOutfit = outfitsNow.find((o) => o.id === 'orange');
+  assert.ok(orangeOutfit && orangeOutfit.short === 'Orange Outer', 'auto-upserts Orange Outer outfit into companion outfits[]');
+  for (const k of core5) {
+    assert.equal(ex.isPortraitGenerated('orange', k, `base_${cid}`, cid), true, `${k} marked Generated ✓ under orange outfit`);
+  }
+  assert.equal(cutoutResults.length, 5, 'runs processPortraitCutout() on all 5 imported PNG poses');
+  // Top-left corner pixel (10,10) of 640x640 cutout must have alpha === 0 (#00FF00 background removed!)
+  assert.equal(cutoutResults[0][(10 * 640 + 10) * 4 + 3], 0, 'imported opaque #00FF00 background is keyed transparent (alpha === 0)');
+});
+
+test('Milestone 5a Beat 3 (v2.10.0-beta.2): root-folder ZIP prefix stripping, flat-root image ZIP & empty-pack error guard', async () => {
+  const h = loadRealAppHelpers({ includePortraitController: true });
+  const ex = h.exports;
+  const rec = ex.createCustomCharacterSlot({ name: 'Mina' });
+  const cid = rec.profile.id;
+  const fakePng = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 9, 8, 7, 6]);
+
+  // 1. Wrapper root folder (my-pack/pack.json + my-pack/portraits/sage/warm.png)
+  const wrappedZip = ex.encodeStoreZip([
+    { name: 'my-pack/pack.json', data: JSON.stringify({ characterName: 'Mina', defaultOutfit: 'sage' }) },
+    { name: 'my-pack/portraits/sage/warm.png', data: fakePng },
+  ]);
+  const resWrapped = await ex.importPortraitPackFromSource(wrappedZip);
+  assert.equal(resWrapped.importedCount, 1);
+  assert.equal(ex.state.outfit, 'sage', 'root wrapper stripped and missing sage outfit auto-created & activated');
+  assert.equal(ex.isPortraitGenerated('sage', 'warm', `base_${cid}`, cid), true);
+
+  // 2. Flat root image ZIP (02_happy.png directly at ZIP root)
+  const flatZip = ex.encodeStoreZip([
+    { name: '02_happy.png', data: fakePng },
+  ]);
+  const resFlat = await ex.importPortraitPackFromSource(flatZip);
+  assert.equal(resFlat.importedCount, 1);
+  assert.equal(ex.isPortraitGenerated('sage', 'happy', `base_${cid}`, cid), true);
+
+  // 3. Empty/unrecognized ZIP throws a clear user-facing error instead of claiming 0 imported
+  const emptyZip = ex.encodeStoreZip([
+    { name: 'notes.txt', data: 'hello' },
+  ]);
+  await assert.rejects(
+    () => ex.importPortraitPackFromSource(emptyZip),
+    /No valid portrait poses or reference photo found in pack/,
+  );
+});
+
+test('Milestone 5a Beat 3 (v2.10.0-beta.2): unified Portrait Packs hub UI, universal multi-file picker & MainActivity MIME types', () => {
+  assert.ok(!publicHtml.includes('id="btn-upload-pose-pack"'), 'separate #btn-upload-pose-pack button removed');
+  assert.ok(!publicHtml.includes('id="pose-pack-file-input"'), 'duplicate #pose-pack-file-input removed');
+  const cardStart = publicHtml.indexOf('id="portrait-packs-card"');
+  const outfitStart = publicHtml.indexOf('<!-- 2. Dynamic Per-Companion Outfit Picker');
+  assert.ok(cardStart > 0 && outfitStart > cardStart, '#portrait-packs-card sits directly above 2. Outfit');
+  const cardHtml = publicHtml.slice(cardStart, outfitStart);
+  assert.ok(cardHtml.includes('id="btn-export-portrait-pack"'), 'Portrait Packs card houses Export Pack');
+  assert.ok(cardHtml.includes('id="btn-import-portrait-pack"'), 'Portrait Packs card houses Import Pack');
+  assert.ok(cardHtml.includes('id="btn-paste-portrait-pack"'), 'Portrait Packs card houses Paste Pack');
+  assert.ok(cardHtml.includes('id="btn-export-prompt-kit"'), 'Portrait Packs card houses Starter Prompt Kit (.zip)');
+  assert.match(cardHtml, /id="pack-import-file-input"[^>]*multiple[^>]*accept="\.zip,\.png,\.webp,\.jpg,\.jpeg,application\/zip,image\/png,image\/webp,image\/jpeg"/, '#pack-import-file-input accepts multiple .zip/Card/image files');
+
+  const packBindingsSrc = fs.readFileSync(path.join(rootDir, 'src', 'ui', 'packAndAiBindings.js'), 'utf8');
+  assert.ok(packBindingsSrc.includes('extractZipFromPngCard(buf)') && packBindingsSrc.includes('importManualPosePackFiles('), 'packAndAiBindings dispatches .zip/alPk Cards vs loose pose images');
+
+  const mainActivitySrc = fs.readFileSync(path.join(rootDir, 'android', 'java', 'com', 'alicestudyroom', 'app', 'MainActivity.java'), 'utf8');
+  assert.ok(
+    mainActivitySrc.includes('Intent.EXTRA_MIME_TYPES')
+      && mainActivitySrc.includes('Choose Pack (.zip / Card) or Pose Images'),
+    'MainActivity.java sets EXTRA_MIME_TYPES for unified .zip + image/* picker',
+  );
+});
+
 
 
 

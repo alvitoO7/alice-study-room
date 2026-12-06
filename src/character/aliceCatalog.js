@@ -10,6 +10,8 @@ import {
   normalizeHexColor,
   detectGreenClothingHint,
   createDefaultCustomOutfit,
+  createDefaultCustomOutfitsList,
+  buildRecoveredOutfitEntry,
   createUniqueOutfitId,
   normalizeOutfitEntry,
   resolveCharacterOutfits,
@@ -31,6 +33,8 @@ export {
   normalizeHexColor,
   detectGreenClothingHint,
   createDefaultCustomOutfit,
+  createDefaultCustomOutfitsList,
+  buildRecoveredOutfitEntry,
   createUniqueOutfitId,
   normalizeOutfitEntry,
   resolveCharacterOutfits,
@@ -215,6 +219,7 @@ export function createCharacterProfile({
   personaPrompt = '',
   appearancePrompt = '',
   outfits = null,
+  customOutfitsInitialized = false,
   isDefault = id === 'alice',
   photoName = '',
   createdAt = new Date().toISOString(),
@@ -231,10 +236,12 @@ export function createCharacterProfile({
   const cleanAppearance = String(appearancePrompt || '').trim().slice(0, 420)
     || (cleanId === 'alice' ? DEFAULT_ALICE_APPEARANCE_PROMPT : '');
   const cleanIsDefault = Boolean(isDefault && cleanId === 'alice');
+  const cleanOutfitsInit = Boolean(customOutfitsInitialized);
   const cleanOutfits = resolveCharacterOutfits({
     id: cleanId,
     isDefault: cleanIsDefault,
     outfits,
+    customOutfitsInitialized: cleanOutfitsInit,
   });
 
   return {
@@ -246,6 +253,7 @@ export function createCharacterProfile({
     personaPrompt: cleanPersona,
     appearancePrompt: cleanAppearance,
     outfits: cleanOutfits,
+    customOutfitsInitialized: cleanOutfitsInit,
     isDefault: cleanIsDefault,
     photoName: String(photoName || '').slice(0, 80),
     createdAt,

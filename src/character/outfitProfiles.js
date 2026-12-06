@@ -128,14 +128,14 @@ export function detectGreenClothingHint({
 export function createDefaultCustomOutfit(overrides = {}) {
   const primary = normalizeHexColor(overrides.primaryColor || overrides.palette?.[0], '#64748b');
   const accent = normalizeHexColor(overrides.accentColor || overrides.palette?.[1], '#e2e8f0');
-  const short = String(overrides.short || overrides.name || 'Casual Signature').replace(/\s+/g, ' ').trim().slice(0, 28) || 'Casual Signature';
-  const name = String(overrides.name || short).replace(/\s+/g, ' ').trim().slice(0, 64) || short;
+  const short = String(overrides.short || overrides.label || overrides.name || 'Signature').replace(/\s+/g, ' ').trim().slice(0, 28) || 'Signature';
+  const name = String(overrides.name || (short === 'Signature' ? 'Signature Outfit' : short)).replace(/\s+/g, ' ').trim().slice(0, 64) || short;
   const prompt = String(overrides.prompt || DEFAULT_CUSTOM_OUTFIT_PROMPT).replace(/\s+/g, ' ').trim().slice(0, 300) || DEFAULT_CUSTOM_OUTFIT_PROMPT;
   const isMag = overrides.chromaKey === 'magenta'
     || (overrides.chromaKey !== 'green' && detectGreenClothingHint({ name, short, prompt, palette: [primary, accent], isGreenOutfit: overrides.isGreenOutfit }));
   const chromaKey = isMag ? 'magenta' : 'green';
   return {
-    id: String(overrides.id || 'default_outfit').trim() || 'default_outfit',
+    id: String(overrides.id || 'signature').trim() || 'signature',
     short,
     label: short,
     name,
@@ -147,6 +147,51 @@ export function createDefaultCustomOutfit(overrides = {}) {
     accentColor: accent,
     builtIn: false,
   };
+}
+
+export function createDefaultCustomOutfitsList(signatureOverrides = {}) {
+  return [
+    createDefaultCustomOutfit({
+      id: 'signature',
+      short: 'Signature',
+      label: 'Signature',
+      name: 'Signature Outfit',
+      ...signatureOverrides,
+    }),
+    ...DEFAULT_ALICE_OUTFITS.map((o) => ({
+      ...o,
+      palette: [...o.palette],
+      builtIn: false,
+    })),
+  ];
+}
+
+export function buildRecoveredOutfitEntry(outfitId = '', chromaHint = 'green') {
+  const cleanId = String(outfitId || '').trim();
+  if (!cleanId) return createDefaultCustomOutfit();
+  if (OUTFIT_META[cleanId]) {
+    return {
+      ...OUTFIT_META[cleanId],
+      palette: [...OUTFIT_META[cleanId].palette],
+      builtIn: false,
+    };
+  }
+  const title = cleanId
+    .replace(/[_-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .split(' ')
+    .map((w) => (w ? w.charAt(0).toUpperCase() + w.slice(1) : ''))
+    .join(' ')
+    .slice(0, 28) || 'Custom Outfit';
+  return normalizeOutfitEntry({
+    id: cleanId,
+    short: title,
+    name: title,
+    prompt: DEFAULT_CUSTOM_OUTFIT_PROMPT,
+    chromaKey: chromaHint === 'magenta' ? 'magenta' : 'green',
+    builtIn: false,
+  }, 0, { autoDetectChroma: false });
 }
 
 export function createUniqueOutfitId(nameHint = '', existingIds = []) {
@@ -223,23 +268,36 @@ export function resolveCharacterOutfits(profile = null) {
     return [...builtIns, ...extras];
   }
 
-  // Custom companion: NEVER inherit Alice's built-in sweaters!
-  const aliceDefaultsById = new Map(DEFAULT_ALICE_OUTFITS.map((o) => [o.id, o]));
+  // Custom companion: all outfits are editable/deletable (builtIn: false)
   const customOutfits = [];
   const seen = new Set();
   for (let i = 0; i < rawList.length && customOutfits.length < MAX_CHARACTER_OUTFITS; i++) {
     const entry = rawList[i];
-    if (!entry || typeof entry !== 'object' || entry.builtIn) continue;
-    const aliceMatch = aliceDefaultsById.get(entry.id);
-    if (aliceMatch && (entry.name === aliceMatch.name || entry.prompt === aliceMatch.prompt || entry.short === aliceMatch.short)) {
-      continue;
-    }
+    if (!entry || typeof entry !== 'object') continue;
     const norm = normalizeOutfitEntry({ ...entry, builtIn: false }, i);
     if (seen.has(norm.id)) continue;
     seen.add(norm.id);
     customOutfits.push(norm);
   }
-  return customOutfits.length > 0 ? customOutfits : [createDefaultCustomOutfit()];
+
+  if (profile?.customOutfitsInitialized) {
+    return customOutfits.length > 0 ? customOutfits : [createDefaultCustomOutfit()];
+  }
+
+  if (customOutfits.length === 0) {
+    return createDefaultCustomOutfitsList();
+  }
+
+  // Upgrade v2.10.0-beta single placeholder default_outfit to Signature + 4 editable classics
+  if (
+    customOutfits.length === 1
+    && customOutfits[0].id === 'default_outfit'
+    && customOutfits[0].prompt === DEFAULT_CUSTOM_OUTFIT_PROMPT
+  ) {
+    return createDefaultCustomOutfitsList();
+  }
+
+  return customOutfits;
 }
 
 export function resolveOutfitMeta(profile = null, outfitKey = '') {
@@ -254,24 +312,33 @@ export function resolveValidOutfitKey(profile = null, outfitKey = '') {
 }
 
 export function upsertCharacterOutfit(profile = null, draft = {}) {
+  const isAlice = !profile || profile.id === 'alice' || Boolean(profile.isDefault);
   const current = resolveCharacterOutfits(profile);
   const existingIdx = draft?.id ? current.findIndex((o) => o.id === draft.id) : -1;
   if (existingIdx >= 0 && current[existingIdx].builtIn) {
     return { ok: false, reason: 'built_in_protected', outfits: current };
   }
   const existingIds = current.map((o) => o.id);
+  const cleanDraftId = String(draft?.id || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 32);
+  const canUseDraftId = Boolean(
+    cleanDraftId
+    && !existingIds.includes(cleanDraftId)
+    && (!isAlice || !ALICE_BUILTIN_OUTFIT_IDS.has(cleanDraftId))
+  );
   const targetId = existingIdx >= 0
     ? current[existingIdx].id
-    : (draft?.id && !ALICE_BUILTIN_OUTFIT_IDS.has(draft.id) && !existingIds.includes(draft.id)
-      ? String(draft.id)
-      : createUniqueOutfitId(draft?.short || draft?.name || 'Outfit', existingIds));
+    : (canUseDraftId ? cleanDraftId : createUniqueOutfitId(draft?.short || draft?.name || 'Outfit', existingIds));
 
-  const autoDetectChroma = draft?.chromaKey === 'auto' || !draft?.explicitChromaKey;
+  const autoDetectChroma = draft?.chromaKey === 'auto' || (!draft?.explicitChromaKey && !draft?.chromaKey);
   const normalized = normalizeOutfitEntry({
     ...draft,
     id: targetId,
-    short: draft?.short || draft?.name,
-    name: draft?.name || draft?.short,
+    short: draft?.short || draft?.label || draft?.name,
+    name: draft?.name || draft?.short || draft?.label,
     builtIn: false,
   }, current.length, { autoDetectChroma });
 
@@ -301,9 +368,12 @@ export function shouldRunFirstUploadVisionDescribe(profile = null) {
   if (!profile || profile.id === 'alice' || profile.isDefault) return false;
   const hasAppearance = Boolean(String(profile.appearancePrompt || '').trim());
   const outfits = resolveCharacterOutfits(profile);
-  const isDefaultPlaceholderOutfit = outfits.length === 1
-    && outfits[0]?.id === 'default_outfit'
-    && outfits[0]?.prompt === DEFAULT_CUSTOM_OUTFIT_PROMPT;
+  const first = outfits[0];
+  const isDefaultPlaceholderOutfit = Boolean(
+    first
+    && (first.id === 'signature' || first.id === 'default_outfit')
+    && first.prompt === DEFAULT_CUSTOM_OUTFIT_PROMPT
+  );
   return !hasAppearance || isDefaultPlaceholderOutfit;
 }
 
