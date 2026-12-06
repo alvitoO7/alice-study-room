@@ -3,7 +3,7 @@
 // Expanded Desktop Keyboard Shortcuts & Quick Guide / Companion Status Modal
 // (Strictly acyclic UI binding module — zero import of eventBindings.js)
 // ============================================================================
-import { EXPRESSION_MAP, OUTFIT_META } from '../character/aliceCatalog.js';
+import { EXPRESSION_MAP, resolveOutfitMeta } from '../character/aliceCatalog.js';
 import {
   state,
   appHooks,
@@ -475,7 +475,7 @@ export function renderQuickGuideModal() {
   const listEl = document.getElementById('quick-guide-companions');
   const prof = getActiveCharacterProfile();
   const expr = EXPRESSION_MAP[state.expression] || EXPRESSION_MAP.warm;
-  const outfitLabel = OUTFIT_META[state.outfit]?.label || state.outfit;
+  const outfitLabel = resolveOutfitMeta(prof, state.outfit)?.short || state.outfit;
   const lockStatus = state.referencePhoto ? '🔒 Face Lock Active' : '✨ Appearance Mode';
   if (summaryEl) {
     summaryEl.textContent = `${prof?.name || 'Alice'} • ${expr.emoji} ${expr.label} • ${outfitLabel} • ${lockStatus}`;

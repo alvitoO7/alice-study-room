@@ -120,6 +120,7 @@ Object.assign(appHooks, {
   updateExpressionSelectionUI,
   renderAllExpressionUIs,
   updateReferenceUI,
+  updateOutfitUI,
   updateCharacterIdentityUI,
   showToast,
   updateChatStatusUI,

@@ -1,14 +1,8 @@
 import * as THREE from 'three';
 import {
-  EXPRESSIONS,
-  PLUTCHIK_EXPRESSIONS,
-  ALL_EXPRESSIONS,
-  EXPRESSION_MAP,
-  OUTFIT_META,
-  MODE_META,
-  PERSONALITY_ARCHETYPES,
-  createCharacterProfile,
-  createUniqueCharacterId,
+  EXPRESSIONS, PLUTCHIK_EXPRESSIONS, ALL_EXPRESSIONS, EXPRESSION_MAP,
+  MODE_META, PERSONALITY_ARCHETYPES, createCharacterProfile, createUniqueCharacterId,
+  resolveValidOutfitKey, upsertCharacterOutfit, deleteCharacterOutfit,
 } from './aliceCatalog.js';
 import {
   createInitialAffectiveState,
@@ -78,9 +72,10 @@ export const MAX_CHAT_HISTORY = 20;
 export const MAX_MEMORIES = 40;
 export const MAX_MEMORY_LEN = 140;
 
-export function createDefaultSessionSlice() {
+export function createDefaultSessionSlice(profile = null) {
+  const defaultOutfit = resolveValidOutfitKey(profile, (!profile || profile.id === 'alice') ? 'red' : 'default_outfit');
   return {
-    version: 2, savedAt: null, mode: 'evening', outfit: 'red', expression: 'warm',
+    version: 2, savedAt: null, mode: 'evening', outfit: defaultOutfit, expression: 'warm',
     expandedEmotions: true, wheelFilter: 'primary', cameraPreset: 'desk',
     lampOn: true, fairyOn: true, userToggledLamp: false, userToggledFairy: false,
     rainMode: 'auto', graphicsQuality: 'auto', lastManualQuality: 'balanced',
@@ -105,7 +100,7 @@ export function createCharacterRecord(profileOpts = {}) {
     profile,
     affective: createInitialAffectiveState(profile),
     memory: { enabled: true, items: [] },
-    session: createDefaultSessionSlice(),
+    session: createDefaultSessionSlice(profile),
   };
 }
 
@@ -491,20 +486,19 @@ export function saveSessionState() {
   return okV2;
 }
 
-export function migrateSessionPayload(rawSess = {}) {
-  return migrateSessionPayloadWithDefaults(rawSess, createDefaultSessionSlice());
+export function migrateSessionPayload(rawSess = {}, profile = null) {
+  return migrateSessionPayloadWithDefaults(rawSess, createDefaultSessionSlice(profile));
 }
 
 export function applySessionData(sess) {
   if (!sess || typeof sess !== 'object') return false;
-  const migrated = migrateSessionPayload(sess);
+  const migrated = migrateSessionPayload(sess, state.characterProfile);
 
   if (migrated.savedAt) state.lastVisitAt = migrated.savedAt;
   else state.lastVisitAt = null;
   if (MODE_META[migrated.mode]) state.mode = migrated.mode;
   else state.mode = 'evening';
-  if (OUTFIT_META[migrated.outfit]) state.outfit = migrated.outfit;
-  else state.outfit = 'red';
+  state.outfit = resolveValidOutfitKey(state.characterProfile, migrated.outfit);
 
   // Unified v2.7.0: all 37 expressions are always enabled
   state.expandedEmotions = true;
@@ -589,7 +583,7 @@ function hydrateLiveStateFromCharacterRecord(charId) {
     enabled: rec.memory?.enabled !== false,
     items: sanitizeMemoriesArray(rec.memory?.items),
   };
-  rec.session = migrateSessionPayload(rec.session);
+  rec.session = migrateSessionPayload(rec.session, rec.profile);
 
   state.activeCharacterId = cid;
   state.characterProfile = rec.profile;
@@ -623,7 +617,7 @@ export function restorePersistedState() {
               enabled: rawRec.memory?.enabled !== false,
               items: sanitizeMemoriesArray(rawRec.memory?.items),
             },
-            session: migrateSessionPayload(rawRec.session),
+            session: migrateSessionPayload(rawRec.session, profile),
           };
         }
         if (!nextChars.alice) {
@@ -722,6 +716,18 @@ export function updateActiveCharacterProfile(patch = {}) {
   }
   saveAllCharactersToStorage();
   return nextProfile;
+}
+export function upsertActiveCharacterOutfit(draft = {}) {
+  const res = upsertCharacterOutfit(getActiveCharacterProfile(), draft);
+  if (res.ok) updateActiveCharacterProfile({ outfits: res.outfits });
+  return res;
+}
+export function deleteActiveCharacterOutfit(outfitId) {
+  const res = deleteCharacterOutfit(getActiveCharacterProfile(), outfitId);
+  if (!res.ok) return res;
+  updateActiveCharacterProfile({ outfits: res.outfits });
+  if (state.outfit === outfitId) { state.outfit = res.nextOutfitId || resolveValidOutfitKey(state.characterProfile); saveSessionState(); }
+  return res;
 }
 
 export function setActiveCharacterArchetype(archetypeId) {

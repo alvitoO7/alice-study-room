@@ -3,7 +3,7 @@
 // ============================================================================
 import * as THREE from 'three';
 import {
-  OUTFIT_META,
+  resolveOutfitMeta,
   MODE_META,
   SCHEDULE_DATA,
   getCurrentScheduleSlot,
@@ -15,6 +15,7 @@ import {
   state,
   appHooks,
   markActiveInteraction,
+  getActiveCharacterId,
   getActiveCharacterProfile,
   saveSessionState,
   saveAffectiveState,
@@ -779,14 +780,18 @@ export function updateClockUI(now = new Date()) {
 
 export function applyScheduleItem(item, { announce = false, resetLights = false } = {}) {
   if (!item) return;
-  state.outfit = item.outfit;
-  updateOutfitUI(item.outfit);
+  const isAlice = getActiveCharacterId() === 'alice';
+  if (isAlice) {
+    state.outfit = item.outfit;
+    updateOutfitUI(item.outfit);
+  }
   applyAtmosphereMode(item.mode, { silent: true, resetLights });
   selectExpression(mapExprForMode(item.expr), { generateIfMissing: false, silent: true });
   updateClockUI();
   saveSessionState();
   if (announce) {
-    const outfitLabel = OUTFIT_META[item.outfit]?.short || item.outfit;
+    const activeKey = isAlice ? item.outfit : state.outfit;
+    const outfitLabel = resolveOutfitMeta(getActiveCharacterProfile(), activeKey)?.short || activeKey;
     showToast(`🕒 ${item.day} — ${outfitLabel}`);
   }
 }

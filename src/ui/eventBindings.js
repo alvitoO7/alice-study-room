@@ -98,7 +98,12 @@ import {
   sendChatMessage,
   renderMemoryModal,
 } from './modalsAndChatUI.js';
-import { bindSettingsAndBackupEvents } from './settingsAndBackupBindings.js';
+import {
+  bindSettingsAndBackupEvents,
+  triggerDataUrlDownload,
+  copyTextWithFallback,
+} from './settingsAndBackupBindings.js';
+import { bindCharacterStudioV2Events } from './characterStudioV2UI.js';
 import {
   applySheetLayoutUI,
   bindAllResizableSheets,
@@ -412,8 +417,11 @@ export function bindEvents() {
       }
     }
   };
-  document.querySelectorAll('.outfit-btn').forEach((b) => b.addEventListener('click', () => handleOutfitSwitch(b.dataset.outfit)));
-  document.querySelectorAll('[data-selfie-outfit]').forEach((b) => b.addEventListener('click', () => handleOutfitSwitch(b.dataset.selfieOutfit)));
+  bindCharacterStudioV2Events({
+    onSelectOutfit: handleOutfitSwitch,
+    triggerDataUrlDownload,
+    copyTextWithFallback,
+  });
 
   // 37-Expression Wheel Filters & Pack Controls
   document.querySelectorAll('.wheel-filter-btn').forEach((btn) => {

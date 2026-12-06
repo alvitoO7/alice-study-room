@@ -3,7 +3,11 @@
 import {
   AI_PROVIDER_META,
   aiConfig,
+  hasCanvasFallback,
+  getEffectiveGeminiKey,
   fetchGeminiWithBackoff,
+  resolveOpenAICompatRequest,
+  resolveAnthropicRequest,
   hasImageGenerationCapability,
 } from './providerEngine.js';
 
@@ -156,4 +160,142 @@ export async function generatePortraitImageDataUrl({ promptText, refObj = null, 
     return generateViaOpenAICompat({ promptText, refObj, cfg });
   }
   return generateViaGemini({ promptText, refObj, cfg });
+}
+
+const TEXT_ONLY_CHAT_RE = /(deepseek-r1|deepseek-chat|deepseek-coder|codellama|qwen.*coder|embed|whisper|tts)/i;
+const MULTIMODAL_OPENAI_RE = /(gpt-4o|gpt-4\.1|gpt-4\.5|gpt-5|o1|o3|o4|gemini|claude-3|claude-sonnet|claude-opus|vision|-vl\b|pixtral|qvq|llama-3\.2-.*vision|gemma-3)/i;
+
+export function hasVisionDescribeCapability(cfg = aiConfig) {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
+  const prov = cfg?.provider || 'gemini';
+  if (prov === 'gemini') {
+    return Boolean(hasCanvasFallback() || getEffectiveGeminiKey().key || String(cfg?.apiKeys?.gemini || '').trim());
+  }
+  if (prov === 'openai') {
+    const hasEndpoint = Boolean(String(cfg?.apiKeys?.openai || '').trim() || String(cfg?.baseUrl || '').trim());
+    if (!hasEndpoint) return false;
+    const model = String(cfg?.chatModel || '').trim();
+    if (!model || TEXT_ONLY_CHAT_RE.test(model)) return false;
+    return MULTIMODAL_OPENAI_RE.test(model);
+  }
+  if (prov === 'anthropic') {
+    return Boolean(String(cfg?.apiKeys?.anthropic || '').trim());
+  }
+  return false;
+}
+
+export function parseVisionDescribeJson(rawText = '') {
+  const txt = String(rawText || '').trim();
+  if (!txt) return null;
+  const stripped = txt.replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/i, '').trim();
+  const start = stripped.indexOf('{');
+  const end = stripped.lastIndexOf('}');
+  if (start < 0 || end <= start) return null;
+  try {
+    const obj = JSON.parse(stripped.slice(start, end + 1));
+    if (!obj || typeof obj !== 'object') return null;
+    const appearancePrompt = String(obj.appearancePrompt || obj.appearance || '').replace(/\s+/g, ' ').trim().slice(0, 420);
+    const outfitName = String(obj.outfitName || obj.outfitTitle || '').replace(/\s+/g, ' ').trim().slice(0, 28);
+    const outfitPrompt = String(obj.outfitPrompt || obj.outfit || '').replace(/\s+/g, ' ').trim().slice(0, 300);
+    if (!appearancePrompt && !outfitPrompt && !outfitName) return null;
+    return {
+      appearancePrompt,
+      outfitName,
+      outfitPrompt,
+      primaryHex: String(obj.primaryHex || '').trim(),
+      accentHex: String(obj.accentHex || '').trim(),
+      isGreenOutfit: Boolean(obj.isGreenOutfit),
+    };
+  } catch (_) {
+    return null;
+  }
+}
+
+export async function describeCompanionReferencePhoto(refObj, cfg = aiConfig) {
+  if (!refObj?.base64 || !hasVisionDescribeCapability(cfg)) return null;
+  const prov = cfg?.provider || 'gemini';
+  const mime = refObj.mimeType || 'image/jpeg';
+  const prompt = [
+    'Inspect ONLY the person and clothing in this reference image (ignore room/background completely).',
+    'Return ONLY a compact JSON object with keys:',
+    '"appearancePrompt": physical traits (skin tone, face shape, eye color, hair color/style, plus ANY headwear/hijab/headscarf/veil/hat/glasses/earrings so they stay locked across outfits),',
+    '"outfitName": crisp 2-3 word outfit title,',
+    '"outfitPrompt": concise waist-up clothing description,',
+    '"primaryHex": "#RRGGBB" dominant clothing color,',
+    '"accentHex": "#RRGGBB" secondary clothing/trim color,',
+    '"isGreenOutfit": boolean (true if top/jacket/dress/hijab clothing is noticeably green/olive/emerald/mint).',
+  ].join(' ');
+
+  const controller = typeof AbortController === 'function' ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), 12000) : null;
+  try {
+    if (prov === 'gemini') {
+      const model = (cfg?.chatModel || AI_PROVIDER_META.gemini.defaultModel).trim();
+      const data = await fetchGeminiWithBackoff(model, {
+        contents: [{
+          parts: [
+            { inlineData: { mimeType: mime, data: refObj.base64 } },
+            { text: prompt },
+          ],
+        }],
+        generationConfig: { temperature: 0.2, maxOutputTokens: 320, responseMimeType: 'application/json' },
+      }, { maxRetries: 1, timeoutMs: 12000 });
+      const parts = data?.candidates?.[0]?.content?.parts || [];
+      return parseVisionDescribeJson(parts.map((p) => p?.text || '').join('\n'));
+    }
+
+    const imageDataUrl = refObj.dataUrl || `data:${mime};base64,${refObj.base64}`;
+    if (prov === 'openai') {
+      const { url, headers, model } = resolveOpenAICompatRequest(cfg);
+      const res = await fetch(url, {
+        method: 'POST',
+        headers,
+        signal: controller?.signal,
+        body: JSON.stringify({
+          model,
+          temperature: 0.2,
+          max_tokens: 320,
+          messages: [{
+            role: 'user',
+            content: [
+              { type: 'image_url', image_url: { url: imageDataUrl } },
+              { type: 'text', text: prompt },
+            ],
+          }],
+        }),
+      });
+      if (!res.ok) return null;
+      const data = await res.json();
+      return parseVisionDescribeJson(data?.choices?.[0]?.message?.content || '');
+    }
+
+    if (prov === 'anthropic') {
+      const { url, headers, model } = resolveAnthropicRequest(cfg);
+      const res = await fetch(url, {
+        method: 'POST',
+        headers,
+        signal: controller?.signal,
+        body: JSON.stringify({
+          model,
+          max_tokens: 320,
+          messages: [{
+            role: 'user',
+            content: [
+              { type: 'image', source: { type: 'base64', media_type: mime, data: refObj.base64 } },
+              { type: 'text', text: prompt },
+            ],
+          }],
+        }),
+      });
+      if (!res.ok) return null;
+      const data = await res.json();
+      const text = Array.isArray(data?.content) ? data.content.map((c) => c?.text || '').join('\n') : '';
+      return parseVisionDescribeJson(text);
+    }
+    return null;
+  } catch (_) {
+    return null;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }

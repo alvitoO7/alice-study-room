@@ -6,6 +6,8 @@ import {
   OUTFIT_META,
   MODE_META,
   createCharacterProfile,
+  resolveCharacterOutfits,
+  resolveValidOutfitKey,
 } from './aliceCatalog.js';
 import { createInitialAffectiveState, normalizeAffectiveState } from '../affective/affectiveEngine.js';
 import {
@@ -135,7 +137,7 @@ export function executeGranularResetOnContext(ctx, { scope = 'current', targets 
   for (const cid of targetIds) {
     const rec = state.characters[cid];
     if (!rec) continue;
-    const defSess = createDefaultSessionSlice();
+    const defSess = createDefaultSessionSlice(rec.profile);
     if (plan.chat) {
       rec.session.chatLog = [];
       rec.session.chatHistory = [];
@@ -163,8 +165,10 @@ export function executeGranularResetOnContext(ctx, { scope = 'current', targets 
         'userToggledLamp', 'userToggledFairy', 'rainMode', 'autoSchedule', 'lastAutoSlotId',
       ];
       for (const k of roomKeys) rec.session[k] = defSess[k];
+      rec.session.outfit = resolveValidOutfitKey(rec.profile, defSess.outfit);
       if (cid === activeId) {
         for (const k of roomKeys) state[k] = defSess[k];
+        state.outfit = rec.session.outfit;
         state.preSelfieCameraPreset = defSess.cameraPreset;
       }
     }
@@ -198,6 +202,11 @@ export function sanitizeBackupRecord(rec, { compact = false, maxChatLog = 60, ma
   delete cleanProfile.base64;
   delete cleanProfile.dataUrl;
   delete cleanProfile.apiKey;
+  cleanProfile.outfits = resolveCharacterOutfits({
+    ...cleanProfile,
+    id: cleanProfile.id || 'alice',
+    isDefault: cleanProfile.id === 'alice' || (!cleanProfile.id && cleanProfile.isDefault !== false),
+  });
 
   return {
     profile: cleanProfile,
@@ -344,7 +353,8 @@ export function importBackupJsonIntoContext(rawText, ctx) {
       }
 
       if (rawRec.session && typeof rawRec.session === 'object') {
-        const mergedSession = migrateSessionPayload(rawRec.session);
+        const mergedSession = migrateSessionPayload(rawRec.session, mergedProfile);
+        mergedSession.outfit = resolveValidOutfitKey(mergedProfile, rawRec.session?.outfit || mergedSession.outfit);
         // Rebuild chatHistory cleanly from chatLog when importing a compact backup
         if ((!Array.isArray(mergedSession.chatHistory) || mergedSession.chatHistory.length === 0)
             && Array.isArray(mergedSession.chatLog) && mergedSession.chatLog.length > 0) {

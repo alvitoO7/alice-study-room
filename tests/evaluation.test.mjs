@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
+import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createAppServer } from '../server.mjs';
 import {
@@ -18,13 +19,43 @@ const publicHtmlPath = path.join(rootDir, 'public', 'index.html');
 const manifestXmlText = fs.readFileSync(path.join(rootDir, 'android', 'AndroidManifest.xml'), 'utf8');
 const appVersionName = manifestXmlText.match(/android:versionName="([^"]+)"/)?.[1] || '2.8.0-beta';
 const appVersionCode = manifestXmlText.match(/android:versionCode="(\d+)"/)?.[1] || '17';
-const distHtmlPath = path.join(rootDir, 'dist', `alice_study_room_v${appVersionName}.html`);
-const distApkPath = path.join(rootDir, 'dist', `AliceStudyRoom-v${appVersionName}-vc${appVersionCode}.apk`);
+const effectiveDistDir = process.env.ALICE_DIST_DIR_OVERRIDE
+  ? path.resolve(process.env.ALICE_DIST_DIR_OVERRIDE)
+  : path.join(rootDir, 'dist');
+const STRICT_DIST_TESTS = process.env.STRICT_DIST_TESTS === '1' || process.env.STRICT_DIST_TESTS === 'true';
+const distHtmlPath = path.join(effectiveDistDir, `alice_study_room_v${appVersionName}.html`);
+const distApkPath = path.join(effectiveDistDir, `AliceStudyRoom-v${appVersionName}-vc${appVersionCode}.apk`);
 
 const publicCss = fs.readFileSync(path.join(rootDir, 'public', 'styles', 'app.css'), 'utf8');
 const publicHtml = fs.readFileSync(publicHtmlPath, 'utf8');
 const publicStyleAndHtml = `${publicHtml}\n${publicCss}`;
-const distHtml = fs.readFileSync(distHtmlPath, 'utf8');
+let _cachedDistHtml = null;
+let _cachedDistApk = null;
+
+function readDistHtmlIfBuilt(t) {
+  if (_cachedDistHtml !== null) return _cachedDistHtml;
+  if (fs.existsSync(distHtmlPath)) {
+    _cachedDistHtml = fs.readFileSync(distHtmlPath, 'utf8');
+    return _cachedDistHtml;
+  }
+  const msg = `dist artifact not built — run npm run build:singlefile && npm run build:apk (missing ${path.relative(rootDir, distHtmlPath)})`;
+  if (STRICT_DIST_TESTS) assert.fail(msg);
+  t?.skip('dist artifact not built — run npm run build:singlefile && npm run build:apk');
+  return null;
+}
+
+function readDistApkIfBuilt(t) {
+  if (_cachedDistApk !== null) return _cachedDistApk;
+  if (fs.existsSync(distApkPath)) {
+    _cachedDistApk = fs.readFileSync(distApkPath);
+    return _cachedDistApk;
+  }
+  const msg = `dist artifact not built — run npm run build:singlefile && npm run build:apk (missing ${path.relative(rootDir, distApkPath)})`;
+  if (STRICT_DIST_TESTS) assert.fail(msg);
+  t?.skip('dist artifact not built — run npm run build:singlefile && npm run build:apk');
+  return null;
+}
+
 const { code: fullBundledSource, graph: appModuleGraph } = bundleEntryModule(
   path.join(rootDir, 'src', 'main.js'),
   { rootDir, includeExternalImports: true, verifySyntax: true }
@@ -34,6 +65,7 @@ const publicAppSource = `${publicHtml}\n${publicCss}\n${fullBundledSource}`;
 const PURE_LOGIC_MODULES = [
   path.join(rootDir, 'src', 'engine', 'portraitCacheManager.js'),
   path.join(rootDir, 'src', 'engine', 'watchdog.js'),
+  path.join(rootDir, 'src', 'character', 'outfitProfiles.js'),
   path.join(rootDir, 'src', 'character', 'aliceCatalog.js'),
   path.join(rootDir, 'src', 'ui', 'chatSheetLayout.js'),
   path.join(rootDir, 'src', 'scene', 'keyboardOrbit.js'),
@@ -41,10 +73,12 @@ const PURE_LOGIC_MODULES = [
   path.join(rootDir, 'src', 'character', 'memoryAndResetUtils.js'),
   path.join(rootDir, 'src', 'character', 'portraitPackZip.js'),
   path.join(rootDir, 'src', 'character', 'portraitLandmarks.js'),
+  path.join(rootDir, 'src', 'character', 'chromaCutoutUtils.js'),
   path.join(rootDir, 'src', 'character', 'sessionBackup.js'),
   path.join(rootDir, 'src', 'character', 'statePersistence.js'),
   path.join(rootDir, 'src', 'character', 'portraitPipeline.js'),
   path.join(rootDir, 'src', 'character', 'portraitStore.js'),
+  path.join(rootDir, 'src', 'character', 'portraitPackBridge.js'),
   path.join(rootDir, 'src', 'ai', 'providerEngine.js'),
   path.join(rootDir, 'src', 'ai', 'imageProviderEngine.js'),
   path.join(rootDir, 'src', 'audio', 'audioBuffers.js'),
@@ -196,6 +230,8 @@ function loadRealAppHelpers({
       isPortraitReady,
       rehydrateGeneratedPortrait,
       loadCharacterPortraitFromDB,
+      importManualPosePackFiles,
+      attachUploadedPhotoToActiveCharacter,
       __appliedTextures,
   ` : '';
 
@@ -412,6 +448,35 @@ function loadRealAppHelpers({
       setOrbitActionPressed,
       clearOrbitActionKeys,
       stepKeyboardOrbitState,
+      DEFAULT_ALICE_OUTFITS,
+      OUTFIT_META,
+      DEFAULT_CUSTOM_OUTFIT_PROMPT,
+      DEFAULT_REFERENCE_DATA_URL,
+      DEFAULT_ALICE_APPEARANCE_PROMPT,
+      resolveCharacterOutfits,
+      resolveOutfitMeta,
+      resolveValidOutfitKey,
+      upsertCharacterOutfit,
+      deleteCharacterOutfit,
+      upsertActiveCharacterOutfit,
+      deleteActiveCharacterOutfit,
+      detectGreenClothingHint,
+      normalizeHexColor,
+      shouldRunFirstUploadVisionDescribe,
+      applyVisionDescribeToProfile,
+      matchPortraitFilenameToKey,
+      detectPreTransparentBorder,
+      estimateBorderChromaStats,
+      removeEnclosedChromaPockets,
+      processPortraitCutout,
+      createStarterPortrait,
+      hasVisionDescribeCapability,
+      parseVisionDescribeJson,
+      describeCompanionReferencePhoto,
+      getGeneratedPoseCountsByOutfit,
+      buildActiveCharacterPackZip,
+      importPortraitPackFromSource,
+      buildStarterPromptKitZip,
       ${controllerExports}
     };
   `;
@@ -420,8 +485,8 @@ function loadRealAppHelpers({
   return { exports: sandbox.__EXPORTS__, sandbox, storageMap, nativePrefsMap };
 }
 
-test('Static HTML, performance & accessibility audit (multi-file & single-file)', () => {
-  for (const [name, html] of [['public/index.html + src/', publicAppSource], ['dist single-file', distHtml]]) {
+test('Static HTML, performance & accessibility audit (multi-file & single-file)', (t) => {
+  const assertHtmlInvariants = (name, html) => {
     assert.ok(!/user-scalable=no/i.test(html), `${name}: must allow pinch-zoom`);
     assert.ok(!/maximum-scale=1/i.test(html), `${name}: must not lock maximum-scale`);
     assert.equal((html.match(/text-\[(?:8|9|10|11)px\]/g) || []).length, 0, `${name}: no sub-12px font classes`);
@@ -445,10 +510,15 @@ test('Static HTML, performance & accessibility audit (multi-file & single-file)'
     for (const id of ['slider-tolerance', 'slider-feather', 'slider-scale', 'slider-voffset', 'slider-curve']) {
       assert.ok(html.includes(`<label for="${id}">`), `${name}: missing label for ${id}`);
     }
-  }
+  };
 
+  assertHtmlInvariants('public/index.html + src/', publicAppSource);
   assert.ok(publicHtml.includes('data-api-proxy="/api/gemini"'), 'public/index.html routes to /api/gemini');
   assert.equal((publicHtml.match(/data:image\/webp;base64,/g) || []).length, 0, 'public/index.html has extracted portraits');
+
+  const distHtml = readDistHtmlIfBuilt(t);
+  if (!distHtml) return;
+  assertHtmlInvariants('dist single-file', distHtml);
   assert.ok(!distHtml.includes('data-api-proxy="/api/gemini"'), 'dist single-file strips proxy attribute for Canvas');
   assert.equal((distHtml.match(/data:image\/webp;base64,/g) || []).length, 148, 'dist single-file embeds all 148 portraits (4 outfits x 37 expressions)');
   assert.equal((distHtml.match(/data:image\/jpeg;base64,/g) || []).length, 1, 'dist single-file embeds reference jpg');
@@ -853,7 +923,7 @@ test('AndroidBridge key resolution, localStorage override, x-goog-api-key header
   assert.match(probeUrls[2], /aiplatform\.googleapis\.com/);
 });
 
-test('Zero-CDN local vendor bundle and signed Android APK integrity', async () => {
+test('Zero-CDN local vendor bundle and signed Android APK integrity', async (t) => {
   // 1. public/index.html has zero runtime CDN dependencies (Tailwind & Three.js are local)
   assert.ok(!publicHtml.includes('cdn.tailwindcss.com'), 'public/index.html must not load Tailwind Play CDN');
   assert.ok(!publicHtml.includes('cdn.jsdelivr.net'), 'public/index.html must not load Three.js from CDN');
@@ -864,13 +934,14 @@ test('Zero-CDN local vendor bundle and signed Android APK integrity', async () =
   assert.ok(fs.existsSync(path.join(rootDir, 'public', 'vendor', 'three', 'addons', 'controls', 'OrbitControls.js')));
 
   // 2. Single-file dist HTML inlines compiled Tailwind CSS instead of Tailwind Play CDN
+  const distHtml = readDistHtmlIfBuilt(t);
+  if (!distHtml) return;
   assert.ok(!distHtml.includes('cdn.tailwindcss.com'), 'dist single-file HTML must inline compiled Tailwind CSS');
   assert.ok(distHtml.includes('<style id="tailwind-compiled">'), 'dist single-file HTML includes compiled Tailwind CSS');
 
   // 3. Built versioned APK exists and includes AndroidManifest, classes.dex, local vendor assets, and portraits
-  const apkPath = distApkPath;
-  assert.ok(fs.existsSync(apkPath), `${path.relative(rootDir, apkPath)} must exist`);
-  const apkBytes = fs.readFileSync(apkPath);
+  const apkBytes = readDistApkIfBuilt(t);
+  if (!apkBytes) return;
   // ZIP magic header PK\x03\x04
   assert.equal(apkBytes[0], 0x50);
   assert.equal(apkBytes[1], 0x4b);
@@ -1336,7 +1407,7 @@ test('Physical 3D Wall Clock & Calendar, date/time speech, automated weekly sche
   assert.ok(publicAppSource.includes('id="btn-sync-schedule-now"'), 'sync schedule now button present');
 });
 
-test('Voice Pack system: 13 bundled clips, 37 emotion slots with clean fallback, custom override, and filename matching', () => {
+test('Voice Pack system: 13 bundled clips, 37 emotion slots with clean fallback, custom override, and filename matching', (t) => {
   const { exports: app, storageMap } = loadRealAppHelpers();
 
   const bundledKeys = Object.keys(app.PREBUILT_VOICE_CLIPS);
@@ -1349,9 +1420,6 @@ test('Voice Pack system: 13 bundled clips, 37 emotion slots with clean fallback,
     assert.ok(fs.existsSync(absPath), `missing bundled voice clip: ${rel}`);
     assert.ok(fs.statSync(absPath).size > 2000, `voice clip too small: ${rel}`);
   }
-
-  // Verify single-file dist HTML embeds all 13 voice clips as MP3 data URIs
-  assert.equal((distHtml.match(/data:audio\/mpeg;base64,/g) || []).length, 13, 'dist single-file embeds all 13 voice MP3s');
 
   // Every one of the 37 emotion slots (5 Core + 32 Plutchik) resolves to a playable clip
   assert.equal(app.ALL_VOICE_SLOTS.length, 37, '37 total emotion voice slots (5 Core + 32 Plutchik)');
@@ -1410,6 +1478,11 @@ test('Voice Pack system: 13 bundled clips, 37 emotion slots with clean fallback,
   assert.ok(publicHtml.includes('id="btn-toggle-voice-chat"'), 'Chat header voice toggle present');
   assert.ok(publicHtml.includes('id="voice-pack-file-input"'), 'Bulk voice pack file input present');
   assert.ok(publicHtml.includes('id="voice-slot-file-input"'), 'Per-slot voice file input present');
+
+  // Verify single-file dist HTML embeds all 13 voice clips as MP3 data URIs
+  const distHtml = readDistHtmlIfBuilt(t);
+  if (!distHtml) return;
+  assert.equal((distHtml.match(/data:audio\/mpeg;base64,/g) || []).length, 13, 'dist single-file embeds all 13 voice MP3s');
 });
 
 test('Portrait framing normalizer locks shoulder height onto wide 1:1 canvas without floating bottoms', () => {
@@ -1526,7 +1599,7 @@ test('Side-by-side landscape layout detection (PC, tablet & mobile), CSS rules, 
   }
 });
 
-test('Memory/Session JSON Export & Import backup and Native Gemini Canvas-only HTML mode', async () => {
+test('Memory/Session JSON Export & Import backup and Native Gemini Canvas-only HTML mode', async (t) => {
   // 1. Export full backup payload from a populated session (including memories, chat, outfit, voice settings)
   const src = loadRealAppHelpers();
   src.exports.addMemories(['User name is Raka', 'Studying Computer Science'], { respectToggle: false });
@@ -1600,20 +1673,25 @@ test('Memory/Session JSON Export & Import backup and Native Gemini Canvas-only H
   assert.ok(reply.includes('Hi from Canvas!'));
   assert.equal(capturedUrl, 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=');
 
-  // 4. Verify single-file Canvas HTML build sets data-canvas-fallback="true", declares const apiKey = "", and includes Export/Import UI
-  assert.ok(distHtml.includes('<html lang="en" data-canvas-fallback="true">'), 'dist single-file enables Gemini Canvas fallback mode');
-  assert.ok(distHtml.includes('const apiKey = "";'), 'dist single-file exposes const apiKey = "" for Canvas runtime injection');
-  for (const [name, html] of [['public/index.html + src/', publicAppSource], ['dist single-file', distHtml]]) {
+  const assertExportUi = (name, html) => {
     assert.ok(html.includes('id="btn-export-memory"'), `${name}: Export JSON button present`);
     assert.ok(html.includes('id="btn-import-memory-file"'), `${name}: Import File button present`);
     assert.ok(html.includes('id="memory-transfer-textarea"'), `${name}: Canvas-safe Copy/Paste JSON textarea present`);
     assert.ok(html.includes('id="btn-copy-memory-json"'), `${name}: Copy JSON button present`);
     assert.ok(html.includes('id="btn-import-memory-text"'), `${name}: Load Pasted button present`);
     assert.ok(html.includes('id="ai-canvas-runtime-banner"'), `${name}: Gemini Canvas runtime banner present`);
-  }
+  };
+  assertExportUi('public/index.html + src/', publicAppSource);
+
+  // 4. Verify single-file Canvas HTML build sets data-canvas-fallback="true", declares const apiKey = "", and includes Export/Import UI
+  const distHtml = readDistHtmlIfBuilt(t);
+  if (!distHtml) return;
+  assert.ok(distHtml.includes('<html lang="en" data-canvas-fallback="true">'), 'dist single-file enables Gemini Canvas fallback mode');
+  assert.ok(distHtml.includes('const apiKey = "";'), 'dist single-file exposes const apiKey = "" for Canvas runtime injection');
+  assertExportUi('dist single-file', distHtml);
 });
 
-test('Modular ES architecture: <1,200-line headroom, acyclic graph, /src/ HTTP serving, and APK/single-file bundling', async () => {
+test('Modular ES architecture: <1,200-line headroom, acyclic graph, /src/ HTTP serving, and APK/single-file bundling', async (t) => {
   // 1. public/index.html loads src/main.js and stays under the 850-line Milestone 4a target
   assert.ok(
     publicHtml.includes('<script type="module" src="./src/main.js"></script>'),
@@ -1633,17 +1711,7 @@ test('Modular ES architecture: <1,200-line headroom, acyclic graph, /src/ HTTP s
     assert.ok(lines < 1200, `${rel} exceeds 1,200-line headroom (${lines} lines)`);
   }
 
-  // 3. Single-file HTML bundles modules inline without referencing external ./src/main.js
-  assert.ok(
-    !distHtml.includes('src="./src/main.js"'),
-    'dist single-file HTML must inline all ES modules instead of loading ./src/main.js'
-  );
-  assert.ok(
-    distHtml.includes('// --- Module: src/main.js ---'),
-    'dist single-file HTML contains bundled src/main.js'
-  );
-
-  // 4. server.mjs serves /src/**/*.js with application/javascript and blocks traversal & non-JS files
+  // 3. server.mjs serves /src/**/*.js with application/javascript and blocks traversal & non-JS files
   const srv = createAppServer({ apiKey: '' });
   await new Promise((resolve) => srv.listen(0, '127.0.0.1', resolve));
   try {
@@ -1668,8 +1736,22 @@ test('Modular ES architecture: <1,200-line headroom, acyclic graph, /src/ HTTP s
     await new Promise((resolve) => srv.close(resolve));
   }
 
+  // 4. Single-file HTML bundles modules inline without referencing external ./src/main.js
+  const distHtml = readDistHtmlIfBuilt(t);
+  if (!distHtml) return;
+  assert.ok(
+    !distHtml.includes('src="./src/main.js"'),
+    'dist single-file HTML must inline all ES modules instead of loading ./src/main.js'
+  );
+  assert.ok(
+    distHtml.includes('// --- Module: src/main.js ---'),
+    'dist single-file HTML contains bundled src/main.js'
+  );
+
   // 5. Built versioned APK bundles all modular src/**/*.js files under assets/www/src/
-  const apkAscii = fs.readFileSync(distApkPath).toString('latin1');
+  const apkBytes = readDistApkIfBuilt(t);
+  if (!apkBytes) return;
+  const apkAscii = apkBytes.toString('latin1');
   for (const absPath of appModuleGraph.order) {
     const rel = path.relative(rootDir, absPath).split(path.sep).join('/');
     assert.ok(apkAscii.includes(`assets/www/${rel}`), `APK missing ES module: assets/www/${rel}`);
@@ -2792,18 +2874,55 @@ test('AbyssalLoFiAudioEngine uses cozy 0.7-1.0s dorm reverb, 5-8% voice wet, dec
   if (audio.rainStopTimer) clearTimeout(audio.rainStopTimer);
 });
 
-test('Milestone 4d (v2.9.3 / vc36), extracted app.css, Milestones 1-8 docs & <1,200-line acyclic module graph', () => {
-  // 1. Exact versioned build files exist
-  assert.equal(path.basename(distHtmlPath), 'alice_study_room_v2.9.3.html');
-  assert.equal(path.basename(distApkPath), 'AliceStudyRoom-v2.9.3-vc36.apk');
-  assert.ok(fs.existsSync(distHtmlPath), 'versioned single-file HTML must exist');
-  assert.ok(fs.existsSync(distApkPath), 'versioned signed APK must exist');
+const M5A_REQUIRED_MODULES = [
+  'src/character/outfitProfiles.js',
+  'src/character/chromaCutoutUtils.js',
+  'src/character/memoryAndResetUtils.js',
+  'src/character/portraitPackZip.js',
+  'src/character/portraitPackBridge.js',
+  'src/character/portraitLandmarks.js',
+  'src/character/sessionBackup.js',
+  'src/character/statePersistence.js',
+  'src/ai/imageProviderEngine.js',
+  'src/engine/portraitCacheManager.js',
+  'src/engine/postProcessing.js',
+  'src/engine/proceduralGeometry.js',
+  'src/engine/proceduralTextures.js',
+  'src/engine/watchdog.js',
+  'src/shaders/alice25DShader.js',
+  'src/shaders/atmosphereShaders.js',
+  'src/shaders/windowSkyShader.js',
+  'src/scene/keyboardOrbit.js',
+  'src/scene/roomPresets.js',
+  'src/scene/scenePropsAndVisuals.js',
+  'src/scene/studyRoomArchitecture.js',
+  'src/scene/studyRoomV2.js',
+  'src/audio/lofiChannels.js',
+  'src/audio/audioBuffers.js',
+  'src/audio/abyssalLoFiAudio.js',
+  'src/ui/secondaryModals.js',
+  'src/ui/chatSheetLayout.js',
+  'src/ui/toastAndOverlaysUI.js',
+  'src/ui/characterStudioV2UI.js',
+  'src/ui/faceAndVoiceStudioUI.js',
+  'src/ui/roomAndStudioUI.js',
+  'src/ui/packAndAiBindings.js',
+  'src/ui/settingsAndBackupBindings.js',
+  'src/ui/sheetAndShortcutBindings.js',
+  'src/ui/eventBindings.js',
+];
+
+test('Milestone 5a (v2.10.0-beta / vc37): version sync, Milestones 1-8 docs & <1,090-line acyclic module headroom (always-on)', () => {
+  // 1. Exact versioned artifact names & package.json / AndroidManifest.xml sync
+  const pkg = JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8'));
+  assert.equal(pkg.version, '2.10.0-beta');
+  assert.equal(path.basename(distHtmlPath), 'alice_study_room_v2.10.0-beta.html');
+  assert.equal(path.basename(distApkPath), 'AliceStudyRoom-v2.10.0-beta-vc37.apk');
 
   // 2. Room, Top HUD, Drag Chat & Telemetry IDs present + public/index.html stays < 850 lines
   const htmlLines = publicHtml.split('\n').length;
   assert.ok(htmlLines < 850, `public/index.html must stay < 850 lines (got ${htmlLines})`);
   assert.ok(publicHtml.includes('href="./styles/app.css"'), 'public/index.html links extracted public/styles/app.css');
-  assert.ok(distHtml.includes('<style id="app-styles">'), 'dist single-file HTML inlines public/styles/app.css');
   for (const id of ['room-toggle-rain', 'btn-top-settings', 'chat-drag-handle', 'face-drag-handle', 'room-drag-handle', 'telemetry-hud', 'tele-res']) {
     assert.ok(publicHtml.includes(`id="${id}"`), `public/index.html missing #${id}`);
   }
@@ -2812,47 +2931,15 @@ test('Milestone 4d (v2.9.3 / vc36), extracted app.css, Milestones 1-8 docs & <1,
   }
   assert.ok(publicHtml.includes('>Character<'), 'bottom nav and Character sheet title updated cleanly');
 
-  // 3. All engine, shader, architecture, audio & modular UI modules are bundled into single-file HTML and APK (< 1,200 lines each)
-  const apkAscii = fs.readFileSync(distApkPath).toString('latin1');
-  assert.ok(apkAscii.includes('assets/www/styles/app.css'), 'APK bundles assets/www/styles/app.css');
-  for (const rel of [
-    'src/character/memoryAndResetUtils.js',
-    'src/character/portraitPackZip.js',
-    'src/character/portraitPackBridge.js',
-    'src/character/portraitLandmarks.js',
-    'src/character/sessionBackup.js',
-    'src/character/statePersistence.js',
-    'src/ai/imageProviderEngine.js',
-    'src/engine/portraitCacheManager.js',
-    'src/engine/postProcessing.js',
-    'src/engine/proceduralGeometry.js',
-    'src/engine/proceduralTextures.js',
-    'src/engine/watchdog.js',
-    'src/shaders/alice25DShader.js',
-    'src/shaders/atmosphereShaders.js',
-    'src/shaders/windowSkyShader.js',
-    'src/scene/keyboardOrbit.js',
-    'src/scene/roomPresets.js',
-    'src/scene/scenePropsAndVisuals.js',
-    'src/scene/studyRoomArchitecture.js',
-    'src/scene/studyRoomV2.js',
-    'src/audio/lofiChannels.js',
-    'src/audio/audioBuffers.js',
-    'src/audio/abyssalLoFiAudio.js',
-    'src/ui/secondaryModals.js',
-    'src/ui/chatSheetLayout.js',
-    'src/ui/toastAndOverlaysUI.js',
-    'src/ui/faceAndVoiceStudioUI.js',
-    'src/ui/roomAndStudioUI.js',
-    'src/ui/settingsAndBackupBindings.js',
-    'src/ui/sheetAndShortcutBindings.js',
-    'src/ui/eventBindings.js',
-  ]) {
-    assert.ok(distHtml.includes(`// --- Module: ${rel} ---`), `single-file HTML missing bundled module ${rel}`);
-    assert.ok(apkAscii.includes(`assets/www/${rel}`), `APK missing module assets/www/${rel}`);
-    const modLines = fs.readFileSync(path.join(rootDir, rel), 'utf8').split('\n').length;
-    assert.ok(modLines < 1200, `${rel} must stay < 1,200 lines (got ${modLines})`);
+  // 3. All ES modules exist, are < 1,090 lines (< 1,200), and settingsAndBackupBindings.js is < 700 lines
+  for (const rel of M5A_REQUIRED_MODULES) {
+    const absPath = path.join(rootDir, rel);
+    assert.ok(fs.existsSync(absPath), `missing required ES module: ${rel}`);
+    const modLines = fs.readFileSync(absPath, 'utf8').split('\n').length;
+    assert.ok(modLines < 1090, `${rel} must stay < 1,090 lines (got ${modLines})`);
   }
+  const settingsBindLines = fs.readFileSync(path.join(rootDir, 'src', 'ui', 'settingsAndBackupBindings.js'), 'utf8').split('\n').length;
+  assert.ok(settingsBindLines < 700, `settingsAndBackupBindings.js must stay < 700 lines after split (got ${settingsBindLines})`);
 
   // 4. CONTEXT.md & BACKLOG.md are harmonized to Milestones 1-8 + Idea Pool with Pre-Milestone Review gates on M4-M8
   const contextDoc = fs.readFileSync(path.join(rootDir, 'CONTEXT.md'), 'utf8');
@@ -2866,6 +2953,21 @@ test('Milestone 4d (v2.9.3 / vc36), extracted app.css, Milestones 1-8 docs & <1,
     assert.ok(backlogDoc.includes(`## Milestone ${m}`), `BACKLOG.md must list Milestone ${m}`);
   }
   assert.ok(/Pre-Milestone Review Required/i.test(backlogDoc), 'BACKLOG.md flags Milestones 4-8 for Pre-Milestone Review');
+});
+
+test('Milestone 5a (v2.10.0-beta / vc37): versioned single-file HTML & signed APK bundle parity', (t) => {
+  const distHtml = readDistHtmlIfBuilt(t);
+  if (!distHtml) return;
+  assert.ok(distHtml.includes('<style id="app-styles">'), 'dist single-file HTML inlines public/styles/app.css');
+
+  const apkBytes = readDistApkIfBuilt(t);
+  if (!apkBytes) return;
+  const apkAscii = apkBytes.toString('latin1');
+  assert.ok(apkAscii.includes('assets/www/styles/app.css'), 'APK bundles assets/www/styles/app.css');
+  for (const rel of M5A_REQUIRED_MODULES) {
+    assert.ok(distHtml.includes(`// --- Module: ${rel} ---`), `single-file HTML missing bundled module ${rel}`);
+    assert.ok(apkAscii.includes(`assets/www/${rel}`), `APK missing module assets/www/${rel}`);
+  }
 });
 
 test('Stabilization Pass v2.8.0-beta.2: mobile RAM budgets, WebGL2 LinearFilter, atomic initTexture swap, alpha hitbox pass-through & room polish', () => {
@@ -3313,7 +3415,7 @@ test('Stabilization Pass v2.8.0 (vc20): decoupled generated-status/LRU persisten
   assert.ok(modalsUiSrc.includes('chatError?.status === 429'), 'surfaces HTTP 429 Canvas rate limits clearly instead of silent offline masking');
 });
 
-test('v2.8.1 landscape resize fix: every renderer.setSize passes false, CSS owns display sizing & compact bottom nav clears expr strip', () => {
+test('v2.8.1 landscape resize fix: every renderer.setSize passes false, CSS owns display sizing & compact bottom nav clears expr strip', (t) => {
   const srcRoot = path.join(rootDir, 'src');
   const collectJsFiles = (dir) => {
     const out = [];
@@ -3353,8 +3455,7 @@ test('v2.8.1 landscape resize fix: every renderer.setSize passes false, CSS owns
   );
 
   // Public source (HTML+CSS) and single-file dist HTML share clean responsive canvas + compact landscape rules
-  const builtHtml = fs.existsSync(distHtmlPath) ? fs.readFileSync(distHtmlPath, 'utf8') : null;
-  for (const [label, html] of [['public HTML+CSS', publicStyleAndHtml], ...(builtHtml ? [[path.basename(distHtmlPath), builtHtml]] : [])]) {
+  const assertLandscapeCss = (label, html) => {
     assert.match(
       html,
       /#canvas-container canvas\s*\{[\s\S]*?width:\s*100%;[\s\S]*?height:\s*100%;/,
@@ -3375,7 +3476,8 @@ test('v2.8.1 landscape resize fix: every renderer.setSize passes false, CSS owns
       /body\.landscape-mobile #quick-expr-strip\s*\{[^}]*bottom:\s*calc\(58px \+ var\(--safe-bottom\)\)\s*!important;/,
       `${label}: raises compact landscape #quick-expr-strip clearance above nav bar`,
     );
-  }
+  };
+  assertLandscapeCss('public HTML+CSS', publicStyleAndHtml);
 
   // Runtime rotation & resize check: portrait -> compact landscape -> portrait & desktop resize
   const { exports: ex } = loadRealAppHelpers();
@@ -3501,6 +3603,10 @@ test('v2.8.1 landscape resize fix: every renderer.setSize passes false, CSS owns
   assert.equal(canvasDom.width, Math.round(1024 * deskDpr));
   assert.equal(canvasDom.height, Math.round(600 * deskDpr));
   assert.equal(canvasDom.style.height, '');
+
+  const builtHtml = readDistHtmlIfBuilt(t);
+  if (!builtHtml) return;
+  assertLandscapeCss(path.basename(distHtmlPath), builtHtml);
 });
 
 // =========================================================================
@@ -4014,11 +4120,10 @@ test('v2.9.1-beta.2: slot-first companion creation, attach photo to active custo
   assert.ok(faceUiSrc.includes("if (restoreBtn) restoreBtn.classList.add('hidden')"), 'updateReferenceUI hides restoreBtn when active reference card is visible');
 });
 
-test('v2.9.1-beta.2: unified HTML/APK AI & API Settings, data-canvas-fallback, and deepAppraisal=false default', () => {
+test('v2.9.1-beta.2: unified HTML/APK AI & API Settings, data-canvas-fallback, and deepAppraisal=false default', (t) => {
   const { exports: ex } = loadRealAppHelpers({ canvasOnly: true });
 
-  // 1. data-canvas-fallback="true" in single-file HTML
-  assert.ok(distHtml.includes('data-canvas-fallback="true"'), 'dist single-file HTML uses data-canvas-fallback="true"');
+  // 1. hasCanvasFallback detects canvasOnly/canvasFallback
   assert.equal(ex.hasCanvasFallback(), true, 'hasCanvasFallback detects canvasOnly/canvasFallback');
 
   // 2. deepAppraisal defaults strictly to false
@@ -4039,6 +4144,11 @@ test('v2.9.1-beta.2: unified HTML/APK AI & API Settings, data-canvas-fallback, a
   ex.saveAiConfig({ provider: 'gemini', chatModel: 'gemini-3-flash-preview', baseUrl: '', apiKeys: { gemini: '', openai: '', anthropic: '' } });
   const req = ex.resolveGeminiRequest('gemini-3-flash-preview');
   assert.equal(req.source, 'canvas');
+
+  // 5. data-canvas-fallback="true" in single-file HTML
+  const distHtml = readDistHtmlIfBuilt(t);
+  if (!distHtml) return;
+  assert.ok(distHtml.includes('data-canvas-fallback="true"'), 'dist single-file HTML uses data-canvas-fallback="true"');
 });
 
 test('v2.9.1-beta.2: decoupled Portrait Image Provider (Gemini / OpenAI / OpenRouter / Off)', async () => {
@@ -4224,7 +4334,7 @@ test('v2.9.1-beta.4: 18k Gboard-safe pack parts, 20k truncation guard, AndroidBr
   const mainActivitySrc = fs.readFileSync(path.join(rootDir, 'android', 'java', 'com', 'alicestudyroom', 'app', 'MainActivity.java'), 'utf8');
   assert.ok(mainActivitySrc.includes('public String getClipboardText()'), 'MainActivity exposes AndroidBridge.getClipboardText()');
   assert.ok(mainActivitySrc.includes('public boolean setClipboardText(String label, String text)'), 'MainActivity exposes AndroidBridge.setClipboardText()');
-  const bindingsSrc = fs.readFileSync(path.join(rootDir, 'src', 'ui', 'settingsAndBackupBindings.js'), 'utf8');
+  const bindingsSrc = `${fs.readFileSync(path.join(rootDir, 'src', 'ui', 'settingsAndBackupBindings.js'), 'utf8')}\n${fs.readFileSync(path.join(rootDir, 'src', 'ui', 'packAndAiBindings.js'), 'utf8')}`;
   assert.ok(bindingsSrc.includes('window.AndroidBridge.getClipboardText()'), 'pastePackBtn reads AndroidBridge.getClipboardText() first');
   assert.ok(bindingsSrc.includes('window.AndroidBridge.setClipboardText('), 'copyTextWithFallback uses AndroidBridge.setClipboardText() first');
 
@@ -4275,7 +4385,7 @@ test('v2.9.1-beta.5: smooth OrbitControls.update(), damping flush, scroll-safe 2
 
   // 3. #pack-card-modal is scroll-safe (max-h-[85dvh] + overflow-y-auto), uses 2-dropdown + 1-action UI, and has ZERO multi-part button walls
   const modalSrc = fs.readFileSync(path.join(rootDir, 'src', 'ui', 'secondaryModals.js'), 'utf8');
-  const bindingsSrc = fs.readFileSync(path.join(rootDir, 'src', 'ui', 'settingsAndBackupBindings.js'), 'utf8');
+  const bindingsSrc = fs.readFileSync(path.join(rootDir, 'src', 'ui', 'packAndAiBindings.js'), 'utf8');
   assert.ok(modalSrc.includes('max-h-[85dvh]'), '#pack-card-modal caps height at 85dvh');
   assert.ok(modalSrc.includes('overflow-y-auto custom-scroll'), '#pack-card-modal body scrolls cleanly');
   for (const id of ['pack-export-scope-select', 'pack-export-method-select', 'pack-export-hint', 'btn-run-pack-export', 'btn-close-pack-card']) {
@@ -4304,6 +4414,13 @@ test('v2.9.1-beta.5: smooth OrbitControls.update(), damping flush, scroll-safe 2
     Promise,
     state: ex.state,
     appHooks: {},
+    ALL_EXPRESSIONS: ex.ALL_EXPRESSIONS,
+    DEFAULT_ALICE_APPEARANCE_PROMPT: ex.DEFAULT_ALICE_APPEARANCE_PROMPT,
+    resolveCharacterOutfits: ex.resolveCharacterOutfits,
+    resolveOutfitMeta: ex.resolveOutfitMeta,
+    sanitizeExpressionPromptForCustomRef: ex.sanitizeExpressionPromptForCustomRef,
+    upsertActiveCharacterOutfit: ex.upsertActiveCharacterOutfit,
+    DEFAULT_REFERENCE_DATA_URL: ex.DEFAULT_REFERENCE_DATA_URL,
     getActiveCharacterId: () => 'custom_test',
     getActiveCharacterProfile: () => ({ id: 'custom_test', name: 'Mina' }),
     getCacheKey: (outfit, exprKey, refId, charId) => `${charId}::${refId}::${outfit}::${exprKey}`,
@@ -4360,7 +4477,7 @@ test('v2.9.1-beta.5: smooth OrbitControls.update(), damping flush, scroll-safe 2
   assert.equal(mergedCounts.byOutfit.cream, 37);
 });
 
-test('Milestone 4c (v2.9.2-beta.1): <1,200-line headroom (<=960 splits), 3-sheet bindResizableSheet & active-sheet getLandscapeSheetWidthPx', () => {
+test('Milestone 4c (v2.9.2-beta.1): <1,200-line headroom (<=960 splits), 3-sheet bindResizableSheet & active-sheet getLandscapeSheetWidthPx', (t) => {
   // 1. Headroom check across EVERY src/**/*.js file + Split A & Split B <= 960 lines
   const walkJs = (dir) => {
     const res = [];
@@ -4420,6 +4537,8 @@ test('Milestone 4c (v2.9.2-beta.1): <1,200-line headroom (<=960 splits), 3-sheet
   assert.equal(migrated.sheetLayouts.room.landscapePreset, 'narrow');
 
   // 4. Flattened single-file <script type="module"> parses cleanly with zero duplicate top-level identifiers
+  const distHtml = readDistHtmlIfBuilt(t);
+  if (!distHtml) return;
   const modMatch = distHtml.match(/<script\b[^>]*type="module"[^>]*>([\s\S]*?)<\/script>/);
   assert.ok(modMatch && modMatch[1].length > 50000, 'single-file HTML contains flattened module bundle');
   const strippedMod = modMatch[1].replace(/^import\s[^\n]+$/gm, '');
@@ -5208,7 +5327,7 @@ test('Milestone 4d Stabilization (v2.9.3-beta.3): Lite Audio DSP Bypass, Export 
   );
 
   // 3. Export Pack processing toast, 1-frame yield & double-tap disabled guard
-  const settingsBindSrc = fs.readFileSync(path.join(rootDir, 'src', 'ui', 'settingsAndBackupBindings.js'), 'utf8');
+  const settingsBindSrc = fs.readFileSync(path.join(rootDir, 'src', 'ui', 'packAndAiBindings.js'), 'utf8');
   assert.ok(
     settingsBindSrc.includes('if (exportPackBtn.disabled) return;')
       && settingsBindSrc.includes("exportPackBtn.textContent = '⏳ Packing...';")
@@ -5255,6 +5374,398 @@ test('Milestone 4d Stabilization (v2.9.3-beta.3): Lite Audio DSP Bypass, Export 
   assert.ok(puffSprite.material.opacity > 0.25 && puffSprite.material.opacity <= 0.42, `tap puff restores lush billowing opacity (got ${puffSprite.material.opacity})`);
   assert.equal(Math.round(puffSprite.scale.x * 1000), Math.round(puffSprite.scale.y * 1000), 'tap puff uses round 1:1 billowing sprite scale');
 });
+
+test('Milestone 5a (v2.10.0-beta): fresh-clone npm test skips missing dist/* cleanly while always running Test 35a, and STRICT_DIST_TESTS=1 hard-fails', () => {
+  if (process.env.ALICE_SUBSUITE_CHECK) return;
+  const fakeMissingDir = '/tmp/alice-m5a-nonexistent-dist';
+  const baseChildEnv = { ...process.env };
+  delete baseChildEnv.NODE_TEST_CONTEXT;
+
+  const freshRun = spawnSync(
+    process.execPath,
+    ['--test', '--test-reporter=tap', '--test-name-pattern=(always-on|bundle parity)', 'tests/evaluation.test.mjs'],
+    {
+      cwd: rootDir,
+      encoding: 'utf8',
+      env: {
+        ...baseChildEnv,
+        ALICE_DIST_DIR_OVERRIDE: fakeMissingDir,
+        STRICT_DIST_TESTS: '',
+        ALICE_SUBSUITE_CHECK: '1',
+      },
+    },
+  );
+  assert.equal(freshRun.status, 0, `fresh-clone mode must exit 0 when dist/* missing:\n${freshRun.stdout}\n${freshRun.stderr}`);
+  assert.match(freshRun.stdout, /version sync.*always-on/, 'always-on doc/version/module Test 35a ran in fresh-clone mode');
+  assert.match(freshRun.stdout, /# SKIP dist artifact not built/, 'dist parity test skipped cleanly when unbuilt');
+
+  const strictRun = spawnSync(
+    process.execPath,
+    ['--test', '--test-reporter=tap', '--test-name-pattern=bundle parity', 'tests/evaluation.test.mjs'],
+    {
+      cwd: rootDir,
+      encoding: 'utf8',
+      env: {
+        ...baseChildEnv,
+        ALICE_DIST_DIR_OVERRIDE: fakeMissingDir,
+        STRICT_DIST_TESTS: '1',
+        ALICE_SUBSUITE_CHECK: '1',
+      },
+    },
+  );
+  assert.notEqual(strictRun.status, 0, 'STRICT_DIST_TESTS=1 must hard-fail when dist artifact is missing');
+  assert.match(`${strictRun.stdout}\n${strictRun.stderr}`, /dist artifact not built/, 'reports actionable build instruction on strict failure');
+});
+
+test('Milestone 5a: per-character outfits[] isolation, CRUD protection, #FF00FF green auto-detection, legacy migration & 1-shot vision headwear lock', async () => {
+  let mockFetchCalls = 0;
+  const h = loadRealAppHelpers({
+    canvasOnly: false,
+    storedKey: 'test-gemini-key',
+    includePortraitController: true,
+    fetchImpl: async () => {
+      mockFetchCalls++;
+      return {
+        ok: true,
+        status: 200,
+        headers: new Headers(),
+        json: async () => ({
+          candidates: [{
+            content: {
+              parts: [{
+                text: JSON.stringify({
+                  appearancePrompt: 'warm olive skin, hazel eyes, sleek black hair under a pearl-white silk hijab and thin gold rimless glasses',
+                  outfitName: 'Emerald Utility Jacket',
+                  outfitPrompt: 'a structured emerald green utility jacket over a cream cotton blouse',
+                  primaryHex: '#1f6f4a',
+                  accentHex: '#f5efe6',
+                  isGreenOutfit: true,
+                }),
+              }],
+            },
+          }],
+        }),
+      };
+    },
+  });
+  const ex = h.exports;
+
+  // 1. Alice preserves exact 4 protected built-in outfits
+  const aliceOutfits = ex.resolveCharacterOutfits(ex.getActiveCharacterProfile());
+  assert.deepEqual(Array.from(aliceOutfits, (o) => o.id), ['red', 'cream', 'denim', 'green']);
+  assert.ok(aliceOutfits.every((o) => o.builtIn && Array.isArray(o.palette) && o.palette.length === 2));
+  assert.equal(ex.deleteActiveCharacterOutfit('red').reason, 'built_in_protected', 'Alice built-in outfit cannot be deleted');
+  assert.equal(ex.upsertActiveCharacterOutfit({ id: 'red', short: 'Hack' }).reason, 'built_in_protected', 'Alice built-in outfit cannot be overwritten');
+
+  // 2. Custom companion starts with clean 1-outfit list (ZERO Alice sweater leakage!)
+  const customRec = ex.createCustomCharacterSlot({ name: 'Alya' });
+  const alyaOutfits = ex.resolveCharacterOutfits(customRec.profile);
+  assert.equal(alyaOutfits.length, 1);
+  assert.equal(alyaOutfits[0].id, 'default_outfit');
+  assert.equal(alyaOutfits[0].short, 'Casual Signature');
+  assert.equal(ex.state.outfit, 'default_outfit', 'switching to custom companion sets clean default_outfit');
+  assert.equal(ex.deleteActiveCharacterOutfit('default_outfit').reason, 'last_outfit_protected', 'cannot delete last remaining outfit');
+
+  // 3. Green clothing auto-detection (#FF00FF Magenta) & eye-color false-positive protection
+  assert.equal(ex.detectGreenClothingHint({ prompt: 'a pastel pink cardigan worn by someone with emerald eyes' }), false, 'emerald eyes do NOT trigger green-clothing magenta key');
+  assert.equal(ex.detectGreenClothingHint({ name: 'Sage Hoodie', prompt: 'oversized sage-green fleece hoodie' }), true, 'green garment keyword triggers #FF00FF magenta key');
+  assert.equal(ex.detectGreenClothingHint({ palette: ['#1f7a3e', '#f4f4f0'] }), true, 'green hex palette swatch triggers #FF00FF magenta key');
+
+  const addedGreen = ex.upsertActiveCharacterOutfit({
+    short: 'Sage Hoodie',
+    name: 'Sage Fleece Hoodie',
+    prompt: 'an oversized sage-green hoodie over grey joggers',
+    chromaKey: 'auto',
+    primaryColor: '#2e7d32',
+    accentColor: '#d1d5db',
+  });
+  assert.equal(addedGreen.ok, true);
+  assert.equal(addedGreen.outfit.chromaKey, 'magenta', 'custom green hoodie automatically gets magenta chromaKey');
+  assert.equal(addedGreen.outfit.chromaLabel, 'Key: Magenta #FF00FF');
+
+  const delRes = ex.deleteActiveCharacterOutfit(addedGreen.outfit.id);
+  assert.equal(delRes.ok, true);
+  assert.equal(ex.resolveCharacterOutfits(ex.getActiveCharacterProfile()).length, 1);
+
+  // 4. Legacy backup record lacking outfits[] migrates cleanly without Alice leakage
+  const migratedProfile = ex.createCharacterProfile({ id: 'char_legacy', name: 'Nadia', outfits: [{ id: 'red', short: 'Red Turtleneck', name: 'Red Chunky Cable-Knit Turtleneck Sweater', prompt: 'a vibrant crimson-red chunky cable-knit turtleneck sweater' }] });
+  assert.equal(migratedProfile.outfits[0].id, 'default_outfit', 'legacy custom slot strips stale leaked Alice built-in outfits');
+  assert.equal(ex.resolveValidOutfitKey(migratedProfile, 'red'), 'default_outfit', 'invalid outfit clamps cleanly onto custom companion outfit');
+
+  // 5. Optional 1-shot vision auto-describe populates headwear/accessories & auto-magenta, skips offline / text-only
+  assert.equal(ex.hasVisionDescribeCapability({ provider: 'openai', chatModel: 'deepseek-chat', apiKeys: { openai: 'k' } }), false, 'text-only deepseek model skips vision describe');
+  assert.equal(ex.hasVisionDescribeCapability({ provider: 'openai', chatModel: 'gpt-4o', apiKeys: { openai: 'k' } }), true, 'multimodal gpt-4o allows vision describe');
+
+  assert.equal(ex.shouldRunFirstUploadVisionDescribe(ex.getActiveCharacterProfile()), true);
+  const vision = await ex.describeCompanionReferencePhoto({ base64: 'ZmFrZQ==', mimeType: 'image/jpeg' }, { provider: 'gemini', apiKeys: { gemini: 'test-gemini-key' } });
+  assert.equal(mockFetchCalls, 1);
+  assert.ok(vision.appearancePrompt.includes('pearl-white silk hijab'));
+  const updatedWithVision = ex.applyVisionDescribeToProfile(ex.getActiveCharacterProfile(), vision);
+  ex.updateActiveCharacterProfile({ appearancePrompt: updatedWithVision.appearancePrompt, outfits: updatedWithVision.outfits });
+  assert.ok(ex.getActiveCharacterProfile().appearancePrompt.includes('pearl-white silk hijab'), 'vision headwear saved into appearancePrompt');
+  assert.equal(ex.getActiveCharacterProfile().outfits[0].chromaKey, 'magenta', 'vision green outfit hint switches Outfit 1 to #FF00FF magenta');
+
+  // Cleanly returns null without throwing when vision is unavailable
+  const offlineVision = await ex.describeCompanionReferencePhoto({ base64: 'ZmFrZQ==', mimeType: 'image/jpeg' }, { provider: 'openai', chatModel: 'deepseek-chat', apiKeys: { openai: 'k' } });
+  assert.equal(offlineVision, null);
+});
+
+test('Milestone 5a: processPortraitCutout() pixel-buffer quartile border, enclosed pocket BFS, iris/jewelry protection & pre-transparent pass-through', () => {
+  const h = loadRealAppHelpers();
+  const ex = h.exports;
+
+  // Stateful Canvas2D pixel buffer mock supporting drawImage nearest-copy, getImageData, and putImageData
+  const lastCanvases = [];
+  h.sandbox.document.createElement = () => {
+    const c = {
+      width: 64,
+      height: 64,
+      _rgba: new Uint8ClampedArray(64 * 64 * 4),
+      getContext() {
+        return {
+          imageSmoothingEnabled: true,
+          imageSmoothingQuality: 'high',
+          globalCompositeOperation: 'source-over',
+          fillStyle: '#000',
+          clearRect(x, y, w, h) {
+            const need = Math.max(1, c.width * c.height * 4);
+            if (c._rgba.length !== need) c._rgba = new Uint8ClampedArray(need);
+            if (x === 0 && y === 0 && w >= c.width && h >= c.height) c._rgba.fill(0);
+          },
+          drawImage(src, a1, a2, a3, a4, a5, a6, a7, a8) {
+            const need = Math.max(1, c.width * c.height * 4);
+            if (c._rgba.length !== need) c._rgba = new Uint8ClampedArray(need);
+            const srcRgba = src?._rgba;
+            if (!srcRgba || !src.width || !src.height) return;
+            const dx = a5 !== undefined ? Math.round(a5) : Math.round(a1 || 0);
+            const dy = a6 !== undefined ? Math.round(a6) : Math.round(a2 || 0);
+            const dw = a7 !== undefined ? Math.round(a7) : Math.round(a3 || src.width);
+            const dh = a8 !== undefined ? Math.round(a8) : Math.round(a4 || src.height);
+            const sx0 = a5 !== undefined ? Math.round(a1 || 0) : 0;
+            const sy0 = a6 !== undefined ? Math.round(a2 || 0) : 0;
+            const sw = a5 !== undefined ? Math.round(a3 || src.width) : src.width;
+            const sh = a5 !== undefined ? Math.round(a4 || src.height) : src.height;
+            if (dw <= 0 || dh <= 0 || sw <= 0 || sh <= 0) return;
+            for (let py = 0; py < dh; py++) {
+              const ty = dy + py;
+              if (ty < 0 || ty >= c.height) continue;
+              const sy = Math.min(src.height - 1, Math.max(0, sy0 + Math.floor((py * sh) / dh)));
+              for (let px = 0; px < dw; px++) {
+                const tx = dx + px;
+                if (tx < 0 || tx >= c.width) continue;
+                const sx = Math.min(src.width - 1, Math.max(0, sx0 + Math.floor((px * sw) / dw)));
+                const si = (sy * src.width + sx) * 4;
+                const di = (ty * c.width + tx) * 4;
+                c._rgba[di] = srcRgba[si];
+                c._rgba[di + 1] = srcRgba[si + 1];
+                c._rgba[di + 2] = srcRgba[si + 2];
+                c._rgba[di + 3] = srcRgba[si + 3];
+              }
+            }
+          },
+          getImageData(_x, _y, w, h) {
+            const need = Math.max(1, w * h * 4);
+            if (c._rgba.length !== need) {
+              const resized = new Uint8ClampedArray(need);
+              resized.set(c._rgba.subarray(0, Math.min(need, c._rgba.length)));
+              c._rgba = resized;
+            }
+            return { data: new Uint8ClampedArray(c._rgba) };
+          },
+          putImageData(imgData) {
+            c._rgba = new Uint8ClampedArray(imgData.data);
+          },
+          fillRect() {},
+          save() {},
+          restore() {},
+          beginPath() {},
+          arc() {},
+          fill() {},
+          stroke() {},
+          createLinearGradient: () => ({ addColorStop() {} }),
+          createRadialGradient: () => ({ addColorStop() {} }),
+        };
+      },
+      toDataURL: (mime = 'image/webp') => `data:${mime};base64,UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=`,
+    };
+    lastCanvases.push(c);
+    return c;
+  };
+
+  // Case A: 64x64 portrait with darkened green corner vignettes + arm-waist enclosed #00FF00 loop + bright green eyes + emerald earring
+  const w = 64, ht = 64;
+  const rgbaA = new Uint8ClampedArray(w * ht * 4);
+  const setPx = (x, y, r, g, b, a = 255) => {
+    const i = (y * w + x) * 4;
+    rgbaA[i] = r; rgbaA[i + 1] = g; rgbaA[i + 2] = b; rgbaA[i + 3] = a;
+  };
+  for (let y = 0; y < ht; y++) {
+    for (let x = 0; x < w; x++) {
+      // Vignette corners darker green vs pure #00FF00 backdrop
+      const inCorner = (x < 9 || x >= 55) && y < 10;
+      setPx(x, y, inCorner ? 6 : 0, inCorner ? 112 : 255, inCorner ? 6 : 0, 255);
+    }
+  }
+  // Skin head + neck (y 10..30, x 22..42)
+  for (let y = 10; y <= 30; y++) {
+    for (let x = 22; x <= 42; x++) setPx(x, y, 224, 174, 142, 255);
+  }
+  // Hair frame around head
+  for (let y = 8; y <= 25; y++) {
+    for (let x = 19; x <= 21; x++) setPx(x, y, 24, 20, 26, 255);
+    for (let x = 43; x <= 45; x++) setPx(x, y, 24, 20, 26, 255);
+  }
+  // Bright green irises surrounded by skin + white specular catchlight (head corridor)
+  for (let y = 16; y <= 19; y++) {
+    for (let x = 26; x <= 29; x++) setPx(x, y, 16, 210, 42, 255);
+    for (let x = 35; x <= 38; x++) setPx(x, y, 16, 210, 42, 255);
+  }
+  setPx(27, 17, 246, 246, 246, 255); // left eye catchlight
+  setPx(36, 17, 246, 246, 246, 255); // right eye catchlight
+  // Subtle emerald earrings touching dark hair & skin
+  for (let y = 21; y <= 23; y++) {
+    for (let x = 20; x <= 22; x++) setPx(x, y, 22, 165, 58, 255);
+  }
+  // Crimson sweater torso (x 16..48, y 31..63)
+  for (let y = 31; y < ht; y++) {
+    for (let x = 16; x <= 48; x++) setPx(x, y, 180, 32, 44, 255);
+  }
+  // Enclosed arm-waist pure #00FF00 pocket (x 21..24, y 36..52 -> ~68 px, strictly pure chroma, below head corridor)
+  for (let y = 36; y <= 52; y++) {
+    for (let x = 21; x <= 24; x++) setPx(x, y, 0, 255, 0, 255);
+  }
+
+  const resA = ex.processPortraitCutout({ width: w, height: ht, _rgba: rgbaA }, 'chroma', 48, 0, 'green', { encodeWebp: false, generateThumb: false });
+  assert.equal(resA.isPreTransparent, false);
+  assert.equal(resA.detectedKey, 'green');
+  assert.ok(resA.keyStats.bgG >= 200, `border quartile preserves pure green studio chroma against vignette corners (got bgG=${resA.keyStats.bgG})`);
+  assert.ok(resA.pocketStats.clearedIslands >= 1, 'clears enclosed arm-waist chroma loop');
+  assert.ok(resA.pocketStats.protectedIslands >= 2, 'protects bright green irises/earrings from enclosed pocket wipe');
+
+  // Verify intermediate cutout pixels directly before 640x640 resize AND corner/torso on normalized 640x640 output
+  const normCanvasA = resA.texture.image;
+  const checkNorm = (nx, ny) => normCanvasA._rgba[(ny * 640 + nx) * 4 + 3];
+  assert.equal(checkNorm(10, 10), 0, 'vignette green corner is fully keyed out');
+  // Find opaque green iris pixels in normalized output (green excess > 80 with alpha 255)
+  let irisGreenOpaquePx = 0;
+  for (let i = 0; i < normCanvasA._rgba.length; i += 4) {
+    const r = normCanvasA._rgba[i], g = normCanvasA._rgba[i + 1], b = normCanvasA._rgba[i + 2], a = normCanvasA._rgba[i + 3];
+    if (a === 255 && g > 140 && g - Math.max(r, b) > 70) irisGreenOpaquePx++;
+  }
+  assert.ok(irisGreenOpaquePx >= 10, `green iris / emerald earring pixels stay intact & opaque (found ${irisGreenOpaquePx})`);
+
+  // Case B: Pre-transparent PNG wearing bright green clothing -> skips chroma removal completely & preserves green outfit!
+  const rgbaB = new Uint8ClampedArray(w * ht * 4);
+  for (let y = 10; y < ht; y++) {
+    for (let x = 18; x <= 46; x++) {
+      const i = (y * w + x) * 4;
+      rgbaB[i] = y < 30 ? 225 : 20;
+      rgbaB[i + 1] = y < 30 ? 176 : 210;
+      rgbaB[i + 2] = y < 30 ? 145 : 40;
+      rgbaB[i + 3] = 255;
+    }
+  }
+  const resB = ex.processPortraitCutout({ width: w, height: ht, _rgba: rgbaB }, 'chroma', 48, 2, 'green', { encodeWebp: false, generateThumb: false });
+  assert.equal(resB.isPreTransparent, true, 'pre-transparent PNG detected from border alpha');
+  assert.equal(resB.detectedKey, 'alpha', 'pre-transparent PNG bypasses chroma-key removal');
+  let preservedGreenShirtPx = 0;
+  for (let i = 0; i < resB.texture.image._rgba.length; i += 4) {
+    if (resB.texture.image._rgba[i + 3] === 255 && resB.texture.image._rgba[i + 1] > 190 && resB.texture.image._rgba[i] < 40) {
+      preservedGreenShirtPx++;
+    }
+  }
+  assert.ok(preservedGreenShirtPx > 50, `pre-transparent green shirt preserved untouched (${preservedGreenShirtPx} px)`);
+});
+
+test('Milestone 5a: Mild/Primary Plutchik calm arms-down restraint, headwear lock & BACKGROUND REPLACEMENT RULE prompt', () => {
+  const { exports: ex } = loadRealAppHelpers({ includePortraitController: true });
+
+  // 1. All 16 Mild & Primary Plutchik prompts use calm, arms-down, facial-first cues
+  const restrained = ex.PLUTCHIK_EXPRESSIONS.filter((e) => e.tier === 'mild' || e.tier === 'primary');
+  assert.equal(restrained.length, 16);
+  const theatricalRe = /\b(?:hands?\s+raised|raising\s+(?:both\s+)?hands?|fist\s+pump|arms?\s+wide|peace\s+sign\s+near\s+cheek|cheering\s+hands?)\b/i;
+  for (const expr of restrained) {
+    assert.ok(
+      !theatricalRe.test(expr.prompt),
+      `mild/primary pose "${expr.key}" (${expr.tier}) must stay grounded/arms-down, got: ${expr.prompt}`,
+    );
+  }
+
+  // 2. Prompt builder includes BACKGROUND REPLACEMENT RULE and preserves headwear/accessories without leaking Alice traits
+  const prompt = ex.buildExpressionPortraitPrompt({
+    outfitKey: 'green_hijab',
+    exprKey: 'serenity',
+    refObj: { id: 'base_raya', isDefault: false },
+    characterProfile: {
+      id: 'char_raya',
+      isDefault: false,
+      name: 'Raya',
+      appearancePrompt: 'warm tan skin, amber eyes, emerald green chiffon hijab pinned neatly under chin',
+      outfits: [{
+        id: 'green_hijab',
+        short: 'Mint Cardigan',
+        prompt: 'a crisp mint-green knit cardigan over an ivory blouse',
+        chromaKey: 'magenta',
+        palette: ['#6ee7b7', '#f8fafc'],
+      }],
+    },
+  });
+  assert.ok(prompt.includes('BACKGROUND REPLACEMENT RULE: Completely ignore, discard, and replace any room'), 'includes explicit reference background replacement rule');
+  assert.ok(prompt.includes('emerald green chiffon hijab'), 'locks headwear/hijab into custom Ref prompt across outfit changes');
+  assert.ok(prompt.includes('#FF00FF'), 'respects custom outfit magenta chromaKey');
+  assert.ok(!prompt.includes('forest green sweater'), 'never leaks hardcoded Alice forest green sweater phrase onto custom companions');
+  assert.ok(!/(?:\balice\b|indonesian|jet-black|bob\s+haircut|bangs|ruby-crimson)/i.test(prompt), 'never leaks Alice physical traits onto custom companions');
+});
+
+test('Milestone 5a: multi-file matchPortraitFilenameToKey, importManualPosePackFiles & buildStarterPromptKitZip', async () => {
+  const h = loadRealAppHelpers({ includePortraitController: true });
+  const ex = h.exports;
+
+  // 1. Filename matching across canonical keys, numbered prefixes, char prefixes & aliases
+  assert.equal(ex.matchPortraitFilenameToKey('happy.png'), 'happy');
+  assert.equal(ex.matchPortraitFilenameToKey('01_warm.webp'), 'warm');
+  assert.equal(ex.matchPortraitFilenameToKey('nadia_annoyance.png'), 'annoyance');
+  assert.equal(ex.matchPortraitFilenameToKey('crying_final.jpg'), 'grief');
+  assert.equal(ex.matchPortraitFilenameToKey('peace_sign.webp'), 'happy');
+  assert.equal(ex.matchPortraitFilenameToKey('05-ecstasy-v2.png'), 'ecstasy');
+  assert.equal(ex.matchPortraitFilenameToKey('random_vacation_photo.jpg'), null);
+
+  // 2. Manual multi-file pose pack import stores matched cutouts under active character + outfit
+  const alyaRec = ex.createCustomCharacterSlot({ name: 'Alya' });
+  const tinyPngUrl = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  const importRes = await ex.importManualPosePackFiles([
+    { name: '01_warm.png', dataUrl: tinyPngUrl },
+    { name: 'nadia_annoyance.webp', dataUrl: tinyPngUrl },
+    { name: 'readme_notes.jpg', dataUrl: tinyPngUrl },
+  ]);
+  assert.equal(importRes.characterId, alyaRec.profile.id);
+  assert.equal(importRes.outfitKey, 'default_outfit');
+  assert.equal(importRes.matchedCount, 2);
+  assert.equal(importRes.unmatchedCount, 1);
+  assert.deepEqual(Array.from(importRes.matchedKeys), ['warm', 'annoyance']);
+  assert.equal(ex.isPortraitGenerated('default_outfit', 'warm', `base_${alyaRec.profile.id}`, alyaRec.profile.id), true);
+  assert.equal(ex.isPortraitGenerated('default_outfit', 'annoyance', `base_${alyaRec.profile.id}`, alyaRec.profile.id), true);
+
+  // 3. Starter Prompt Kit ZIP contains PROMPT_GUIDE.txt (all 37 filenames + green rule), pack-template.json, and custom base photo when present
+  ex.state.referencePhoto = { id: `base_${alyaRec.profile.id}`, dataUrl: tinyPngUrl, isDefault: false };
+  const kit = await ex.buildStarterPromptKitZip();
+  assert.match(kit.filename, /^alya-starter-prompt-kit\.zip$/);
+  const unpacked = await ex.detectAndUnpackPortraitContainer(kit.zipBytes);
+  assert.equal(unpacked.has('PROMPT_GUIDE.txt'), true);
+  assert.equal(unpacked.has('pack-template.json'), true);
+  assert.equal(unpacked.has('base/reference.png'), true);
+
+  const decoder = new TextDecoder('utf-8');
+  const guideText = decoder.decode(unpacked.get('PROMPT_GUIDE.txt'));
+  assert.ok(guideText.includes('#00FF00') && guideText.includes('#FF00FF'), 'guide documents #00FF00 vs #FF00FF green-clothing rule');
+  for (const expr of ex.ALL_EXPRESSIONS) {
+    assert.ok(guideText.includes(`${expr.key}.png`), `PROMPT_GUIDE.txt lists ${expr.key}.png`);
+  }
+  const tpl = JSON.parse(decoder.decode(unpacked.get('pack-template.json')));
+  assert.equal(tpl.portraits.length, 37, 'pack-template.json lists all 37 portrait targets');
+  assert.equal(tpl.portraits[0].outfit, 'default_outfit');
+});
+
 
 
 

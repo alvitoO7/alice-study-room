@@ -637,9 +637,11 @@ public class MainActivity extends Activity {
             intent.addCategory(Intent.CATEGORY_OPENABLE);
             String pickerTitle = "Choose File";
             String resolvedType = "*/*";
+            boolean isMulti = false;
             if (fileChooserParams != null) {
                 if (fileChooserParams.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE) {
                     intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                    isMulti = true;
                 }
                 String[] accepts = fileChooserParams.getAcceptTypes();
                 if (accepts != null && accepts.length > 0) {
@@ -649,7 +651,7 @@ public class MainActivity extends Activity {
                         pickerTitle = "Choose Portrait Pack (.zip / .png)";
                     } else if (joined.contains("image/")) {
                         resolvedType = "image/*";
-                        pickerTitle = "Choose Reference Photo";
+                        pickerTitle = isMulti ? "Choose Pose Pack Images" : "Choose Reference Photo";
                     } else if (joined.contains("audio/") || joined.contains(".mp3") || joined.contains(".wav") || joined.contains(".ogg")) {
                         resolvedType = "audio/*";
                         pickerTitle = "Choose Voice Clip(s)";

@@ -7,7 +7,6 @@ import {
   PLUTCHIK_EXPRESSIONS,
   ALL_EXPRESSIONS,
   EXPRESSION_MAP,
-  OUTFIT_META,
   escapeHtmlText,
 } from '../character/aliceCatalog.js';
 import {
@@ -40,6 +39,10 @@ import {
   invalidateVoiceBufferForKey,
 } from '../audio/voiceAndLofiAudio.js';
 import { showToast } from './toastAndOverlaysUI.js';
+import {
+  renderOutfitPickerUI,
+  closeOutfitCrudEditor,
+} from './characterStudioV2UI.js';
 
 let _exprUiRenderTimer = null;
 let pendingVoiceSlotKey = null;
@@ -448,6 +451,8 @@ export function renderCharacterSwitcherUI() {
   if (personaInp && document.activeElement !== personaInp) personaInp.value = activeProf.personaPrompt || '';
   if (appearInp && document.activeElement !== appearInp) appearInp.value = activeProf.appearancePrompt || '';
   if (delBtn) delBtn.classList.toggle('hidden', !isCustom);
+  closeOutfitCrudEditor();
+  renderOutfitPickerUI(state.outfit);
 }
 
 export function updateCharacterIdentityUI() {
@@ -533,21 +538,7 @@ export function updateReferenceUI() {
 }
 
 export function updateOutfitUI(key) {
-  const chromaBadge = document.getElementById('chroma-key-badge');
-  if (chromaBadge && OUTFIT_META[key]) {
-    chromaBadge.textContent = OUTFIT_META[key].chromaLabel;
-  }
-  document.querySelectorAll('.outfit-btn').forEach((b) => {
-    const active = b.dataset.outfit === key;
-    b.classList.toggle('active', active);
-    b.classList.toggle('text-amber-100/80', !active);
-  });
-  document.querySelectorAll('[data-selfie-outfit]').forEach((b) => {
-    const active = b.dataset.selfieOutfit === key;
-    b.classList.toggle('border-white', active);
-    b.classList.toggle('border-white/35', !active);
-    b.classList.toggle('scale-110', active);
-  });
+  renderOutfitPickerUI(key);
   renderAllExpressionUIs();
 }
 
