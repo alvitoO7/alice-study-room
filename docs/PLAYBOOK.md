@@ -70,10 +70,10 @@ flowchart LR
 ```text
 Looks good! All Exit Criteria are met. Please:
 1. Sync with latest `origin/main` first (`git fetch origin && git checkout main && git pull --ff-only origin main`), merge this branch into `main`, and confirm `npm test` is 100% green on the merged `main` (promoting the verified build without a redundant rebuild if zero code changed, or building final `vX.Y.Z` / `vcN` archives once for GitHub Releases).
-2. Create & push the annotated release tag (`git push origin main --tags`), publish a GitHub Release attaching the `.apk` and `.html` as permanent download archives, and delete the finished branch (locally and on `origin`).
+2. Create & push the annotated release tag (`git push origin main --tags`), create the text-only GitHub Release notes (`gh release create vX.Y.Z --title ... --notes ...` with **no** binary arguments—do NOT attempt CLI binary uploads), delete the finished branch (locally and on `origin`), and hand off to the Human Lead to attach the `.apk` and `.html` via **Edit Release** on GitHub web.
 3. Update `CONTEXT.md` (Active Build & index status) and `BACKLOG.md` (checkboxes + any new Idea Pool entries) and push to GitHub.
 ```
-> *Release Upload Tip:* If `gh release create` hits an `HTTP 401` proxy error on `uploads.github.com` inside the VM, drag-and-drop the `.apk` and `.html` onto the GitHub web Release page manually (15 seconds).
+> *Release Binary Rule:* Never pass `.apk` or `.html` files to `gh release create`/`upload` (`uploads.github.com` is blocked by the VM proxy). Always create the text release shell only and let the Human Lead attach the built binaries via **Edit Release** on GitHub web (15 seconds).
 
 ### Beat 5 — Post-Milestone Assessment *(Before Starting the Next Milestone)*
 1. **Health & Housekeeping Check:** Verify test count, mobile RAM/FPS, Git tags exist on GitHub, and Android signing keystore is backed up privately.

@@ -14,7 +14,7 @@ Never branch off a stale local `main`. Never trust another agent's self-reported
 
 | Role / Platform | Owns Exclusively (Write Lane) | Must Never Touch |
 | :--- | :--- | :--- |
-| **Human Lead** | Pre-Milestone scope & 4-Line Spec, real-device QA, GitHub Release binary drag-and-drop (if `gh` hits `401`), private Drive secrets | — |
+| **Human Lead** | Pre-Milestone scope & 4-Line Spec, real-device QA, GitHub Release binary upload (via web **Edit Release**), private Drive secrets | — |
 | **Advisor Session** *(Strategy, Architecture & Audits)* | `AGENTS.md`, `CONTEXT.md`, `BACKLOG.md`, `docs/**` | `src/`, `public/`, `tests/`, `scripts/`, `android/`, `package.json` (read-only code inspection unless explicitly asked) |
 | **Coding & Build Session** *(Feature/Fix Branches)* | `src/`, `public/`, `tests/`, `scripts/`, `android/`, `package.json` on a branch; Beat 4 status tick in `CONTEXT.md` & `BACKLOG.md` on merge | Never experiment directly on `main`; never commit secrets/keystores or built `.apk`/`.html` binaries |
 | **Gemini App + Google Drive Project** *(Non-Code Creative & Vault)* | Private keystore (`AliceStudyRoom-Signing/`), raw character photos, moodboards, icon concepts, QA screenshots, personal backups (keep old media in `_ARCHIVE/`) | Never store copies of `CONTEXT.md`, `BACKLOG.md`, `docs/`, or app source code |

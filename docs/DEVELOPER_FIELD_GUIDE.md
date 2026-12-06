@@ -26,7 +26,7 @@
 
 ### 1.4 Git Tags & GitHub Releases (Archive Built Apps Without Bloating Git)
 - **How you hit it:** Looking for `v2.6.2` on GitHub to roll back and asking whether built `.apk` and `.html` files are archived in GitHub.
-- **The Rule:** Never commit multi-MB `.apk`/`.html` binaries into Git commits (it bloats repo history). Instead, tag every merged Milestone (`v2.8.0`) and publish a **GitHub Release** (`gh release create`) with the built `.apk` and `.html` attached as permanent 1-click download archives.
+- **The Rule:** Never commit multi-MB `.apk`/`.html` binaries into Git commits (it bloats repo history). Instead, tag every merged Milestone (`v2.8.0`) and publish a text-only **GitHub Release** (`gh release create vX.Y.Z --notes ...`) and attach the built `.apk` and `.html` via GitHub web **Edit Release** as permanent 1-click download archives.
 
 ### 1.5 Put Version Numbers in Built Filenames
 - **How you hit it:** Downloading multiple `AliceStudyRoom-v2.apk` files and struggling to tell which build was which.
@@ -220,7 +220,7 @@
 - **The Rule:**
   - **Attach GitHub at session start** (mid-session repo connects don't retrofit onto an older VM).
   - **Never rely on VM disk for irreplaceable secrets** — store your Android signing keystore in private Google Drive (`AliceStudyRoom-Signing`) and restore it at build time.
-  - **Know the manual escape hatch:** if `gh release create` hits a `401` proxy error uploading binaries to `uploads.github.com`, drag-and-drop the `.apk` and `.html` onto GitHub's web Release page (15 seconds) so the release archive stays complete.
+  - **Skip CLI binary uploads on GitHub Releases:** `uploads.github.com` always returns `401` inside the VM proxy, so create the tag + text release notes via `gh release create` (no file args) and go straight to attaching the `.apk` and `.html` via **Edit Release** on GitHub web.
 
 ### 4.9 Give One System Ownership of Canvas CSS Size (The Three.js `setSize(..., false)` Trap)
 - **How you hit it:** Rotating `v2.8.0` to landscape on Android left the 3D room squished into the left half of the screen with a black void on the right and vertically stretched proportions—because initial boot called `renderer.setSize(w, h)` (default `updateStyle = true`, stamping inline portrait `style="width: ...px; height: ...px"` onto `<canvas>`), while `resizeStudyRoom()` later called `renderer.setSize(w, h, false)` and never updated those inline styles!
