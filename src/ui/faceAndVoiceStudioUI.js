@@ -59,10 +59,17 @@ export function renderPlutchikWheelSVG() {
   const svg = document.getElementById('plutchik-svg');
   if (!svg) return;
 
-  const cx = 180;
-  const cy = 180;
+  svg.setAttribute?.('viewBox', '0 0 480 480');
+  const cx = 240;
+  const cy = 240;
   const degToRad = (d) => (d * Math.PI) / 180;
   const pt = (r, deg) => [cx + r * Math.cos(degToRad(deg)), cy + r * Math.sin(degToRad(deg))];
+  const uprightAngle = (deg) => {
+    let r = (((deg + 180) % 360) + 360) % 360 - 180;
+    if (r > 90) r -= 180;
+    if (r < -90) r += 180;
+    return r;
+  };
 
   function sectorPath(rIn, rOut, aStart, aEnd) {
     const [x1, y1] = pt(rIn, aStart);
@@ -81,32 +88,19 @@ export function renderPlutchikWheelSVG() {
     return `M ${x1.toFixed(1)} ${y1.toFixed(1)} L ${x2.toFixed(1)} ${y2.toFixed(1)} Q ${x2.toFixed(1)} ${y2.toFixed(1)} ${xt.toFixed(1)} ${yt.toFixed(1)} Q ${x3.toFixed(1)} ${y3.toFixed(1)} ${x3.toFixed(1)} ${y3.toFixed(1)} L ${x4.toFixed(1)} ${y4.toFixed(1)} A ${rIn} ${rIn} 0 0 0 ${x1.toFixed(1)} ${y1.toFixed(1)} Z`;
   }
 
-  let out = `<circle cx="${cx}" cy="${cy}" r="144" fill="rgba(255,255,255,0.06)" stroke="rgba(255,255,255,0.14)" stroke-width="1" />`;
+  let out = `
+    <circle cx="${cx}" cy="${cy}" r="180" fill="rgba(255,255,255,0.035)" stroke="rgba(255,255,255,0.10)" stroke-width="1" />
+    <circle cx="${cx}" cy="${cy}" r="204" fill="none" stroke="rgba(255,232,214,0.16)" stroke-width="1" stroke-dasharray="3 4" />`;
 
-  PLUTCHIK_EXPRESSIONS.filter((e) => e.tier === 'dyad').forEach((dyad) => {
-    const [dx, dy] = pt(124, dyad.angle);
-    const selected = state.expression === dyad.key;
-    const cKey = getCacheKey(state.outfit, dyad.key);
-    const cached = expressionCache.has(cKey) || Boolean(expressionCache.hasGenerated?.(cKey)) || hasPrebuiltRedPortrait(state.outfit, dyad.key);
-    const pillW = Math.max(48, dyad.label.length * 5.2 + 10);
-    out += `
-      <g class="plutchik-dyad-btn" data-wheel-expr="${dyad.key}" role="button" tabindex="0" aria-pressed="${selected}" aria-label="${dyad.label} (${dyad.combo})">
-        <rect x="${(dx - pillW / 2).toFixed(1)}" y="${(dy - 9).toFixed(1)}" width="${pillW.toFixed(1)}" height="18" rx="9"
-          fill="${selected ? '#e84e68' : 'rgba(20,16,24,0.82)'}"
-          stroke="${selected ? '#ffffff' : cached ? '#6ee7b7' : 'rgba(255,232,214,0.28)'}"
-          stroke-width="${selected ? 1.8 : 1}" />
-        <text x="${dx.toFixed(1)}" y="${(dy + 3).toFixed(1)}" text-anchor="middle" font-size="8" font-weight="${selected ? '700' : '600'}" fill="${selected ? '#ffffff' : '#f7ece4'}">${dyad.label}</text>
-      </g>`;
-  });
+  const tiers = [
+    { tier: 'intense', rIn: 22, rOut: 82, rText: 53, fontSize: 8.0, radial: true },
+    { tier: 'primary', rIn: 84, rOut: 132, rText: 108, fontSize: 8.0, radial: false },
+    { tier: 'mild', rIn: 134, rOut: 164, rTip: 178, rText: 151, fontSize: 7.8, radial: false },
+  ];
 
   PLUTCHIK_PETALS.forEach((petal) => {
-    const a0 = petal.angle - 19;
-    const a1 = petal.angle + 19;
-    const tiers = [
-      { tier: 'intense', rIn: 8, rOut: 62, rText: 41, fontSize: 7.8 },
-      { tier: 'primary', rIn: 63, rOut: 108, rText: 86, fontSize: 8.5 },
-      { tier: 'mild', rIn: 109, rOut: 146, rTip: 170, rText: 132, fontSize: 7.7 },
-    ];
+    const a0 = petal.angle - 17;
+    const a1 = petal.angle + 17;
 
     tiers.forEach((tInfo) => {
       const expr = PLUTCHIK_EXPRESSIONS.find((e) => e.petal === petal.id && e.tier === tInfo.tier);
@@ -115,9 +109,10 @@ export function renderPlutchikWheelSVG() {
       const cKey = getCacheKey(state.outfit, expr.key);
       const cached = expressionCache.has(cKey) || Boolean(expressionCache.hasGenerated?.(cKey)) || hasPrebuiltRedPortrait(state.outfit, expr.key);
       const d = tInfo.tier === 'mild'
-        ? tipPath(tInfo.rIn, tInfo.rOut, tInfo.rTip, a0 + 2, petal.angle, a1 - 2)
+        ? tipPath(tInfo.rIn, tInfo.rOut, tInfo.rTip, a0, petal.angle, a1)
         : sectorPath(tInfo.rIn, tInfo.rOut, a0, a1);
       const [tx, ty] = pt(tInfo.rText, petal.angle);
+      const rot = tInfo.radial ? uprightAngle(petal.angle) : uprightAngle(petal.angle + 90);
       const darkText = !(tInfo.tier === 'intense' && ['sadness', 'disgust', 'anger', 'fear', 'surprise'].includes(petal.id));
       out += `
         <g data-wheel-expr="${expr.key}" role="button" tabindex="0" aria-pressed="${selected}" aria-label="${expr.label} (${petal.name}, ${tInfo.tier})">
@@ -125,11 +120,37 @@ export function renderPlutchikWheelSVG() {
             stroke="${cached && !selected ? '#6ee7b7' : 'rgba(20,16,24,0.75)'}"
             stroke-width="${cached && !selected ? 1.7 : 1.1}"
             class="plutchik-seg ${selected ? 'selected' : ''}" />
-          <text x="${tx.toFixed(1)}" y="${(ty + 2.5).toFixed(1)}" text-anchor="middle"
+          <text x="${tx.toFixed(1)}" y="${ty.toFixed(1)}" dominant-baseline="central" text-anchor="middle"
+            transform="rotate(${rot.toFixed(1)} ${tx.toFixed(1)} ${ty.toFixed(1)})"
             font-size="${tInfo.fontSize}" font-weight="${selected ? '700' : '600'}"
             fill="${darkText ? '#17121b' : '#ffffff'}" pointer-events="none">${expr.label}</text>
         </g>`;
     });
+  });
+
+  out += `<circle cx="${cx}" cy="${cy}" r="20" fill="rgba(20,16,24,0.88)" stroke="rgba(255,232,214,0.22)" stroke-width="1.2" />`;
+
+  // 8 primary dyad pills rendered AFTER petals on outer ring r = 204
+  const dyadRadius = 204;
+  const pillH = 18;
+  PLUTCHIK_EXPRESSIONS.filter((e) => e.tier === 'dyad').forEach((dyad) => {
+    const [dx, dy] = pt(dyadRadius, dyad.angle);
+    const selected = state.expression === dyad.key;
+    const cKey = getCacheKey(state.outfit, dyad.key);
+    const cached = expressionCache.has(cKey) || Boolean(expressionCache.hasGenerated?.(cKey)) || hasPrebuiltRedPortrait(state.outfit, dyad.key);
+    const pillW = Math.max(48, dyad.label.length * 5.0 + 12);
+    const px = Math.max(4, Math.min(476 - pillW, dx - pillW / 2));
+    const py = Math.max(4, Math.min(458, dy - pillH / 2));
+    const textX = px + pillW / 2;
+    const textY = py + pillH / 2;
+    out += `
+      <g class="plutchik-dyad-btn" data-wheel-expr="${dyad.key}" role="button" tabindex="0" aria-pressed="${selected}" aria-label="${dyad.label} (${dyad.combo})">
+        <rect x="${px.toFixed(1)}" y="${py.toFixed(1)}" width="${pillW.toFixed(1)}" height="${pillH}" rx="9"
+          fill="${selected ? '#e84e68' : 'rgba(20,16,24,0.88)'}"
+          stroke="${selected ? '#ffffff' : cached ? '#6ee7b7' : 'rgba(255,232,214,0.32)'}"
+          stroke-width="${selected ? 1.8 : 1}" />
+        <text x="${textX.toFixed(1)}" y="${textY.toFixed(1)}" dominant-baseline="central" text-anchor="middle" font-size="7.8" font-weight="${selected ? '700' : '600'}" fill="${selected ? '#ffffff' : '#f7ece4'}" pointer-events="none">${dyad.label}</text>
+      </g>`;
   });
 
   svg.innerHTML = out;

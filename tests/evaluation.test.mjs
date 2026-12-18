@@ -483,6 +483,13 @@ function loadRealAppHelpers({
       inflateRawBytes,
       createDefaultCustomOutfitsList,
       buildRecoveredOutfitEntry,
+      isGeminiThinkingLevelModel,
+      isGemini4ThinkingModel,
+      EXPRESSIONS,
+      PLUTCHIK_PETALS,
+      PLUTCHIK_EXPRESSIONS,
+      ALL_EXPRESSIONS,
+      EXPRESSION_MAP,
       ${controllerExports}
     };
   `;
@@ -2919,12 +2926,12 @@ const M5A_REQUIRED_MODULES = [
   'src/ui/eventBindings.js',
 ];
 
-test('Milestone 5a (v2.10.0-beta.2 / vc38): version sync, Milestones 1-8 docs & <1,090-line acyclic module headroom (always-on)', () => {
+test('Milestone 5a (v2.10.0-beta.3 / vc39): version sync, Milestones 1-8 docs & <1,090-line acyclic module headroom (always-on)', () => {
   // 1. Exact versioned artifact names & package.json / AndroidManifest.xml sync
   const pkg = JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8'));
-  assert.equal(pkg.version, '2.10.0-beta.2');
-  assert.equal(path.basename(distHtmlPath), 'alice_study_room_v2.10.0-beta.2.html');
-  assert.equal(path.basename(distApkPath), 'AliceStudyRoom-v2.10.0-beta.2-vc38.apk');
+  assert.equal(pkg.version, '2.10.0-beta.3');
+  assert.equal(path.basename(distHtmlPath), 'alice_study_room_v2.10.0-beta.3.html');
+  assert.equal(path.basename(distApkPath), 'AliceStudyRoom-v2.10.0-beta.3-vc39.apk');
 
   // 2. Room, Top HUD, Drag Chat & Telemetry IDs present + public/index.html stays < 850 lines
   const htmlLines = publicHtml.split('\n').length;
@@ -2962,7 +2969,7 @@ test('Milestone 5a (v2.10.0-beta.2 / vc38): version sync, Milestones 1-8 docs & 
   assert.ok(/Pre-Milestone Review Required/i.test(backlogDoc), 'BACKLOG.md flags Milestones 4-8 for Pre-Milestone Review');
 });
 
-test('Milestone 5a (v2.10.0-beta / vc37): versioned single-file HTML & signed APK bundle parity', (t) => {
+test('Milestone 5a (v2.10.0-beta.3 / vc39): versioned single-file HTML & signed APK bundle parity', (t) => {
   const distHtml = readDistHtmlIfBuilt(t);
   if (!distHtml) return;
   assert.ok(distHtml.includes('<style id="app-styles">'), 'dist single-file HTML inlines public/styles/app.css');
@@ -3416,7 +3423,7 @@ test('Stabilization Pass v2.8.0 (vc20): decoupled generated-status/LRU persisten
   });
   assert.ok(fallbackReply.includes('Canvas recovered cleanly!'));
   assert.equal(sawSchemaStripped, true, 'HTTP 400 retries once without nested responseSchema');
-  assert.ok(urlsTried.some((u) => u.includes('gemini-2.5-flash:generateContent?key=')), 'Canvas runtime falls back cleanly to gemini-2.5-flash if preview model returns 404');
+  assert.ok(urlsTried.some((u) => u.includes('gemini-3.5-flash-lite:generateContent?key=')), 'Canvas runtime falls back cleanly to gemini-3.5-flash-lite if preview model returns 404');
 
   const modalsUiSrc = fs.readFileSync(path.join(rootDir, 'src', 'ui', 'modalsAndChatUI.js'), 'utf8');
   assert.ok(modalsUiSrc.includes('chatError?.status === 429'), 'surfaces HTTP 429 Canvas rate limits clearly instead of silent offline masking');
@@ -6093,6 +6100,357 @@ test('Milestone 5a Beat 3 (v2.10.0-beta.2): unified Portrait Packs hub UI, unive
     'MainActivity.java sets EXTRA_MIME_TYPES for unified .zip + image/* picker',
   );
 });
+
+test('Milestone 5a Final Beat 3 (v2.10.0-beta.3): Gemini 4/3.x thinkingLevel LOW, 8192 output floor, 2-stage 400 retry, vision parity & MAX_TOKENS surfacing', async () => {
+  const { exports: classifier } = loadRealAppHelpers();
+  for (const m of [
+    'gemini-4-hydrogen',
+    'gemini-4-neon',
+    'gemini-4-carbon',
+    'gemini-4-argon',
+    'gemini-3.8-flash',
+    'gemini-3.7-flash',
+    'gemini-3.5-flash-lite',
+    'gemini-3.1-pro',
+  ]) {
+    assert.equal(classifier.isGeminiThinkingLevelModel(m), true, `${m} classified as thinking-level model`);
+    assert.equal(classifier.isGemini4ThinkingModel(m), true, `${m} alias matches`);
+  }
+  for (const m of [
+    'gemini-2.5-flash',
+    'gemini-2.0-flash',
+    'gemini-3.1-flash-lite-image',
+    'gemini-3.5-tts',
+    'gemini-3-live',
+    'text-embedding-004',
+    '',
+  ]) {
+    assert.equal(classifier.isGeminiThinkingLevelModel(m), false, `${m || '(empty)'} excluded from thinking-level text classifier`);
+  }
+
+  // 1. Payload inspection for thinking models vs gemini-2.5-flash + thought-only MAX_TOKENS error
+  const recordedRequests = [];
+  let chatModeScenario = 'ok';
+  const h1 = loadRealAppHelpers({
+    fetchImpl: async (url, opts) => {
+      const u = String(url);
+      const body = JSON.parse(opts.body);
+      recordedRequests.push({ u, body });
+      if (chatModeScenario === 'max_tokens_thought_only') {
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers(),
+          json: async () => ({
+            candidates: [{ finishReason: 'MAX_TOKENS', content: { parts: [{ thought: true, text: 'Internal reasoning...' }] } }],
+          }),
+        };
+      }
+      if (chatModeScenario === 'vision_with_thought') {
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers(),
+          json: async () => ({
+            candidates: [{
+              content: {
+                parts: [
+                  { thought: true, text: '{"appearancePrompt":"wrong thought json"}' },
+                  { text: '{"appearancePrompt":"warm hazel eyes, silver glasses","outfitName":"Cream Knit","outfitPrompt":"cozy cream cable-knit cardigan","primaryHex":"#f5ebd9","accentHex":"#6e5645","isGreenOutfit":false}' },
+                ],
+              },
+            }],
+          }),
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        headers: new Headers(),
+        json: async () => ({
+          candidates: [{ content: { parts: [{ text: '{"expression":"warm","reply":"All good!"}' }] } }],
+        }),
+      };
+    },
+  });
+
+  await h1.exports.callActiveChatModel({
+    sysPrompt: 'Test',
+    history: [{ role: 'user', parts: [{ text: 'Hi' }] }],
+    allowedExprKeys: ['warm', 'happy'],
+    cfg: { provider: 'gemini', chatModel: 'gemini-4-hydrogen', apiKeys: { gemini: 'k-test' }, temperature: 0.7, maxTokens: 600 },
+  });
+  await h1.exports.callActiveChatModel({
+    sysPrompt: 'Test',
+    history: [{ role: 'user', parts: [{ text: 'Hi' }] }],
+    allowedExprKeys: ['warm', 'happy'],
+    cfg: { provider: 'gemini', chatModel: 'gemini-3.8-flash', apiKeys: { gemini: 'k-test' }, temperature: 0.7, maxTokens: 600 },
+    compactMode: true,
+  });
+  await h1.exports.callActiveChatModel({
+    sysPrompt: 'Test',
+    history: [{ role: 'user', parts: [{ text: 'Hi' }] }],
+    allowedExprKeys: ['warm', 'happy'],
+    cfg: { provider: 'gemini', chatModel: 'gemini-2.5-flash', apiKeys: { gemini: 'k-test' }, temperature: 0.7, maxTokens: 600 },
+  });
+
+  const hydrogenGen = recordedRequests[0].body.generationConfig;
+  const flash38Gen = recordedRequests[1].body.generationConfig;
+  const flash25Gen = recordedRequests[2].body.generationConfig;
+  assert.deepEqual(hydrogenGen.thinkingConfig, { thinkingLevel: 'LOW' }, 'gemini-4-hydrogen sets thinkingLevel: LOW');
+  assert.equal(hydrogenGen.thinkingConfig.thinkingBudget, undefined, 'never sends deprecated thinkingBudget');
+  assert.ok(hydrogenGen.maxOutputTokens >= 8192, `gemini-4-hydrogen gets >= 8192 maxOutputTokens (got ${hydrogenGen.maxOutputTokens})`);
+  assert.deepEqual(flash38Gen.thinkingConfig, { thinkingLevel: 'LOW' }, 'gemini-3.8-flash compact mode sets thinkingLevel: LOW');
+  assert.ok(flash38Gen.maxOutputTokens >= 8192, 'gemini-3.8-flash compact mode keeps >= 8192 maxOutputTokens floor');
+  assert.equal(flash25Gen.maxOutputTokens, 600, 'gemini-2.5-flash preserves exact base maxTokens');
+  assert.equal(flash25Gen.thinkingConfig, undefined, 'gemini-2.5-flash omits thinkingConfig');
+
+  chatModeScenario = 'max_tokens_thought_only';
+  await assert.rejects(
+    () => h1.exports.callActiveChatModel({
+      sysPrompt: 'Test',
+      history: [{ role: 'user', parts: [{ text: 'Hi' }] }],
+      allowedExprKeys: ['warm'],
+      cfg: { provider: 'gemini', chatModel: 'gemini-4-hydrogen', apiKeys: { gemini: 'k-test' }, maxTokens: 600 },
+    }),
+    (err) => err?.finishReason === 'MAX_TOKENS',
+    'thought-only MAX_TOKENS output throws Error with finishReason=MAX_TOKENS',
+  );
+
+  // Vision describe parity (4096 + LOW + !p.thought filter vs 320 on 2.5)
+  chatModeScenario = 'vision_with_thought';
+  recordedRequests.length = 0;
+  const v4 = await h1.exports.describeCompanionReferencePhoto(
+    { base64: 'ZmFrZQ==', mimeType: 'image/jpeg' },
+    { provider: 'gemini', chatModel: 'gemini-4-hydrogen', apiKeys: { gemini: 'k-test' } },
+  );
+  assert.equal(v4?.outfitName, 'Cream Knit', 'vision ignores thought:true part and parses non-thought JSON');
+  assert.equal(recordedRequests[0].body.generationConfig.maxOutputTokens, 4096);
+  assert.deepEqual(recordedRequests[0].body.generationConfig.thinkingConfig, { thinkingLevel: 'LOW' });
+
+  await h1.exports.describeCompanionReferencePhoto(
+    { base64: 'ZmFrZQ==', mimeType: 'image/jpeg' },
+    { provider: 'gemini', chatModel: 'gemini-2.5-flash', apiKeys: { gemini: 'k-test' } },
+  );
+  assert.equal(recordedRequests[1].body.generationConfig.maxOutputTokens, 320);
+  assert.equal(recordedRequests[1].body.generationConfig.thinkingConfig, undefined);
+
+  // 2. 2-stage HTTP 400 retry & Canvas 2.5 fallback stripping
+  const stageCalls = [];
+  const h2 = loadRealAppHelpers({
+    canvasOnly: true,
+    fetchImpl: async (url, opts) => {
+      const u = String(url);
+      const genCfg = JSON.parse(opts.body).generationConfig;
+      stageCalls.push({ u, hasSchema: Boolean(genCfg.responseSchema), thinkingConfig: genCfg.thinkingConfig || null });
+      if (stageCalls.length === 1) return { ok: false, status: 400, headers: new Headers(), text: async () => 'bad schema' };
+      if (stageCalls.length === 2) return { ok: false, status: 400, headers: new Headers(), text: async () => 'bad thinking' };
+      return {
+        ok: true,
+        status: 200,
+        headers: new Headers(),
+        json: async () => ({ candidates: [{ content: { parts: [{ text: '{"expression":"warm","reply":"Stage 2 ok"}' }] } }] }),
+      };
+    },
+  });
+  const stageReply = await h2.exports.callActiveChatModel({
+    sysPrompt: 'Test',
+    history: [{ role: 'user', parts: [{ text: 'Hi' }] }],
+    allowedExprKeys: ['warm'],
+    cfg: { provider: 'gemini', chatModel: 'gemini-4-hydrogen', apiKeys: { gemini: 'k-test' } },
+  });
+  assert.equal(stageReply, '{"expression":"warm","reply":"Stage 2 ok"}');
+  assert.equal(stageCalls.length, 3);
+  assert.equal(stageCalls[0].hasSchema, true);
+  assert.equal(stageCalls[1].hasSchema, false, '400 stage 1 strips responseSchema first');
+  assert.deepEqual(stageCalls[1].thinkingConfig, { thinkingLevel: 'LOW' }, '400 stage 1 preserves thinkingLevel LOW');
+  assert.equal(stageCalls[2].thinkingConfig, null, '400 stage 2 strips thinkingConfig only after stage 1 still gets 400');
+
+  // Canvas fallback to gemini-2.5-flash automatically strips thinkingConfig
+  const fallbackCalls = [];
+  const h3 = loadRealAppHelpers({
+    canvasOnly: true,
+    fetchImpl: async (url, opts) => {
+      const u = String(url);
+      const genCfg = JSON.parse(opts.body).generationConfig;
+      fallbackCalls.push({ u, thinkingConfig: genCfg.thinkingConfig || null });
+      if (u.includes('gemini-3.5-flash-lite')) {
+        return { ok: false, status: 404, headers: new Headers(), text: async () => 'not found' };
+      }
+      return {
+        ok: true,
+        status: 200,
+        headers: new Headers(),
+        json: async () => ({ candidates: [{ content: { parts: [{ text: '{"expression":"warm","reply":"Fallback 2.5 ok"}' }] } }] }),
+      };
+    },
+  });
+  const fb25 = await h3.exports.callActiveChatModel({
+    sysPrompt: 'Test',
+    history: [{ role: 'user', parts: [{ text: 'Hi' }] }],
+    allowedExprKeys: ['warm'],
+    cfg: { provider: 'gemini', chatModel: 'gemini-3.5-flash-lite' },
+  });
+  assert.ok(fb25.includes('Fallback 2.5 ok'));
+  assert.ok(fallbackCalls[0].u.includes('gemini-3.5-flash-lite') && fallbackCalls[0].thinkingConfig !== null);
+  assert.ok(fallbackCalls[1].u.includes('gemini-2.5-flash') && fallbackCalls[1].thinkingConfig === null, 'fallback to 2.5 strips thinkingConfig');
+
+  const modalsSrc = fs.readFileSync(path.join(rootDir, 'src', 'ui', 'modalsAndChatUI.js'), 'utf8');
+  const modalsLines = modalsSrc.split('\n').length;
+  assert.ok(modalsLines <= 1095 && modalsLines < 1200, `modalsAndChatUI.js stays <= 1,095 lines (got ${modalsLines})`);
+  assert.ok(
+    modalsSrc.includes("chatError?.finishReason === 'MAX_TOKENS'")
+      && modalsSrc.includes('AI response truncated (thinking token limit)'),
+    'modalsAndChatUI.js shows actionable MAX_TOKENS toast',
+  );
+  const imgSrc = fs.readFileSync(path.join(rootDir, 'src', 'ai', 'imageProviderEngine.js'), 'utf8');
+  assert.ok(imgSrc.includes("isGeminiThinkingLevelModel,\n} from './providerEngine.js';"), 'imageProviderEngine.js shares classifier without duplicating regex');
+});
+
+test('Milestone 5a Final Beat 3 (v2.10.0-beta.3): Plutchik 480x480 wheel geometry, app.css 330px cap, upright radial/tangential labels & 0 dyad/petal overlaps', () => {
+  assert.ok(publicHtml.includes('id="plutchik-svg" viewBox="0 0 480 480"'), 'public/index.html updates #plutchik-svg viewBox to 480 480');
+  assert.ok(!publicHtml.includes('max-w-[330px]'), 'public/index.html never uses uncompiled Tailwind arbitrary class max-w-[330px]');
+  assert.ok(!publicHtml.includes('max-w-[280px]'), 'public/index.html removes legacy max-w-[280px]');
+  const appCss = fs.readFileSync(path.join(rootDir, 'public', 'styles', 'app.css'), 'utf8');
+  assert.match(appCss, /#plutchik-svg\s*\{[^}]*max-width:\s*330px/, 'app.css caps #plutchik-svg max-width: 330px');
+
+  const uiRaw = fs.readFileSync(path.join(rootDir, 'src', 'ui', 'faceAndVoiceStudioUI.js'), 'utf8');
+  assert.ok(uiRaw.includes('outer ring r = 204'), 'faceAndVoiceStudioUI.js accurately documents r = 204');
+
+  const { exports: ex } = loadRealAppHelpers();
+  const uiSliceStart = uiRaw.indexOf('export function renderPlutchikWheelSVG(');
+  const uiSliceEnd = uiRaw.indexOf('\nexport function renderCharacterSwitcherUI(');
+  assert.ok(uiSliceStart >= 0 && uiSliceEnd > uiSliceStart);
+  const uiSliceSrc = stripModuleSyntax(uiRaw.slice(uiSliceStart, uiSliceEnd));
+
+  const mockSvg = {
+    attrs: {},
+    innerHTML: '',
+    setAttribute(k, v) { this.attrs[k] = String(v); },
+    querySelectorAll() { return []; },
+  };
+  const uiCtx = {
+    EXPRESSIONS: ex.EXPRESSIONS,
+    PLUTCHIK_PETALS: ex.PLUTCHIK_PETALS,
+    PLUTCHIK_EXPRESSIONS: ex.PLUTCHIK_EXPRESSIONS,
+    ALL_EXPRESSIONS: ex.ALL_EXPRESSIONS,
+    EXPRESSION_MAP: ex.EXPRESSION_MAP,
+    state: { ...ex.state, expression: 'warm', outfit: 'red', wheelFilter: 'primary' },
+    appHooks: { setActiveSheet: () => {} },
+    expressionCache: ex.expressionCache,
+    getCacheKey: ex.getCacheKey,
+    hasPrebuiltRedPortrait: ex.hasPrebuiltRedPortrait,
+    getPrebuiltPortraitUrl: ex.getPrebuiltPortraitUrl,
+    getActiveExpressionList: ex.getActiveExpressionList,
+    isCustomCharacterActive: ex.isCustomCharacterActive,
+    selectExpression: ex.selectExpression,
+    generateExpressionPortrait: ex.generateExpressionPortrait,
+    audioEngine: { playClick() {} },
+    showToast: () => {},
+    document: {
+      getElementById: (id) => (id === 'plutchik-svg' ? mockSvg : null),
+      querySelectorAll: () => [],
+    },
+  };
+  vm.runInNewContext(uiSliceSrc, uiCtx, { filename: 'src/plutchik-geometry-check.js' });
+  uiCtx.renderPlutchikWheelSVG();
+
+  assert.equal(mockSvg.attrs.viewBox, '0 0 480 480');
+  const svgHtml = mockSvg.innerHTML;
+  assert.ok(svgHtml.includes('r="20"'), 'renders center hub r=20');
+  assert.ok(svgHtml.includes('r="204"'), 'renders outer dashed guide circle r=204');
+
+  const firstDyadIdx = svgHtml.indexOf('class="plutchik-dyad-btn"');
+  const lastSegIdx = svgHtml.lastIndexOf('class="plutchik-seg');
+  assert.ok(lastSegIdx > 0 && firstDyadIdx > lastSegIdx, 'renders all 24 petal segments BEFORE all 8 dyad pills');
+
+  // Parse all 8 dyad pills & verify 0 overlap with each other and 0 intersection with petals
+  const dyadRectMatches = [...svgHtml.matchAll(/<g class="plutchik-dyad-btn"[^>]*data-wheel-expr="([^"]+)"[^>]*>[\s\S]*?<rect x="([^"]+)" y="([^"]+)" width="([^"]+)" height="([^"]+)"/g)];
+  assert.equal(dyadRectMatches.length, 8, 'renders 8 primary dyad pills');
+  const dyadRects = dyadRectMatches.map((m) => ({
+    key: m[1],
+    x: Number(m[2]),
+    y: Number(m[3]),
+    w: Number(m[4]),
+    h: Number(m[5]),
+  }));
+  for (const r of dyadRects) {
+    assert.equal(r.h, 18);
+    assert.ok(r.x >= 4 && r.x + r.w <= 476 && r.y >= 4 && r.y <= 458, `dyad ${r.key} clamped safely inside 480x480 viewBox`);
+  }
+  for (let i = 0; i < dyadRects.length; i++) {
+    for (let j = i + 1; j < dyadRects.length; j++) {
+      const a = dyadRects[i];
+      const b = dyadRects[j];
+      const overlapX = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+      const overlapY = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+      assert.ok(!(overlapX > 0 && overlapY > 0), `dyads ${a.key} and ${b.key} must not overlap`);
+    }
+    const r = dyadRects[i];
+    for (const petal of ex.PLUTCHIK_PETALS) {
+      for (let rad = 134; rad <= 178; rad += 2) {
+        const halfSpan = rad <= 164 ? 17 : 17 * ((178 - rad) / 14);
+        for (let da = -halfSpan; da <= halfSpan; da += 1.5) {
+          const radAng = ((petal.angle + da) * Math.PI) / 180;
+          const qx = 240 + rad * Math.cos(radAng);
+          const qy = 240 + rad * Math.sin(radAng);
+          const inside = qx >= r.x && qx <= r.x + r.w && qy >= r.y && qy <= r.y + r.h;
+          assert.equal(inside, false, `dyad ${r.key} must not intersect petal ${petal.id} at r=${rad}`);
+        }
+      }
+    }
+  }
+
+  // Parse all 24 petal labels & check upright angles, font sizes, and 0 OBB overlaps
+  const petalTextMatches = [...svgHtml.matchAll(/<g data-wheel-expr="([^"]+)"[\s\S]*?<text x="([^"]+)" y="([^"]+)"[^>]*transform="rotate\(([^ ]+) [^"]+\)"\s*font-size="([^"]+)"[^>]*>([^<]+)<\/text>/g)];
+  assert.equal(petalTextMatches.length, 24, 'renders 24 petal labels');
+  const radFn = (d) => (d * Math.PI) / 180;
+  const obbs = [];
+  for (const m of petalTextMatches) {
+    const [, key, xStr, yStr, rotStr, fsStr, label] = m;
+    const tx = Number(xStr);
+    const ty = Number(yStr);
+    const rot = Number(rotStr);
+    const fs = Number(fsStr);
+    const expr = ex.EXPRESSION_MAP[key];
+    assert.ok(rot >= -90 && rot <= 90, `petal label ${key} uses upright rotation (got ${rot})`);
+    if (expr.tier === 'primary') assert.equal(fs, 8, 'primary fontSize is 8.0');
+    if (expr.tier === 'mild') assert.equal(fs, 7.8, 'mild fontSize is 7.8');
+    if (expr.tier === 'intense') assert.ok(Math.abs(Math.hypot(tx - 240, ty - 240) - 53) < 0.3, `${key} sits at r=53`);
+
+    const hw = (label.length * fs * 0.56) / 2;
+    const hh = (fs * 1.15) / 2;
+    const c = Math.cos(radFn(rot));
+    const s = Math.sin(radFn(rot));
+    const pts = [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]].map(([lx, ly]) => [tx + lx * c - ly * s, ty + lx * s + ly * c]);
+    obbs.push({ id: key, pts });
+  }
+  for (const d of dyadRects) {
+    obbs.push({ id: d.key, pts: [[d.x, d.y], [d.x + d.w, d.y], [d.x + d.w, d.y + d.h], [d.x, d.y + d.h]] });
+  }
+  const satOverlap = (a, b) => {
+    for (const poly of [a, b]) {
+      for (let i = 0; i < 4; i++) {
+        const p1 = poly[i];
+        const p2 = poly[(i + 1) % 4];
+        const ax = -(p2[1] - p1[1]);
+        const ay = p2[0] - p1[0];
+        let minA = Infinity; let maxA = -Infinity;
+        for (const p of a) { const v = p[0] * ax + p[1] * ay; if (v < minA) minA = v; if (v > maxA) maxA = v; }
+        let minB = Infinity; let maxB = -Infinity;
+        for (const p of b) { const v = p[0] * ax + p[1] * ay; if (v < minB) minB = v; if (v > maxB) maxB = v; }
+        if (maxA <= minB || maxB <= minA) return false;
+      }
+    }
+    return true;
+  };
+  for (let i = 0; i < obbs.length; i++) {
+    for (let j = i + 1; j < obbs.length; j++) {
+      assert.equal(satOverlap(obbs[i].pts, obbs[j].pts), false, `Plutchik elements ${obbs[i].id} and ${obbs[j].id} must have 0 OBB overlap`);
+    }
+  }
+});
+
 
 
 

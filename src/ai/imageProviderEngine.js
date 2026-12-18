@@ -9,6 +9,7 @@ import {
   resolveOpenAICompatRequest,
   resolveAnthropicRequest,
   hasImageGenerationCapability,
+  isGeminiThinkingLevelModel,
 } from './providerEngine.js';
 
 export { hasImageGenerationCapability };
@@ -231,6 +232,15 @@ export async function describeCompanionReferencePhoto(refObj, cfg = aiConfig) {
   try {
     if (prov === 'gemini') {
       const model = (cfg?.chatModel || AI_PROVIDER_META.gemini.defaultModel).trim();
+      const isThinking = isGeminiThinkingLevelModel(model);
+      const generationConfig = {
+        temperature: 0.2,
+        maxOutputTokens: isThinking ? 4096 : 320,
+        responseMimeType: 'application/json',
+      };
+      if (isThinking) {
+        generationConfig.thinkingConfig = { thinkingLevel: 'LOW' };
+      }
       const data = await fetchGeminiWithBackoff(model, {
         contents: [{
           parts: [
@@ -238,10 +248,14 @@ export async function describeCompanionReferencePhoto(refObj, cfg = aiConfig) {
             { text: prompt },
           ],
         }],
-        generationConfig: { temperature: 0.2, maxOutputTokens: 320, responseMimeType: 'application/json' },
-      }, { maxRetries: 1, timeoutMs: 12000 });
+        generationConfig,
+      }, { maxRetries: 1, timeoutMs: isThinking ? 16000 : 12000 });
       const parts = data?.candidates?.[0]?.content?.parts || [];
-      return parseVisionDescribeJson(parts.map((p) => p?.text || '').join('\n'));
+      const nonThoughtTexts = parts.filter((p) => p?.text && !p.thought).map((p) => p.text);
+      const rawText = nonThoughtTexts.length > 0
+        ? nonThoughtTexts.join('\n')
+        : parts.map((p) => p?.text || '').join('\n');
+      return parseVisionDescribeJson(rawText);
     }
 
     const imageDataUrl = refObj.dataUrl || `data:${mime};base64,${refObj.base64}`;

@@ -446,6 +446,8 @@ export async function sendChatMessage(text) {
     updateChatStatusUI();
     if (chatError?.status === 429) {
       showToast('⏳ Canvas AI rate-limited (429) — showing local reply for this turn');
+    } else if (chatError?.finishReason === 'MAX_TOKENS') {
+      showToast('📡 AI response truncated (thinking token limit) — local reply shown');
     } else if (!state.offlineToastShown) {
       state.offlineToastShown = true;
       const errDetail = chatError?.status ? ` (HTTP ${chatError.status})` : '';
