@@ -356,18 +356,21 @@
         </div>
       </div>
 
-      <!-- Portrait Pack Bridge (.zip / .png Card / ALICEPACK1) -->
-      <div class="glass-panel rounded-2xl p-3 space-y-2">
+      <!-- Unified Portrait Packs Hub (.zip / .png Card / Loose Pose Images / Starter Prompt Kit) -->
+      <div id="portrait-packs-card" class="glass-panel rounded-2xl p-3 space-y-2">
         <div class="flex items-center justify-between gap-2">
-          <span class="text-xs font-semibold uppercase tracking-wider text-amber-100/75">Portrait Pack Bridge</span>
-          <span class="text-xs text-amber-100/55">Canvas ↔ APK</span>
+          <span class="text-xs font-semibold uppercase tracking-wider text-amber-100/75">Portrait Packs</span>
+          <span class="text-xs text-amber-100/55">.zip / Card / Poses</span>
         </div>
         <div class="grid grid-cols-3 gap-1.5">
           <button id="btn-export-portrait-pack" type="button" class="tap-btn py-2 px-2 rounded-xl bg-amber-500/25 border border-amber-300/40 text-xs font-semibold text-amber-100">⬇ Export Pack</button>
           <button id="btn-import-portrait-pack" type="button" class="tap-btn py-2 px-2 rounded-xl bg-white/[0.08] border border-white/15 text-xs font-semibold text-amber-50">⬆ Import Pack</button>
           <button id="btn-paste-portrait-pack" type="button" class="tap-btn py-2 px-2 rounded-xl bg-emerald-500/20 border border-emerald-300/35 text-xs font-semibold text-emerald-100">📥 Paste Pack</button>
         </div>
-        <input id="pack-import-file-input" type="file" accept=".zip,.png,application/zip,image/png" class="hidden" />
+        <button id="btn-export-prompt-kit" type="button" class="tap-btn w-full py-1.5 px-2.5 rounded-xl bg-white/[0.05] border border-amber-300/35 text-xs font-semibold text-amber-100/90 flex items-center justify-center gap-1.5">
+          <span aria-hidden="true">📜</span><span>Starter Prompt Kit (.zip)</span>
+        </button>
+        <input id="pack-import-file-input" type="file" multiple accept=".zip,.png,.webp,.jpg,.jpeg,application/zip,image/png,image/webp,image/jpeg" class="hidden" />
         <div id="pack-paste-panel" class="hidden space-y-1.5 pt-1 border-t border-white/10">
           <div id="pack-paste-status" class="hidden text-xs font-medium text-emerald-200 bg-emerald-500/15 border border-emerald-300/30 rounded-xl px-2.5 py-1.5"></div>
           <textarea id="pack-paste-textarea" rows="2" spellcheck="false" aria-label="Paste ALICEPACK1 portrait pack code" placeholder="Paste ALICEPACK1:... pack code here if clipboard permission was blocked..." class="w-full bg-black/35 border border-white/15 focus:border-emerald-400/70 focus:outline-none rounded-xl p-2 text-xs font-mono text-amber-50 placeholder-amber-100/45"></textarea>
@@ -375,17 +378,45 @@
         </div>
       </div>
 
-      <!-- 2. Outfit Picker -->
+      <!-- 2. Dynamic Per-Companion Outfit Picker & CRUD -->
       <div>
-        <div class="flex items-center justify-between mb-1.5">
+        <div class="flex items-center justify-between gap-2 mb-1.5">
           <span class="text-xs font-semibold uppercase tracking-wider text-amber-100/75">2. Outfit</span>
-          <span id="chroma-key-badge" class="text-xs text-amber-100/65">Key: Green #00FF00</span>
+          <div class="flex items-center gap-1.5">
+            <span id="chroma-key-badge" class="text-xs text-amber-100/65">Key: Green #00FF00</span>
+            <button id="btn-edit-outfit" type="button" class="tap-btn px-2 py-0.5 rounded-lg bg-white/[0.08] border border-white/12 text-xs font-semibold text-amber-100/90" title="Edit selected custom outfit">✏️ Edit</button>
+            <button id="btn-add-outfit" type="button" class="tap-btn px-2 py-0.5 rounded-lg bg-rose-500/25 border border-rose-300/35 text-xs font-semibold text-rose-100" title="Add custom outfit">➕ Add</button>
+          </div>
         </div>
-        <div class="grid grid-cols-2 gap-2">
-          <button type="button" data-outfit="red" class="outfit-btn tap-btn active px-3 py-2.5 rounded-xl border border-white/12 flex items-center gap-2 text-left text-xs font-medium"><span class="w-4 h-4 rounded-full shrink-0 border border-white/40" aria-hidden="true" style="background: linear-gradient(135deg, #c62832, #7a1118);"></span><span class="truncate">Red Turtleneck</span></button>
-          <button type="button" data-outfit="cream" class="outfit-btn tap-btn px-3 py-2.5 rounded-xl border border-white/12 flex items-center gap-2 text-left text-xs font-medium text-amber-100/80"><span class="w-4 h-4 rounded-full shrink-0 border border-white/40" aria-hidden="true" style="background: linear-gradient(135deg, #f3ebdc 55%, #f4c2cd 55%);"></span><span class="truncate">Cream Cardigan</span></button>
-          <button type="button" data-outfit="denim" class="outfit-btn tap-btn px-3 py-2.5 rounded-xl border border-white/12 flex items-center gap-2 text-left text-xs font-medium text-amber-100/80"><span class="w-4 h-4 rounded-full shrink-0 border border-white/40" aria-hidden="true" style="background: linear-gradient(135deg, #6b93b8 55%, #f4c2cd 55%);"></span><span class="truncate">Denim Jacket</span></button>
-          <button type="button" data-outfit="green" class="outfit-btn tap-btn px-3 py-2.5 rounded-xl border border-white/12 flex items-center gap-2 text-left text-xs font-medium text-amber-100/80"><span class="w-4 h-4 rounded-full shrink-0 border border-white/40" aria-hidden="true" style="background: linear-gradient(135deg, #2b6142 60%, #f7f7f5 60%);"></span><span class="truncate">Green Sweater</span></button>
+        <div id="outfit-picker-grid" class="grid grid-cols-2 gap-2" role="group" aria-label="Companion outfits"></div>
+        <div id="outfit-crud-editor" class="hidden mt-2 rounded-2xl border border-white/12 bg-white/[0.04] p-3 space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <span id="outfit-editor-title" class="text-xs font-semibold text-amber-50">Add Outfit</span>
+            <button id="btn-cancel-outfit-edit" type="button" class="tap-btn px-2 py-0.5 rounded-lg bg-white/10 text-xs text-amber-100/80">Cancel</button>
+          </div>
+          <input id="outfit-name-input" type="text" maxlength="28" placeholder="Outfit name (e.g. Sage Hoodie)" aria-label="Outfit name" class="w-full bg-black/35 border border-white/15 focus:border-rose-400/70 focus:outline-none rounded-xl px-2.5 py-1.5 text-xs text-amber-50 placeholder-amber-100/45" />
+          <textarea id="outfit-prompt-input" rows="2" maxlength="300" placeholder="Clothing prompt (e.g. an oversized sage-green fleece hoodie)" aria-label="Outfit clothing prompt" class="w-full bg-black/35 border border-white/15 focus:border-rose-400/70 focus:outline-none rounded-xl p-2 text-xs text-amber-50 placeholder-amber-100/45"></textarea>
+          <div class="grid grid-cols-2 gap-2 items-center">
+            <label class="flex items-center gap-1.5 text-xs text-amber-100/80">
+              <span>Chroma</span>
+              <select id="outfit-chroma-select" aria-label="Chroma key backdrop color" class="flex-1 bg-black/35 border border-white/15 rounded-lg px-2 py-1 text-xs text-amber-50">
+                <option value="auto">Auto (#FF00FF on Green)</option>
+                <option value="green">Green (#00FF00)</option>
+                <option value="magenta">Magenta (#FF00FF)</option>
+              </select>
+            </label>
+            <div class="flex items-center justify-end gap-2 text-xs text-amber-100/80">
+              <label class="flex items-center gap-1"><span>Main</span><input id="outfit-primary-color" type="color" value="#64748b" aria-label="Primary outfit swatch color" class="w-6 h-6 rounded border border-white/25 bg-transparent cursor-pointer" /></label>
+              <label class="flex items-center gap-1"><span>Trim</span><input id="outfit-accent-color" type="color" value="#e2e8f0" aria-label="Accent outfit swatch color" class="w-6 h-6 rounded border border-white/25 bg-transparent cursor-pointer" /></label>
+            </div>
+          </div>
+          <div class="flex items-center justify-between gap-2 pt-0.5">
+            <span class="text-xs text-amber-100/55">0 API calls on save · Paint AI or upload poses anytime</span>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <button id="btn-delete-outfit" type="button" class="hidden tap-btn px-2.5 py-1.5 rounded-xl bg-rose-500/30 border border-rose-400/45 text-xs font-semibold text-rose-100">Delete</button>
+              <button id="btn-save-outfit" type="button" class="tap-btn px-3 py-1.5 rounded-xl bg-emerald-500/25 border border-emerald-300/45 text-xs font-semibold text-emerald-100">Save Outfit</button>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -409,7 +440,7 @@
           </div>
 
           <div class="w-full flex justify-center">
-            <svg id="plutchik-svg" viewBox="0 0 360 360" class="w-full max-w-[280px] h-auto select-none" role="group" aria-label="Plutchik's Wheel of Emotions"></svg>
+            <svg id="plutchik-svg" viewBox="0 0 480 480" class="w-full h-auto select-none" role="group" aria-label="Plutchik's Wheel of Emotions"></svg>
           </div>
 
           <div class="flex items-center gap-1 overflow-x-auto no-scrollbar pb-0.5" role="group" aria-label="Filter expression categories">
@@ -642,12 +673,7 @@
       </div>
 
       <div class="absolute bottom-3.5 left-2.5 right-2.5 flex flex-col items-center gap-2 pointer-events-auto">
-        <div id="selfie-outfit-bar" role="group" aria-label="Quick outfit switcher" class="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/50 backdrop-blur-md border border-white/15">
-          <button type="button" data-selfie-outfit="red" aria-label="Red Turtleneck outfit" class="tap-btn w-6 h-6 rounded-full border-2 border-white" style="background: linear-gradient(135deg, #c62832, #7a1118);" title="Red Turtleneck"></button>
-          <button type="button" data-selfie-outfit="cream" aria-label="Cream Cardigan outfit" class="tap-btn w-6 h-6 rounded-full border-2 border-white/35" style="background: linear-gradient(135deg, #f3ebdc 55%, #f4c2cd 55%);" title="Cream Cardigan"></button>
-          <button type="button" data-selfie-outfit="denim" aria-label="Denim Jacket outfit" class="tap-btn w-6 h-6 rounded-full border-2 border-white/35" style="background: linear-gradient(135deg, #6b93b8 55%, #f4c2cd 55%);" title="Denim Jacket"></button>
-          <button type="button" data-selfie-outfit="green" aria-label="Green Sweater outfit" class="tap-btn w-6 h-6 rounded-full border-2 border-white/35" style="background: linear-gradient(135deg, #2b6142 60%, #f7f7f5 60%);" title="Green Sweater"></button>
-        </div>
+        <div id="selfie-outfit-bar" role="group" aria-label="Quick outfit switcher" class="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/50 backdrop-blur-md border border-white/15"></div>
 
         <div id="selfie-expr-bar" class="flex items-center gap-1 overflow-x-auto no-scrollbar max-w-full px-1"></div>
 

@@ -1,6 +1,52 @@
 // =========================================================================
 // 1. EXPRESSIONS, OUTFITS, ATMOSPHERES & 3-PART WEEKLY SCHEDULE
 // =========================================================================
+import {
+  MAX_CHARACTER_OUTFITS,
+  DEFAULT_CUSTOM_OUTFIT_PROMPT,
+  DEFAULT_ALICE_OUTFITS,
+  OUTFIT_META,
+  VALID_37_EXPRESSION_KEYS,
+  normalizeHexColor,
+  detectGreenClothingHint,
+  createDefaultCustomOutfit,
+  createDefaultCustomOutfitsList,
+  buildRecoveredOutfitEntry,
+  createUniqueOutfitId,
+  normalizeOutfitEntry,
+  resolveCharacterOutfits,
+  resolveOutfitMeta,
+  resolveValidOutfitKey,
+  upsertCharacterOutfit,
+  deleteCharacterOutfit,
+  shouldRunFirstUploadVisionDescribe,
+  applyVisionDescribeToProfile,
+  matchPortraitFilenameToKey,
+} from './outfitProfiles.js';
+
+export {
+  MAX_CHARACTER_OUTFITS,
+  DEFAULT_CUSTOM_OUTFIT_PROMPT,
+  DEFAULT_ALICE_OUTFITS,
+  OUTFIT_META,
+  VALID_37_EXPRESSION_KEYS,
+  normalizeHexColor,
+  detectGreenClothingHint,
+  createDefaultCustomOutfit,
+  createDefaultCustomOutfitsList,
+  buildRecoveredOutfitEntry,
+  createUniqueOutfitId,
+  normalizeOutfitEntry,
+  resolveCharacterOutfits,
+  resolveOutfitMeta,
+  resolveValidOutfitKey,
+  upsertCharacterOutfit,
+  deleteCharacterOutfit,
+  shouldRunFirstUploadVisionDescribe,
+  applyVisionDescribeToProfile,
+  matchPortraitFilenameToKey,
+};
+
 export const EXPRESSIONS = [
   {
     key: 'warm',
@@ -46,43 +92,43 @@ export const PLUTCHIK_PETALS = [
 
 export const PLUTCHIK_EXPRESSIONS = [
   // Joy petal (Yellow)
-  { key: 'serenity', label: 'Serenity', emoji: '😌', petal: 'joy', tier: 'mild', color: '#fdf29c', faceStyle: 'serene', particle: 'sparkle', prompt: 'peaceful tranquil serene expression, soft relaxed eyes and gentle faint closed-lip smile, completely calm and grounded posture' },
-  { key: 'joy', label: 'Joy', emoji: '😊', petal: 'joy', tier: 'primary', color: '#f7de48', faceStyle: 'happy', particle: 'heart', prompt: 'bright radiant joyful smile with happy crinkled eyes, warm upbeat cheerful expression looking into the camera' },
+  { key: 'serenity', label: 'Serenity', emoji: '😌', petal: 'joy', tier: 'mild', color: '#fdf29c', faceStyle: 'serene', particle: 'sparkle', prompt: 'peaceful tranquil serene expression, soft relaxed eyes and gentle faint closed-lip smile, completely calm and grounded arms-down posture' },
+  { key: 'joy', label: 'Joy', emoji: '😊', petal: 'joy', tier: 'primary', color: '#f7de48', faceStyle: 'happy', particle: 'heart', prompt: 'bright radiant joyful smile with happy crinkled eyes, warm upbeat cheerful expression looking into the camera, relaxed arms-down posture' },
   { key: 'ecstasy', label: 'Ecstasy', emoji: '🤩', petal: 'joy', tier: 'intense', color: '#e8c200', faceStyle: 'ecstatic', particle: 'heart', prompt: 'ecstatic overjoyed beaming wide smile with sparkling wide crimson eyes and joyful raised hands near her cheeks, pure elation' },
 
   // Trust petal (Green)
-  { key: 'acceptance', label: 'Acceptance', emoji: '🙂', petal: 'trust', tier: 'mild', color: '#bfe8b6', faceStyle: 'warm', particle: 'sparkle', prompt: 'gentle open-hearted accepting expression, soft steady warm gaze and subtle reassuring nod and slight smile' },
-  { key: 'trust', label: 'Trust', emoji: '🤝', petal: 'trust', tier: 'primary', color: '#84cc82', faceStyle: 'warm', particle: 'sparkle', prompt: 'sincere trusting expression, warm unwavering eye contact, relaxed shoulders, genuine heartfelt comforting smile' },
+  { key: 'acceptance', label: 'Acceptance', emoji: '🙂', petal: 'trust', tier: 'mild', color: '#bfe8b6', faceStyle: 'warm', particle: 'sparkle', prompt: 'gentle open-hearted accepting expression, soft steady warm gaze and subtle reassuring nod and slight smile, calm arms-down posture' },
+  { key: 'trust', label: 'Trust', emoji: '🤝', petal: 'trust', tier: 'primary', color: '#84cc82', faceStyle: 'warm', particle: 'sparkle', prompt: 'sincere trusting expression, warm unwavering eye contact, relaxed shoulders and arms at sides, genuine heartfelt comforting smile' },
   { key: 'admiration', label: 'Admiration', emoji: '🥰', petal: 'trust', tier: 'intense', color: '#52b262', faceStyle: 'loving', particle: 'heart', prompt: 'warm admiring expression with glowing appreciative eyes, soft delighted smile, head tilted slightly in genuine admiration' },
 
   // Fear petal (Teal)
-  { key: 'apprehension', label: 'Apprehension', emoji: '😟', petal: 'fear', tier: 'mild', color: '#b8e3dd', faceStyle: 'worried', particle: 'sparkle', prompt: 'mildly apprehensive uneasy expression, slightly raised inner eyebrows, hesitant guarded gaze, lips lightly pressed together' },
-  { key: 'fear', label: 'Fear', emoji: '😨', petal: 'fear', tier: 'primary', color: '#63bfb4', faceStyle: 'fearful', particle: 'sparkle', prompt: 'visibly fearful anxious expression, widened eyes, tense raised brows, shoulders slightly hunched defensively, parted lips' },
+  { key: 'apprehension', label: 'Apprehension', emoji: '😟', petal: 'fear', tier: 'mild', color: '#b8e3dd', faceStyle: 'worried', particle: 'sparkle', prompt: 'mildly apprehensive uneasy expression, slightly raised inner eyebrows, hesitant guarded gaze, lips lightly pressed together, calm arms-down posture' },
+  { key: 'fear', label: 'Fear', emoji: '😨', petal: 'fear', tier: 'primary', color: '#63bfb4', faceStyle: 'fearful', particle: 'sparkle', prompt: 'visibly fearful anxious expression, widened eyes, tense raised brows, shoulders slightly drawn inward with arms down, parted lips' },
   { key: 'terror', label: 'Terror', emoji: '😱', petal: 'fear', tier: 'intense', color: '#239e8f', faceStyle: 'terrified', particle: 'sparkle', prompt: 'intense startled terrified expression, very wide eyes, hands raised defensively near collarbone, gasped open mouth, dramatic tension' },
 
   // Surprise petal (Light Blue)
-  { key: 'distraction', label: 'Distraction', emoji: '😶', petal: 'surprise', tier: 'mild', color: '#bce8fa', faceStyle: 'distracted', particle: 'sparkle', prompt: 'mildly distracted daydreaming expression, eyes glancing slightly off to the side with eyebrows lightly lifted as if just noticing something' },
-  { key: 'surprise', label: 'Surprise', emoji: '😮', petal: 'surprise', tier: 'primary', color: '#6ec4f0', faceStyle: 'surprised', particle: 'sparkle', prompt: 'genuine surprised expression, high arched eyebrows, wide round crimson eyes, cute small surprised O-shaped mouth' },
+  { key: 'distraction', label: 'Distraction', emoji: '😶', petal: 'surprise', tier: 'mild', color: '#bce8fa', faceStyle: 'distracted', particle: 'sparkle', prompt: 'mildly distracted daydreaming expression, eyes glancing slightly off to the side with eyebrows lightly lifted, relaxed arms-down posture' },
+  { key: 'surprise', label: 'Surprise', emoji: '😮', petal: 'surprise', tier: 'primary', color: '#6ec4f0', faceStyle: 'surprised', particle: 'sparkle', prompt: 'genuine surprised expression, high arched eyebrows, wide round crimson eyes, cute small surprised O-shaped mouth, calm arms-down posture' },
   { key: 'amazement', label: 'Amazement', emoji: '😲', petal: 'surprise', tier: 'intense', color: '#2998db', faceStyle: 'amazed', particle: 'sparkle', prompt: 'wide-eyed amazed wonder-struck expression, eyebrows lifted high, parted awed mouth, hands lightly lifted in disbelief and delight' },
 
   // Sadness petal (Blue)
-  { key: 'pensiveness', label: 'Pensiveness', emoji: '🤔', petal: 'sadness', tier: 'mild', color: '#a7c0e8', faceStyle: 'thinking', particle: 'sparkle', prompt: 'quietly pensive wistful expression, chin resting gently on her hand, soft reflective downward-tilted gaze, deep in thought' },
-  { key: 'sadness', label: 'Sadness', emoji: '😢', petal: 'sadness', tier: 'primary', color: '#6c8ec9', faceStyle: 'sad', particle: 'sparkle', prompt: 'tender sad downcast expression, upturned inner eyebrows, glossy glistening eyes, soft downturned lips, subdued posture' },
+  { key: 'pensiveness', label: 'Pensiveness', emoji: '🤔', petal: 'sadness', tier: 'mild', color: '#a7c0e8', faceStyle: 'thinking', particle: 'sparkle', prompt: 'quietly pensive wistful expression, soft reflective downward-tilted gaze, deep in thought, relaxed arms-down posture' },
+  { key: 'sadness', label: 'Sadness', emoji: '😢', petal: 'sadness', tier: 'primary', color: '#6c8ec9', faceStyle: 'sad', particle: 'sparkle', prompt: 'tender sad downcast expression, upturned inner eyebrows, glossy glistening eyes, soft downturned lips, subdued arms-down posture' },
   { key: 'grief', label: 'Grief', emoji: '😭', petal: 'sadness', tier: 'intense', color: '#426ab5', faceStyle: 'grief', particle: 'sparkle', prompt: 'deeply emotional grief-stricken expression, glistening tearful crimson eyes, furrowed worried brows, hand pressed gently over her heart' },
 
   // Disgust petal (Purple)
-  { key: 'boredom', label: 'Boredom', emoji: '😒', petal: 'disgust', tier: 'mild', color: '#c8b4dc', faceStyle: 'bored', particle: 'sparkle', prompt: 'unimpressed bored expression, half-lidded sleepy eyes, chin propped lazily on one palm, flat unamused mouth' },
-  { key: 'disgust', label: 'Disgust', emoji: '🤢', petal: 'disgust', tier: 'primary', color: '#a186c4', faceStyle: 'disgust', particle: 'sparkle', prompt: 'clear disgusted expression, wrinkled nose bridge, narrowed eyes, upper lip curled slightly in distaste, leaning slightly back' },
+  { key: 'boredom', label: 'Boredom', emoji: '😒', petal: 'disgust', tier: 'mild', color: '#c8b4dc', faceStyle: 'bored', particle: 'sparkle', prompt: 'unimpressed bored expression, half-lidded sleepy eyes, flat unamused mouth, relaxed slouched arms-down posture' },
+  { key: 'disgust', label: 'Disgust', emoji: '🤢', petal: 'disgust', tier: 'primary', color: '#a186c4', faceStyle: 'disgust', particle: 'sparkle', prompt: 'clear disgusted expression, wrinkled nose bridge, narrowed eyes, upper lip curled slightly in distaste, leaning slightly back with arms down' },
   { key: 'loathing', label: 'Loathing', emoji: '😤', petal: 'disgust', tier: 'intense', color: '#7e63ab', faceStyle: 'loathing', particle: 'sparkle', prompt: 'intense recoiling loathing expression, sharply furrowed brows, deeply scrunched nose, strong grimace of aversion looking coldly at camera' },
 
   // Anger petal (Red)
-  { key: 'annoyance', label: 'Annoyance', emoji: '😠', petal: 'anger', tier: 'mild', color: '#f4a9af', faceStyle: 'annoyed', particle: 'sparkle', prompt: 'mildly annoyed irritated expression, slightly knitted eyebrows, sharp unamused stare, lips pressed in a subtle pouty frown' },
-  { key: 'anger', label: 'Anger', emoji: '😡', petal: 'anger', tier: 'primary', color: '#eb767c', faceStyle: 'angry', particle: 'sparkle', prompt: 'visibly angry expression, sharply angled furrowed eyebrows, intense piercing crimson gaze, tense firm frown, arms crossed' },
+  { key: 'annoyance', label: 'Annoyance', emoji: '😠', petal: 'anger', tier: 'mild', color: '#f4a9af', faceStyle: 'annoyed', particle: 'sparkle', prompt: 'mildly annoyed irritated expression, slightly knitted eyebrows, sharp unamused stare, lips pressed in a subtle pouty frown, calm arms-down posture' },
+  { key: 'anger', label: 'Anger', emoji: '😡', petal: 'anger', tier: 'primary', color: '#eb767c', faceStyle: 'angry', particle: 'sparkle', prompt: 'visibly angry expression, sharply angled furrowed eyebrows, intense piercing crimson gaze, tense firm frown, poised arms-down posture' },
   { key: 'rage', label: 'Rage', emoji: '🤬', petal: 'anger', tier: 'intense', color: '#df5056', faceStyle: 'rage', particle: 'sparkle', prompt: 'fierce furious enraged expression, deeply knitted brows, intense glaring eyes, clenched jaw and shouting or snarling mouth, high tension' },
 
   // Anticipation petal (Orange)
-  { key: 'interest', label: 'Interest', emoji: '🧐', petal: 'anticipation', tier: 'mild', color: '#f6bf93', faceStyle: 'curious', particle: 'sparkle', prompt: 'engaged curious interested expression, leaning slightly forward with bright attentive eyes and an intrigued slight smile' },
-  { key: 'anticipation', label: 'Anticipation', emoji: '🤗', petal: 'anticipation', tier: 'primary', color: '#f09457', faceStyle: 'eager', particle: 'sparkle', prompt: 'eager expectant anticipation expression, bright focused eyes, lively hopeful smile, hands clasped together in excited readiness' },
+  { key: 'interest', label: 'Interest', emoji: '🧐', petal: 'anticipation', tier: 'mild', color: '#f6bf93', faceStyle: 'curious', particle: 'sparkle', prompt: 'engaged curious interested expression, leaning slightly forward with bright attentive eyes and an intrigued slight smile, calm arms-down posture' },
+  { key: 'anticipation', label: 'Anticipation', emoji: '🤗', petal: 'anticipation', tier: 'primary', color: '#f09457', faceStyle: 'eager', particle: 'sparkle', prompt: 'eager expectant anticipation expression, bright focused eyes, lively hopeful smile, relaxed arms-down posture' },
   { key: 'vigilance', label: 'Vigilance', emoji: '👀', petal: 'anticipation', tier: 'intense', color: '#e6732c', faceStyle: 'vigilant', particle: 'sparkle', prompt: 'hyper-focused vigilant alert expression, sharp steady unblinking crimson eyes, slightly narrowed focused brows, poised upright posture' },
 
   // 8 Primary Dyads (between adjacent petals)
@@ -172,6 +218,8 @@ export function createCharacterProfile({
   archetype = 'cozy_study_buddy',
   personaPrompt = '',
   appearancePrompt = '',
+  outfits = null,
+  customOutfitsInitialized = false,
   isDefault = id === 'alice',
   photoName = '',
   createdAt = new Date().toISOString(),
@@ -187,6 +235,14 @@ export function createCharacterProfile({
       : 'a warm, expressive, attentive study companion sitting at a cozy desk');
   const cleanAppearance = String(appearancePrompt || '').trim().slice(0, 420)
     || (cleanId === 'alice' ? DEFAULT_ALICE_APPEARANCE_PROMPT : '');
+  const cleanIsDefault = Boolean(isDefault && cleanId === 'alice');
+  const cleanOutfitsInit = Boolean(customOutfitsInitialized);
+  const cleanOutfits = resolveCharacterOutfits({
+    id: cleanId,
+    isDefault: cleanIsDefault,
+    outfits,
+    customOutfitsInitialized: cleanOutfitsInit,
+  });
 
   return {
     id: cleanId,
@@ -196,7 +252,9 @@ export function createCharacterProfile({
     baseline_personality: { ...arch.baseline_personality },
     personaPrompt: cleanPersona,
     appearancePrompt: cleanAppearance,
-    isDefault: Boolean(isDefault && cleanId === 'alice'),
+    outfits: cleanOutfits,
+    customOutfitsInitialized: cleanOutfitsInit,
+    isDefault: cleanIsDefault,
     photoName: String(photoName || '').slice(0, 80),
     createdAt,
   };
@@ -253,44 +311,7 @@ export function sanitizeExpressionPromptForCustomRef(rawPrompt = '') {
 
 
 
-export const OUTFIT_META = {
-  red: {
-    short: 'Red Turtleneck',
-    name: 'Red Chunky Cable-Knit Turtleneck Sweater',
-    prompt: 'a vibrant crimson-red chunky cable-knit turtleneck sweater',
-    chromaKey: 'green',
-    chromaLabel: 'Key: Green #00FF00',
-    primaryColor: '#b5242f',
-    accentColor: '#7a121b',
-  },
-  cream: {
-    short: 'Cream Cardigan',
-    name: 'Cream Oversized Knit Cardigan over Pastel Pink Top',
-    prompt: 'a soft oversized cream-colored knit cardigan worn open over a pastel pink ribbed top',
-    chromaKey: 'green',
-    chromaLabel: 'Key: Green #00FF00',
-    primaryColor: '#efe6d5',
-    accentColor: '#f3becb',
-  },
-  denim: {
-    short: 'Denim Jacket',
-    name: 'Light Blue Denim Jacket over Pastel Pink Shirt',
-    prompt: 'a casual light blue washed denim jacket worn open over a pastel pink shirt',
-    chromaKey: 'green',
-    chromaLabel: 'Key: Green #00FF00',
-    primaryColor: '#6990b8',
-    accentColor: '#f3becb',
-  },
-  green: {
-    short: 'Green Sweater',
-    name: 'Forest Green Knit Sweater over White Collared Shirt',
-    prompt: 'a cozy dark forest green knitted sweater layered neatly over a crisp white collared shirt',
-    chromaKey: 'magenta',
-    chromaLabel: 'Key: Magenta #FF00FF',
-    primaryColor: '#285e40',
-    accentColor: '#f4f4f0',
-  },
-};
+// OUTFIT_META & per-character outfit helpers live in ./outfitProfiles.js
 
 export const MODE_META = {
   evening: {

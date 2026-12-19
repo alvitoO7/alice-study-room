@@ -1,6 +1,6 @@
 {
   "name": "alice-study-room",
-  "version": "2.9.3",
+  "version": "2.10.0-beta.3",
   "private": true,
   "type": "module",
   "description": "Alice's Study Room (Mobile 2.5D Edition) — hardened deployment scaffold with Gemini API proxy, extracted assets, and single-file Canvas builder",
@@ -9,7 +9,8 @@
     "build:singlefile": "node scripts/build-singlefile.mjs",
     "build:local": "node scripts/build-local-bundle.mjs",
     "build:apk": "bash scripts/build-apk.sh",
-    "test": "node --test tests/evaluation.test.mjs"
+    "test": "node --test tests/evaluation.test.mjs",
+    "test:release": "STRICT_DIST_TESTS=1 node --test tests/evaluation.test.mjs"
   },
   "dependencies": {
     "three": "0.160.0"

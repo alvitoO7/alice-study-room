@@ -631,6 +631,7 @@ body.clean-frame-mode #selfie-overlay {
   transform: translateX(18px);
 }
 #plutchik-svg {
+  max-width: 330px;
   touch-action: pan-y;
 }
 .plutchik-seg {

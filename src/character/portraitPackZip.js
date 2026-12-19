@@ -1,4 +1,5 @@
 // Pure zero-dependency ZIP (STORE + deflate-raw unpack) & PNG alPk Card Pack bridge
+import { inflateRawPure } from './zipInflateRaw.js';
 
 const PNG_SIG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const ALPK_TYPE = new Uint8Array([0x61, 0x6c, 0x50, 0x6b]); // 'alPk'
@@ -165,16 +166,21 @@ export function encodeStoreZip(entries) {
   return out;
 }
 
-async function inflateRawBytes(compressed) {
-  if (typeof DecompressionStream === 'undefined') {
-    throw new Error('Deflate-compressed ZIP requires DecompressionStream');
+export async function inflateRawBytes(compressed) {
+  const u8 = compressed instanceof Uint8Array ? compressed : new Uint8Array(compressed);
+  if (typeof DecompressionStream === 'function' && typeof Response === 'function') {
+    try {
+      const ds = new DecompressionStream('deflate-raw');
+      const readPromise = new Response(ds.readable).arrayBuffer();
+      const writer = ds.writable.getWriter();
+      await writer.write(u8);
+      await writer.close();
+      return new Uint8Array(await readPromise);
+    } catch (_) {
+      return inflateRawPure(u8);
+    }
   }
-  const ds = new DecompressionStream('deflate-raw');
-  const writer = ds.writable.getWriter();
-  writer.write(compressed);
-  writer.close();
-  const ab = await new Response(ds.readable).arrayBuffer();
-  return new Uint8Array(ab);
+  return inflateRawPure(u8);
 }
 
 export async function decodeZipEntries(bytes, opts = {}) {

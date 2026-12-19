@@ -637,19 +637,29 @@ public class MainActivity extends Activity {
             intent.addCategory(Intent.CATEGORY_OPENABLE);
             String pickerTitle = "Choose File";
             String resolvedType = "*/*";
+            boolean isMulti = false;
             if (fileChooserParams != null) {
                 if (fileChooserParams.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE) {
                     intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                    isMulti = true;
                 }
                 String[] accepts = fileChooserParams.getAcceptTypes();
                 if (accepts != null && accepts.length > 0) {
                     String joined = String.join(",", accepts).toLowerCase(Locale.US);
                     if (joined.contains(".zip") || joined.contains("zip")) {
                         resolvedType = "*/*";
-                        pickerTitle = "Choose Portrait Pack (.zip / .png)";
+                        if (joined.contains("image/")) {
+                            intent.putExtra(
+                                    Intent.EXTRA_MIME_TYPES,
+                                    new String[]{"application/zip", "application/x-zip-compressed", "image/*"}
+                            );
+                            pickerTitle = "Choose Pack (.zip / Card) or Pose Images";
+                        } else {
+                            pickerTitle = "Choose Portrait Pack (.zip / .png)";
+                        }
                     } else if (joined.contains("image/")) {
                         resolvedType = "image/*";
-                        pickerTitle = "Choose Reference Photo";
+                        pickerTitle = isMulti ? "Choose Pose Pack Images" : "Choose Reference Photo";
                     } else if (joined.contains("audio/") || joined.contains(".mp3") || joined.contains(".wav") || joined.contains(".ogg")) {
                         resolvedType = "audio/*";
                         pickerTitle = "Choose Voice Clip(s)";

@@ -8,14 +8,14 @@ Before creating a branch **and** again before merging or running final `npm test
 git fetch origin && git checkout main && git pull --ff-only origin main
 ```
 Never branch off a stale local `main`. Never trust another agent's self-reported `exit 0` summary alone—inspect real `git diff`, branch ancestry (`git log --graph`), and live `npm test` output.
-- **Zero-Copy-Paste Handoffs:** Coding sessions must record their concise Beat 2/3 summary (`npm test` count, line-count max, key changes, CDP checks) directly inside the **branch commit message body** (or a **Draft PR** via `gh pr create --draft`) and push the branch to `origin`, so the Advisor session can inspect everything via `git fetch` / `gh pr view` without the human copy-pasting chat logs.
+- **Zero-Copy-Paste Handoffs:** Coding sessions must record their concise Beat 2/3 summary (`npm test` count, line-count max, key changes, CDP checks) directly inside the **branch commit message body** (or a **Draft PR** via `gh pr create --draft`) and push the branch to `origin`, so the Advisor session can inspect everything via `git fetch` / `gh pr view` without the human copy-pasting chat logs. The Gemini Web Advisor Session now has live **GitHub MCP** access to inspect branches, commits, diffs, and PRs directly—so Antigravity only needs to push branches/Draft PRs to `origin` (no chat log copy-pasting or manual repo `.zip` uploads needed).
 
 ## 2. Single-Writer Lane Matrix
 
 | Role / Platform | Owns Exclusively (Write Lane) | Must Never Touch |
 | :--- | :--- | :--- |
 | **Human Lead** | Pre-Milestone scope & 4-Line Spec, real-device QA, GitHub Release binary upload (via web **Edit Release**), private Drive secrets | — |
-| **Advisor Session** *(Strategy, Architecture & Audits)* | `AGENTS.md`, `CONTEXT.md`, `BACKLOG.md`, `docs/**` | `src/`, `public/`, `tests/`, `scripts/`, `android/`, `package.json` (read-only code inspection unless explicitly asked) |
+| **Advisor Session** *(Strategy, Architecture & Audits)* | `AGENTS.md`, `CONTEXT.md`, `BACKLOG.md`, `docs/**` *(doc-lane commits may be pushed directly via GitHub MCP when approved by the Human Lead)* | `src/`, `public/`, `tests/`, `scripts/`, `android/`, `package.json` (read-only code inspection unless explicitly asked) |
 | **Coding & Build Session** *(Feature/Fix Branches)* | `src/`, `public/`, `tests/`, `scripts/`, `android/`, `package.json` on a branch; Beat 4 status tick in `CONTEXT.md` & `BACKLOG.md` on merge | Never experiment directly on `main`; never commit secrets/keystores or built `.apk`/`.html` binaries |
 | **Gemini App + Google Drive Project** *(Non-Code Creative & Vault)* | Private keystore (`AliceStudyRoom-Signing/`), raw character photos, moodboards, icon concepts, QA screenshots, personal backups (keep old media in `_ARCHIVE/`) | Never store copies of `CONTEXT.md`, `BACKLOG.md`, `docs/`, or app source code |
 

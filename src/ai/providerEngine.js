@@ -537,6 +537,25 @@ export async function postJsonTransport(url, headers, payload, { timeoutMs = 150
   }
 }
 
+export function isGeminiThinkingLevelModel(model) {
+  const m = String(model || '').trim().toLowerCase();
+  if (!m) return false;
+  if (/(?:image|tts|embedding|veo|lyria|live)/i.test(m)) return false;
+  return /(?:^|\/)gemini-(?:4(?:\.\d+)?|3(?:\.\d+)?)(?:-|$)/.test(m);
+}
+
+export function isGemini4ThinkingModel(model) {
+  return isGeminiThinkingLevelModel(model);
+}
+
+function stripThinkingConfigForModel(targetModel, payload) {
+  if (!payload?.generationConfig?.thinkingConfig || isGeminiThinkingLevelModel(targetModel)) {
+    return payload;
+  }
+  const { thinkingConfig: _dropThinking, ...restGenCfg } = payload.generationConfig;
+  return { ...payload, generationConfig: restGenCfg };
+}
+
 export async function fetchGeminiWithBackoff(model, payload, options = {}) {
   const normalized = typeof options === 'number' ? { maxRetries: options } : options;
   const maxRetries = Math.max(1, normalized.maxRetries ?? 3);
@@ -548,24 +567,25 @@ export async function fetchGeminiWithBackoff(model, payload, options = {}) {
   let triedCanvasModelFallback = false;
   let activePayload = payload;
   let triedSchemaFallback = false;
+  let triedThinkingFallback = false;
 
   const canvasFallbackModel = isCanvasReq
     ? (/image/i.test(model)
         ? (model !== 'gemini-2.5-flash-image' ? 'gemini-2.5-flash-image' : null)
-        : (model !== 'gemini-2.5-flash' ? 'gemini-2.5-flash' : null))
+        : (model !== 'gemini-3.5-flash-lite' ? 'gemini-3.5-flash-lite' : 'gemini-2.5-flash'))
     : null;
 
   for (let attempt = 0; attempt < maxRetries; attempt++) {
     let retryDelayMs = Math.pow(2, attempt) * 1000;
 
     try {
-      const response = await postJsonTransport(reqInfo.url, reqInfo.headers, activePayload, {
+      let response = await postJsonTransport(reqInfo.url, reqInfo.headers, activePayload, {
         timeoutMs,
         preferNative: reqInfo.surface === 'custom',
       });
       if (response.ok) return await response.json();
 
-      // Some proxies reject nested responseSchema with HTTP 400; retry once keeping responseMimeType JSON
+      // Stage 1 (HTTP 400): Strip responseSchema FIRST while preserving thinkingConfig (so reasoning level stays LOW)
       if (
         response.status === 400
         && !triedSchemaFallback
@@ -574,14 +594,30 @@ export async function fetchGeminiWithBackoff(model, payload, options = {}) {
         triedSchemaFallback = true;
         const { responseSchema: _omitted, ...restGenCfg } = activePayload.generationConfig;
         activePayload = { ...activePayload, generationConfig: restGenCfg };
-        const schemaRetryRes = await postJsonTransport(reqInfo.url, reqInfo.headers, activePayload, {
+        response = await postJsonTransport(reqInfo.url, reqInfo.headers, activePayload, {
           timeoutMs,
           preferNative: reqInfo.surface === 'custom',
         });
-        if (schemaRetryRes.ok) return await schemaRetryRes.json();
+        if (response.ok) return await response.json();
       }
 
-      // If Gemini Canvas runtime rejects a preview model ID (404/403/400) or exhausts rate-limit (429/503), fall back once to GA gemini-2.5-flash
+      // Stage 2 (HTTP 400): Only strip thinkingConfig on a second 400 retry if still rejected
+      if (
+        response.status === 400
+        && !triedThinkingFallback
+        && activePayload?.generationConfig?.thinkingConfig
+      ) {
+        triedThinkingFallback = true;
+        const { thinkingConfig: _omittedThinking, ...restGenCfg } = activePayload.generationConfig;
+        activePayload = { ...activePayload, generationConfig: restGenCfg };
+        response = await postJsonTransport(reqInfo.url, reqInfo.headers, activePayload, {
+          timeoutMs,
+          preferNative: reqInfo.surface === 'custom',
+        });
+        if (response.ok) return await response.json();
+      }
+
+      // If Gemini Canvas runtime rejects a model ID (404/403/400) or exhausts rate-limit (429/503), fall back once
       if (
         isCanvasReq
         && canvasFallbackModel
@@ -590,7 +626,8 @@ export async function fetchGeminiWithBackoff(model, payload, options = {}) {
       ) {
         triedCanvasModelFallback = true;
         const altReq = resolveGeminiRequest(canvasFallbackModel, null, requestOverrides);
-        const altRes = await postJsonTransport(altReq.url, altReq.headers, activePayload, { timeoutMs });
+        const altPayload = stripThinkingConfigForModel(canvasFallbackModel, activePayload);
+        const altRes = await postJsonTransport(altReq.url, altReq.headers, altPayload, { timeoutMs });
         if (altRes.ok) return await altRes.json();
       }
 
@@ -675,10 +712,15 @@ export async function callActiveChatModel({
 
   if (provider === 'gemini') {
     const model = (cfg.chatModel || AI_PROVIDER_META.gemini.defaultModel).trim();
+    const baseMaxTokens = compactMode ? Math.min(maxTokens, 260) : maxTokens;
+    const isThinkingModel = isGeminiThinkingLevelModel(model);
     const generationConfig = {
       temperature,
-      maxOutputTokens: compactMode ? Math.min(maxTokens, 260) : maxTokens,
+      maxOutputTokens: isThinkingModel ? Math.max(baseMaxTokens, 8192) : baseMaxTokens,
     };
+    if (isThinkingModel) {
+      generationConfig.thinkingConfig = { thinkingLevel: 'LOW' };
+    }
     if (!compactMode) {
       generationConfig.responseMimeType = 'application/json';
       generationConfig.responseSchema = {
@@ -708,9 +750,17 @@ export async function callActiveChatModel({
       systemInstruction: { parts: [{ text: sysPrompt }] },
       generationConfig,
     }, { maxRetries, timeoutMs });
-    const replyParts = res?.candidates?.[0]?.content?.parts || [];
-    const textPart = replyParts.find((p) => p?.text && !p.thought) || replyParts.find((p) => p?.text);
-    return textPart?.text || '';
+    const candidate = res?.candidates?.[0];
+    const replyParts = candidate?.content?.parts || [];
+    const nonThoughtPart = replyParts.find((p) => typeof p?.text === 'string' && p.text.trim() && !p.thought);
+    if (nonThoughtPart?.text) return nonThoughtPart.text;
+    if (candidate?.finishReason === 'MAX_TOKENS') {
+      const maxTokErr = new Error('Gemini output truncated by MAX_TOKENS (thinking token limit)');
+      maxTokErr.finishReason = 'MAX_TOKENS';
+      throw maxTokErr;
+    }
+    const fallbackPart = replyParts.find((p) => p?.text);
+    return fallbackPart?.text || '';
   }
 
   if (provider === 'openai') {

@@ -1,10 +1,15 @@
 import * as THREE from 'three';
-import { EXPRESSION_MAP, OUTFIT_META } from './aliceCatalog.js';
+import { EXPRESSION_MAP, resolveOutfitMeta } from './aliceCatalog.js';
 import { state, expressionCache, starterCache, getCacheKey } from './statePersistence.js';
 import {
   measurePortraitLandmarks,
   computeNormalizedPortraitTransform,
 } from './portraitLandmarks.js';
+import {
+  detectPreTransparentBorder,
+  estimateBorderChromaStats,
+  removeEnclosedChromaPockets,
+} from './chromaCutoutUtils.js';
 
 export { measurePortraitLandmarks, computeNormalizedPortraitTransform };
 
@@ -17,8 +22,9 @@ export { measurePortraitLandmarks, computeNormalizedPortraitTransform };
  * onto an offscreen canvas so she renders immediately on frame 1 even before AI
  * generation finishes or while offline.
  */
-export function createStarterPortrait(outfitKey, exprKey) {
-  const skey = `${outfitKey}::${exprKey}`;
+export function createStarterPortrait(outfitKey, exprKey, profile = state.characterProfile) {
+  const charId = profile?.id || state.activeCharacterId || 'alice';
+  const skey = `${charId}::${outfitKey}::${exprKey}`;
   if (starterCache.has(skey)) return starterCache.get(skey);
 
   const w = 540, h = 720;
@@ -27,7 +33,7 @@ export function createStarterPortrait(outfitKey, exprKey) {
   const ctx = c.getContext('2d');
   ctx.clearRect(0, 0, w, h);
 
-  const outfit = OUTFIT_META[outfitKey] || OUTFIT_META.red;
+  const outfit = resolveOutfitMeta(profile, outfitKey);
   const cx = w * 0.5;
 
   const exprMeta = EXPRESSION_MAP[exprKey] || EXPRESSION_MAP.warm;
@@ -39,6 +45,61 @@ export function createStarterPortrait(outfitKey, exprKey) {
   aura.addColorStop(1, auraHex + '00');
   ctx.fillStyle = aura;
   ctx.fillRect(0, 0, w, h);
+
+  if (charId !== 'alice') {
+    const primary = outfit.primaryColor || '#64748b';
+    const accent = outfit.accentColor || '#e2e8f0';
+    ctx.fillStyle = primary;
+    ctx.beginPath();
+    if (typeof ctx.moveTo === 'function' && typeof ctx.bezierCurveTo === 'function') {
+      ctx.moveTo(cx - 142, 720);
+      ctx.bezierCurveTo(cx - 152, 560, cx - 128, 466, cx - 52, 444);
+      ctx.lineTo(cx + 52, 444);
+      ctx.bezierCurveTo(cx + 128, 466, cx + 152, 560, cx + 142, 720);
+      ctx.closePath();
+    } else {
+      ctx.arc(cx, 580, 130, 0, Math.PI * 2);
+    }
+    ctx.fill();
+
+    ctx.fillStyle = accent;
+    ctx.beginPath();
+    ctx.arc(cx, 456, 36, 0, Math.PI, false);
+    ctx.fill();
+
+    ctx.fillStyle = 'rgba(244, 224, 212, 0.92)';
+    ctx.beginPath();
+    ctx.arc(cx, 296, 84, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 4;
+    ctx.stroke();
+
+    if (typeof ctx.fillText === 'function') {
+      ctx.font = '64px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(exprMeta.emoji || '✨', cx, 294);
+    }
+
+    ctx.globalCompositeOperation = 'destination-in';
+    const maskC = ctx.createLinearGradient(0, 0, 0, h);
+    maskC.addColorStop(0, 'rgba(0,0,0,1)');
+    maskC.addColorStop(0.86, 'rgba(0,0,0,1)');
+    maskC.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = maskC;
+    ctx.fillRect(0, 0, w, h);
+    ctx.globalCompositeOperation = 'source-over';
+
+    const customEntry = finalizeCutoutOutputs(c, w, h, null, { encodeWebp: false, generateThumb: true });
+    while (starterCache.size >= 4) {
+      const oldestKey = starterCache.keys().next().value;
+      starterCache.get(oldestKey)?.texture?.dispose?.();
+      starterCache.delete(oldestKey);
+    }
+    starterCache.set(skey, customEntry);
+    return customEntry;
+  }
 
   // --- Back Hair (Jet-black sleek chin-length bob curving inward) ---
   ctx.fillStyle = '#14131a';
@@ -113,6 +174,10 @@ export function createStarterPortrait(outfitKey, exprKey) {
     ctx.moveTo(cx - 46, 428); ctx.lineTo(cx, 466); ctx.lineTo(cx - 24, 480); ctx.lineTo(cx - 54, 448); ctx.closePath(); ctx.fill();
     ctx.beginPath();
     ctx.moveTo(cx + 46, 428); ctx.lineTo(cx, 466); ctx.lineTo(cx + 24, 480); ctx.lineTo(cx + 54, 448); ctx.closePath(); ctx.fill();
+  } else {
+    ctx.fillStyle = outfit.accentColor || '#e2e8f0';
+    ctx.beginPath();
+    ctx.moveTo(cx - 46, 434); ctx.lineTo(cx, 468); ctx.lineTo(cx + 46, 434); ctx.lineTo(cx + 54, 452); ctx.lineTo(cx, 486); ctx.lineTo(cx - 54, 452); ctx.closePath(); ctx.fill();
   }
   ctx.restore();
 
@@ -527,25 +592,76 @@ export function processPortraitCutout(
     return finalizeCutoutOutputs(canvas, w, h, null, outputOpts);
   }
 
-  // Sample border pixels to auto-detect background color
-  const pts = [
-    [4, 4], [w - 5, 4], [Math.floor(w * 0.25), 4], [Math.floor(w * 0.75), 4],
-    [4, Math.floor(h * 0.3)], [w - 5, Math.floor(h * 0.3)],
-    [4, Math.floor(h * 0.6)], [w - 5, Math.floor(h * 0.6)],
-  ];
-  let sr = 0, sg = 0, sb = 0;
-  for (const [sx, sy] of pts) {
-    const i = (sy * w + sx) * 4;
-    sr += data[i]; sg += data[i + 1]; sb += data[i + 2];
-  }
-  const bgR = Math.round(sr / pts.length);
-  const bgG = Math.round(sg / pts.length);
-  const bgB = Math.round(sb / pts.length);
+  const finishNormalizedCutout = (landmarks, extraMeta = {}) => {
+    const outW = 640;
+    const outH = 640;
+    const normCanvas = document.createElement('canvas');
+    normCanvas.width = outW;
+    normCanvas.height = outH;
+    const nCtx = normCanvas.getContext('2d');
+    const tf = computeNormalizedPortraitTransform(landmarks, w, h, outW, outH);
+    nCtx.imageSmoothingEnabled = true;
+    nCtx.imageSmoothingQuality = 'high';
+    nCtx.drawImage(canvas, tf.dx, tf.dy, tf.drawW, tf.drawH);
 
-  const detectedGreen = bgG > 110 && (bgG - Math.max(bgR, bgB)) > 34;
-  const detectedMagenta = !detectedGreen && bgR > 110 && bgB > 110 && (Math.min(bgR, bgB) - bgG) > 34;
-  const isGreenKey = detectedGreen || (chromaHint === 'green' && bgG > bgR + 22 && bgG > bgB + 22);
-  const isMagentaKey = !isGreenKey && (detectedMagenta || (chromaHint === 'magenta' && Math.min(bgR, bgB) > bgG + 22));
+    // Softly extrude a 4px bottom-torso strip downward if waist stops above 0.96 so torso never floats above the desk
+    const normBotPx = Math.round((tf.normBottomY ?? 1.0) * outH);
+    if (normBotPx < Math.round(outH * 0.96) && normBotPx > 24) {
+      const stripY = Math.max(0, normBotPx - 6);
+      const fillH = outH - normBotPx + 6;
+      if (fillH > 0) {
+        nCtx.drawImage(normCanvas, 0, stripY, outW, 4, 0, normBotPx - 2, outW, fillH);
+      }
+    }
+
+    canvas.width = 0;
+    canvas.height = 0;
+
+    // Uniform bottom desk fade so torso blends smoothly behind the 3D desk across all expressions
+    nCtx.globalCompositeOperation = 'destination-in';
+    const botGrad = nCtx.createLinearGradient(0, 0, 0, outH);
+    botGrad.addColorStop(0, 'rgba(0,0,0,1)');
+    botGrad.addColorStop(0.89, 'rgba(0,0,0,1)');
+    botGrad.addColorStop(1, 'rgba(0,0,0,0)');
+    nCtx.fillStyle = botGrad;
+    nCtx.fillRect(0, 0, outW, outH);
+    nCtx.globalCompositeOperation = 'source-over';
+
+    if (typeof nCtx.getImageData === 'function') {
+      const outImg = nCtx.getImageData(0, 0, outW, outH);
+      const od = outImg.data;
+      for (let i = 0; i < od.length; i += 4) {
+        if (od[i + 3] === 0) {
+          od[i] = 0;
+          od[i + 1] = 0;
+          od[i + 2] = 0;
+        }
+      }
+      nCtx.putImageData(outImg, 0, 0);
+    }
+
+    const res = finalizeCutoutOutputs(normCanvas, outW, outH, { cx: 0.5, crownY: tf.normCrownY }, outputOpts);
+    return { ...res, landmarks, ...extraMeta };
+  };
+
+  // Pre-transparent PNG/WebP pass-through: keep author alpha & green eyes/jewelry untouched
+  const preTrans = detectPreTransparentBorder(data, w, h);
+  if (preTrans.isPreTransparent) {
+    const preAlphaMask = new Float32Array(w * h);
+    for (let p = 0; p < w * h; p++) {
+      preAlphaMask[p] = data[p * 4 + 3] / 255;
+    }
+    const preLandmarks = measurePortraitLandmarks(preAlphaMask, w, h);
+    return finishNormalizedCutout(preLandmarks, {
+      isPreTransparent: true,
+      detectedKey: 'alpha',
+      preTransStats: preTrans,
+    });
+  }
+
+  // Robust 4-border quartile/median background chroma stats (vignette-resilient)
+  const keyStats = estimateBorderChromaStats(data, w, h, chromaHint);
+  const { bgR, bgG, bgB, bgRn, bgGn, bgBn, isGreenKey, isMagentaKey } = keyStats;
 
   let alphaMask = new Float32Array(w * h);
   alphaMask.fill(1.0);
@@ -553,10 +669,15 @@ export function processPortraitCutout(
   const tol = Math.max(14, tolerance);
 
   function bgScore(r, g, b) {
+    const sum = Math.max(1, r + g + b);
+    const cDist = Math.hypot((r / sum) - bgRn, (g / sum) - bgGn, (b / sum) - bgBn);
     if (isGreenKey) {
       const ex = g - Math.max(r, b);
       const th = Math.max(16, 62 - tol * 0.65);
       if (ex > th && g > 75) return Math.min(1, (ex - th + 12) / 44);
+      if (g > 48 && ex > 18 && g > r * 1.25 && g > b * 1.25 && cDist < 0.14) {
+        return Math.min(1, 0.35 + (0.14 - cDist) * 4.5);
+      }
       const d = Math.hypot(r - bgR, g - bgG, b - bgB);
       return d < tol * 1.65 ? Math.max(0, 1 - d / (tol * 1.65)) : 0;
     }
@@ -564,6 +685,9 @@ export function processPortraitCutout(
       const ex = Math.min(r, b) - g;
       const th = Math.max(16, 62 - tol * 0.65);
       if (ex > th && Math.abs(r - b) < 95 && r > 85 && b > 85) return Math.min(1, (ex - th + 12) / 44);
+      if (Math.min(r, b) > 52 && ex > 18 && Math.abs(r - b) < 85 && cDist < 0.14) {
+        return Math.min(1, 0.35 + (0.14 - cDist) * 4.5);
+      }
       const d = Math.hypot(r - bgR, g - bgG, b - bgB);
       return d < tol * 1.65 ? Math.max(0, 1 - d / (tol * 1.65)) : 0;
     }
@@ -573,7 +697,7 @@ export function processPortraitCutout(
     return 1.0 - (d - tol * 0.72) / (tol * 0.63);
   }
 
-  // 1. Border-Seeded BFS Flood-Fill
+  // 1. Border-Seeded BFS Flood-Fill (top, sides, and bottom corners)
   const queue = new Int32Array(w * h);
   let head = 0, tail = 0;
 
@@ -588,8 +712,13 @@ export function processPortraitCutout(
       queue[tail++] = p;
     }
   }
-  for (let x = 0; x < w; x++) { seed(x, 0); seed(x, 1); }
-  for (let y = 0; y < h; y++) { seed(0, y); seed(w - 1, y); }
+  for (let x = 0; x < w; x++) { seed(x, 0); if (h > 1) seed(x, 1); }
+  for (let y = 0; y < h; y++) { seed(0, y); if (w > 1) seed(w - 1, y); }
+  const bCornerW = Math.max(2, Math.floor(w * 0.14));
+  for (let x = 0; x < bCornerW; x++) {
+    seed(x, h - 1);
+    seed(w - 1 - x, h - 1);
+  }
 
   while (head < tail) {
     const curr = queue[head++];
@@ -611,16 +740,8 @@ export function processPortraitCutout(
     }
   }
 
-  // 2. Interior trapped chroma pockets (e.g. arm gap)
-  if (isGreenKey || isMagentaKey) {
-    for (let p = 0; p < w * h; p++) {
-      if (visited[p]) continue;
-      const i = p * 4;
-      const r = data[i], g = data[i + 1], b = data[i + 2];
-      if (isGreenKey && g > 110 && g - Math.max(r, b) > 46) alphaMask[p] = 0;
-      else if (isMagentaKey && r > 125 && b > 125 && g < 115 && (Math.min(r, b) - g) > 52 && Math.abs(r - b) < 75) alphaMask[p] = 0;
-    }
-  }
+  // 2. Connected-component BFS enclosed-pocket removal (protects irises, jewelry & highlights)
+  const pocketStats = removeEnclosedChromaPockets(data, w, h, visited, alphaMask, keyStats);
 
   // 3. Edge-only feather smoothing
   for (let pass = 0; pass < featherPasses; pass++) {
@@ -684,56 +805,12 @@ export function processPortraitCutout(
 
   ctx.putImageData(imgData, 0, 0);
 
-  // 5. Normalize onto a WIDER canonical 1:1 canvas (640x640) with locked shoulder & head placement
-  const outW = 640;
-  const outH = 640;
-  const normCanvas = document.createElement('canvas');
-  normCanvas.width = outW;
-  normCanvas.height = outH;
-  const nCtx = normCanvas.getContext('2d');
-  const tf = computeNormalizedPortraitTransform(landmarks, w, h, outW, outH);
-  nCtx.imageSmoothingEnabled = true;
-  nCtx.imageSmoothingQuality = 'high';
-  nCtx.drawImage(canvas, tf.dx, tf.dy, tf.drawW, tf.drawH);
-
-  // Softly extrude a 4px bottom-torso strip downward if waist stops above 0.96 so torso never floats above the desk
-  const normBotPx = Math.round((tf.normBottomY ?? 1.0) * outH);
-  if (normBotPx < Math.round(outH * 0.96) && normBotPx > 24) {
-    const stripY = Math.max(0, normBotPx - 6);
-    const stripH = 4;
-    const fillH = outH - normBotPx + 6;
-    if (fillH > 0) {
-      nCtx.drawImage(normCanvas, 0, stripY, outW, stripH, 0, normBotPx - 2, outW, fillH);
-    }
-  }
-
-  // Immediately release intermediate cutout canvas backing store to save mobile Canvas2D RAM
-  canvas.width = 0;
-  canvas.height = 0;
-
-  // Uniform bottom desk fade so torso blends smoothly behind the 3D desk across all expressions
-  nCtx.globalCompositeOperation = 'destination-in';
-  const botGrad = nCtx.createLinearGradient(0, 0, 0, outH);
-  botGrad.addColorStop(0, 'rgba(0,0,0,1)');
-  botGrad.addColorStop(0.89, 'rgba(0,0,0,1)');
-  botGrad.addColorStop(1, 'rgba(0,0,0,0)');
-  nCtx.fillStyle = botGrad;
-  nCtx.fillRect(0, 0, outW, outH);
-  nCtx.globalCompositeOperation = 'source-over';
-
-  // Zero RGB where alpha === 0 so WebP/LinearFilter never bleeds background fringe
-  const outImg = nCtx.getImageData(0, 0, outW, outH);
-  const od = outImg.data;
-  for (let i = 0; i < od.length; i += 4) {
-    if (od[i + 3] === 0) {
-      od[i] = 0;
-      od[i + 1] = 0;
-      od[i + 2] = 0;
-    }
-  }
-  nCtx.putImageData(outImg, 0, 0);
-
-  return finalizeCutoutOutputs(normCanvas, outW, outH, { cx: 0.5, crownY: tf.normCrownY }, outputOpts);
+  return finishNormalizedCutout(landmarks, {
+    isPreTransparent: false,
+    detectedKey: isGreenKey ? 'green' : (isMagentaKey ? 'magenta' : 'neutral'),
+    keyStats,
+    pocketStats,
+  });
 }
 
 export function loadImageElement(src) {
@@ -880,7 +957,7 @@ export async function hydratePrebuiltRedPortrait(exprKey, outfitKey = 'red') {
   }
 
   const job = (async () => {
-    const chromaKey = OUTFIT_META[outfitKey]?.chromaKey || 'green';
+    const chromaKey = resolveOutfitMeta(state.characterProfile, outfitKey)?.chromaKey || 'green';
     const img = await loadImageElement(url);
     if (typeof img.decode === 'function') {
       try { await img.decode(); } catch (_) {}
