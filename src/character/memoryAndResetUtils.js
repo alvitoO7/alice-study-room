@@ -159,17 +159,95 @@ export function extractOfflineMemories(userText) {
   return filterEnduringMemories(found);
 }
 
-export function applyEnduringMemories(existingMemories, candidates, { maxMemories = 60, now = Date.now() } = {}) {
-  const next = Array.isArray(existingMemories) ? existingMemories.map((m) => ({ ...m })) : [];
-  const cleanList = filterEnduringMemories(candidates);
+export const MEMORY_TIERS = ['core', 'preference', 'situational'];
+export const DEFAULT_MAX_MEMORIES = 72;
+export const PROMPT_MAX_MEMORIES = 28;
+
+const CORE_MEMORY_RE = /^(?:user(?:'s)?\s+name\s+is\b)|(?:\b(?:studying|major|jurusan|works?\s+as|kerja\s+sebagai|is\s+from|lives?\s+in|tinggal\s+di|hometown|pronouns?|birthday|pet\b|cat\b|dog\b|sibling|brother|sister|family)\b)/i;
+const PREFERENCE_MEMORY_RE = /\b(?:likes?|loves?|enjoys?|favorite|favourite|hobi|hobby|hobbies|suka|favorit|prefers?|dislikes?|hates?|music|coffee|tea|matcha|game|anime|food|drink|playlist|jazz|lofi|lo-fi)\b/i;
+
+export function inferMemoryTier(text) {
+  const s = String(text || '').trim();
+  if (!s) return 'situational';
+  if (CORE_MEMORY_RE.test(s)) return 'core';
+  if (PREFERENCE_MEMORY_RE.test(s)) return 'preference';
+  return 'situational';
+}
+
+export function normalizeMemoryEntry(raw, idx = 0, now = Date.now()) {
+  if (!raw) return null;
+  const isObj = typeof raw === 'object';
+  const text = sanitizeMemoryText(isObj ? raw.text : raw);
+  if (!text) return null;
+  const tier = (isObj && MEMORY_TIERS.includes(raw.tier)) ? raw.tier : inferMemoryTier(text);
+  const entry = {
+    id: String((isObj && raw.id) ? raw.id : `mem_${now}_${idx}`),
+    text,
+    createdAt: (isObj && raw.createdAt) ? raw.createdAt : new Date(now).toISOString(),
+    tier,
+    pinned: Boolean(isObj && raw.pinned),
+  };
+  if (isObj && raw.updatedAt) entry.updatedAt = raw.updatedAt;
+  return entry;
+}
+
+/**
+ * 3-tier pin-protected eviction:
+ * 1. Never auto-evict `pinned === true` or `tier === 'core'` items.
+ * 2. Evict oldest unpinned `situational` items first.
+ * 3. Evict oldest unpinned `preference` items next.
+ */
+export function pruneMemoriesByTier(list, cap = DEFAULT_MAX_MEMORIES) {
+  const limit = Math.max(1, Number(cap) || DEFAULT_MAX_MEMORIES);
+  const out = Array.isArray(list)
+    ? list.map((m, i) => normalizeMemoryEntry(m, i)).filter(Boolean)
+    : [];
+  while (out.length > limit) {
+    const sitIdx = out.findIndex((m) => !m.pinned && m.tier === 'situational');
+    if (sitIdx >= 0) {
+      out.splice(sitIdx, 1);
+      continue;
+    }
+    const prefIdx = out.findIndex((m) => !m.pinned && m.tier === 'preference');
+    if (prefIdx >= 0) {
+      out.splice(prefIdx, 1);
+      continue;
+    }
+    // Only pinned and/or core memories remain — never auto-evict them
+    break;
+  }
+  return out;
+}
+
+export function applyEnduringMemories(
+  existingMemories,
+  candidates,
+  { maxMemories = DEFAULT_MAX_MEMORIES, now = Date.now(), defaultTier = null, defaultPinned = false } = {},
+) {
+  const next = Array.isArray(existingMemories)
+    ? existingMemories.map((m, i) => normalizeMemoryEntry(m, i, now)).filter(Boolean)
+    : [];
+  const rawList = Array.isArray(candidates) ? candidates : [candidates];
   const existingKeys = new Set(next.map((m) => normalizeMemoryKey(m.text)));
   const added = [];
   const updated = [];
 
-  for (let i = 0; i < cleanList.length; i++) {
-    const clean = cleanList[i];
+  for (let i = 0; i < rawList.length; i++) {
+    const rawItem = rawList[i];
+    const isObj = rawItem && typeof rawItem === 'object';
+    const rawText = isObj ? rawItem.text : rawItem;
+    const filtered = filterEnduringMemories([rawText]);
+    if (filtered.length === 0) continue;
+    const clean = filtered[0];
     const key = normalizeMemoryKey(clean);
     if (!key) continue;
+
+    const itemTier = (isObj && MEMORY_TIERS.includes(rawItem.tier))
+      ? rawItem.tier
+      : (MEMORY_TIERS.includes(defaultTier) ? defaultTier : inferMemoryTier(clean));
+    const itemPinned = isObj && typeof rawItem.pinned === 'boolean'
+      ? rawItem.pinned
+      : Boolean(defaultPinned);
 
     // Update existing User's name entry in-place rather than duplicating
     if (/^user(?:'s)?\s+name\s+is\s+/i.test(clean)) {
@@ -181,6 +259,7 @@ export function applyEnduringMemories(existingMemories, candidates, { maxMemorie
         next[idx] = {
           ...next[idx],
           text: clean,
+          tier: 'core',
           updatedAt: now + i,
         };
         existingKeys.add(key);
@@ -195,16 +274,14 @@ export function applyEnduringMemories(existingMemories, candidates, { maxMemorie
       id: `mem_${now}_${i}_${Math.random().toString(36).slice(2, 6)}`,
       text: clean,
       createdAt: now + i,
+      tier: itemTier,
+      pinned: itemPinned,
     };
     next.push(entry);
     added.push(entry);
   }
 
-  while (next.length > maxMemories) {
-    next.shift();
-  }
-
-  return { memories: next, added, updated };
+  return { memories: pruneMemoriesByTier(next, maxMemories), added, updated };
 }
 
 export function buildResetScopePlan({ scope = 'current', targets = {} } = {}) {
@@ -236,26 +313,31 @@ export function formatTimeAway(isoTimestamp, nowMs = Date.now()) {
   return `${diffDays} day${diffDays === 1 ? '' : 's'} ago`;
 }
 
-export function selectRelevantMemories(userText = '', limit = 40, memories = []) {
+export function selectRelevantMemories(userText = '', limit = PROMPT_MAX_MEMORIES, memories = []) {
   if (!Array.isArray(memories) || memories.length === 0) return [];
-  if (memories.length <= limit) return memories.slice(-limit);
+  const cap = Math.max(1, Number(limit) || PROMPT_MAX_MEMORIES);
+  const normalized = memories.map((m, i) => normalizeMemoryEntry(m, i)).filter(Boolean);
+  if (normalized.length <= cap) return normalized;
   const qTokens = new Set(
     String(userText || '')
       .toLowerCase()
       .split(/[^a-z0-9]+/)
       .filter((w) => w.length >= 3)
   );
-  const scored = memories.map((m, idx) => {
+  const scored = normalized.map((m, idx) => {
     const text = String(m?.text || '');
     const words = text.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 3);
     let score = 0;
+    if (m.pinned) score += 6;
+    if (m.tier === 'core') score += 4;
+    else if (m.tier === 'preference') score += 1;
     if (/user(?:'s)?\s+name\s+is/i.test(text)) score += 3;
     for (const w of words) {
       if (qTokens.has(w)) score += 2;
     }
-    score += (idx / Math.max(1, memories.length)) * 0.5;
+    score += (idx / Math.max(1, normalized.length)) * 0.5;
     return { m, score, idx };
   });
   scored.sort((a, b) => b.score - a.score || b.idx - a.idx);
-  return scored.slice(0, limit).map((s) => s.m);
+  return scored.slice(0, cap).map((s) => s.m);
 }

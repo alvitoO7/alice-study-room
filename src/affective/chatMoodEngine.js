@@ -5,6 +5,7 @@ import {
   resolveOutfitMeta,
   MODE_META,
   mapPlutchikToStandard,
+  buildCompactBioSummary,
 } from '../character/aliceCatalog.js';
 import {
   state,
@@ -22,6 +23,7 @@ import {
   moodToExpressionKey,
   translateAffectToDirectives,
 } from './affectiveEngine.js';
+import { resolveExpressiveStyle } from './expressionMapper.js';
 import { composeOfflineReply } from './offlineComposer.js';
 
 // =========================================================================
@@ -29,6 +31,17 @@ import { composeOfflineReply } from './offlineComposer.js';
 // =========================================================================
 
 const NEGATED_POSITIVE_RE = /\b(not|no|never|don't|dont|isn't|isnt|aren't|arent|nggak|gak|ga|tidak|bukan|kurang)\s+(?:\w+\s+){0,2}(happy|joy|joyful|excited|glad|great|awesome|good|seneng|senang|bahagia|seru|semangat)\b/i;
+const NEGATION_BEFORE_KEY_RE = /\b(?:not|no|zero|never|without|don't|dont|doesn't|doesnt|isn't|isnt|aren't|arent|hardly|barely|nggak|gak|ga|tidak|bukan|tanpa|kurang)\s+(?:\w+\s+){0,2}$/i;
+
+function isNegatedAt(str, idx) {
+  const before = str.slice(Math.max(0, idx - 32), idx);
+  return NEGATION_BEFORE_KEY_RE.test(before);
+}
+
+function hasUnnegated(re, str) {
+  const m = re.exec(str);
+  return Boolean(m && !isNegatedAt(str, m.index));
+}
 
 export function inferMood(text, expanded = true) {
   const raw = String(text || '');
@@ -40,25 +53,26 @@ export function inferMood(text, expanded = true) {
   }
 
   if (expanded) {
-    // Direct emotion name match (word-bounded)
+    // Direct emotion name match (word-bounded, negation-guarded)
     for (const e of PLUTCHIK_EXPRESSIONS) {
-      if (new RegExp(`\\b${e.key}\\b`, 'i').test(q)) return e.key;
+      const m = new RegExp(`\\b${e.key}\\b`, 'i').exec(q);
+      if (m && !isNegatedAt(q, m.index)) return e.key;
     }
-    // Intense & specific patterns (bilingual EN + ID, word-bounded)
-    if (/\b(furious|infuriat\w*|enrag\w*|hate you|shut up|wtf|unacceptable|livid|murka|ngamuk)\b|🤬/.test(q)) return 'rage';
-    if (/\b(angry|mad|pissed|unfair|jerk|rude|stupid|marah|kesel|kesal)\b|😡/.test(q)) return 'anger';
-    if (/\b(annoy\w*|ugh+|irritat\w*|bother\w*|stop poking|frustrat\w*|sigh\w*|bete|sebel|nyebelin)\b|😠/.test(q)) return 'annoyance';
-    if (/\b(terrif(?:y|i)\w*|horror|ghost\w*|monster\w*|scream\w*|nightmare\w*|behind you|horor|hantu|pocong|merinding)\b|😱/.test(q)) return 'terror';
-    if (/\b(scar(?:ed|y|ing)|afraid|creepy|panic\w*|freak(?:ing)? out|spooky|dark(?:ness)?|takut|serem|panik)\b|😨/.test(q)) return 'fear';
-    if (/\b(nervous|worried|anxious|uneasy|unsure|deadline\w*|stress\w*|stres|cemas|khawatir|grogi|overwhelm\w*|mentok|buntu)\b|😟/.test(q)) return 'apprehension';
-    if (/\b(devastat\w*|heartbreak\w*|heartbroken|passed away|funeral|sobbing|crying|patah hati|berduka|nangis)\b|😭/.test(q)) return 'grief';
-    if (/\b(sad|lonely|feeling down|so down|downcast|hurt|miss you|feeling blue|depress\w*|sedih|galau|kesepian|kangen)\b|😢/.test(q)) return 'sadness';
-    if (/\b(disappoint\w*|let down|failed|didn'?t make it|bummer|flopped|kecewa|gagal)\b|😞/.test(q)) return 'disappointment';
-    if (/\b(sorry|apologiz\w*|regret\w*|my fault|guilty|messed up|nyesel|menyesal|maaf)\b|😔/.test(q)) return 'remorse';
-    if (/\b(loath\w*|despise\w*|revolting|vile|abhor\w*|detest\w*|najis)\b/.test(q)) return 'loathing';
-    if (/\b(ew+|gross|disgust\w*|yuck\w*|nasty|rotten|pineapple on ramen|jijik|ilfeel|mual|jorok)\b|🤢|🤮/.test(q)) return 'disgust';
-    if (/\b(pathetic|whatever|ridiculous|eye ?roll\w*|smug|yeah right|excuses)\b/.test(q)) return 'contempt';
-    if (/\b(bored|boring|yawn\w*|nothing to do|so slow|dull|bosen|bosan|gabut)\b|😒/.test(q)) return 'boredom';
+    // Intense & specific patterns (bilingual EN + ID, word-bounded, negation-guarded)
+    if (hasUnnegated(/\b(furious|infuriat\w*|enrag\w*|hate you|shut up|wtf|unacceptable|livid|murka|ngamuk)\b|🤬/, q)) return 'rage';
+    if (hasUnnegated(/\b(angry|mad|pissed|unfair|jerk|rude|stupid|marah|kesel|kesal)\b|😡/, q)) return 'anger';
+    if (hasUnnegated(/\b(annoy\w*|ugh+|irritat\w*|bother\w*|stop poking|frustrat\w*|sigh\w*|bete|sebel|nyebelin)\b|😠/, q)) return 'annoyance';
+    if (hasUnnegated(/\b(terrif(?:y|i)\w*|horror|ghost\w*|monster\w*|scream\w*|nightmare\w*|behind you|horor|hantu|pocong|merinding)\b|😱/, q)) return 'terror';
+    if (hasUnnegated(/\b(scar(?:ed|y|ing)|afraid|creepy|panic\w*|freak(?:ing)? out|spooky|dark(?:ness)?|takut|serem|panik)\b|😨/, q)) return 'fear';
+    if (hasUnnegated(/\b(nervous|worried|anxious|uneasy|unsure|deadline\w*|stress\w*|stres|cemas|khawatir|grogi|overwhelm\w*|mentok|buntu)\b|😟/, q)) return 'apprehension';
+    if (hasUnnegated(/\b(devastat\w*|heartbreak\w*|heartbroken|passed away|funeral|sobbing|crying|patah hati|berduka|nangis)\b|😭/, q)) return 'grief';
+    if (hasUnnegated(/\b(sad|lonely|feeling down|so down|downcast|hurt|miss you|feeling blue|depress\w*|sedih|galau|kesepian|kangen)\b|😢/, q)) return 'sadness';
+    if (hasUnnegated(/\b(disappoint\w*|let down|failed|didn'?t make it|bummer|flopped|kecewa|gagal)\b|😞/, q)) return 'disappointment';
+    if (hasUnnegated(/\b(sorry|apologiz\w*|regret\w*|my fault|guilty|messed up|nyesel|menyesal|maaf)\b|😔/, q)) return 'remorse';
+    if (hasUnnegated(/\b(loath\w*|despise\w*|revolting|vile|abhor\w*|detest\w*|najis)\b/, q)) return 'loathing';
+    if (hasUnnegated(/\b(ew+|gross|disgust\w*|yuck\w*|nasty|rotten|pineapple on ramen|jijik|ilfeel|mual|jorok)\b|🤢|🤮/, q)) return 'disgust';
+    if (hasUnnegated(/\b(pathetic|whatever|ridiculous|eye ?roll\w*|smug|yeah right|excuses)\b/, q)) return 'contempt';
+    if (hasUnnegated(/\b(bored|boring|yawn\w*|nothing to do|so slow|dull|bosen|bosan|gabut)\b|😒/, q)) return 'boredom';
     if (/\b(aced|victory|dream come true|best day ever|ecstat\w*|lulus|juara)\b|\bwon\b(?!['’])|🎉|🥳/.test(q)) return 'ecstasy';
     if (/\b(love you|adore|sweetheart|you'?re the best|crush|sayang)\b|❤️|❤|😍|🥰/.test(q)) return 'love';
     if (/\b(admire\w*|proud of you|inspiring|role model|incredible work|respect|kagum|salut|bangga)\b/.test(q)) return 'admiration';
@@ -340,12 +354,24 @@ export function estimateTokenCount(text) {
   return Math.max(wordEst, charEst);
 }
 
+function formatBioCardBlock(bioCard) {
+  if (!bioCard || typeof bioCard !== 'object') return '';
+  const rows = [];
+  if (bioCard.backstory) rows.push(`Backstory: ${bioCard.backstory}`);
+  if (bioCard.studies_or_work) rows.push(`Studies/Work: ${bioCard.studies_or_work}`);
+  if (bioCard.quirks_and_hobbies) rows.push(`Quirks/Hobbies: ${bioCard.quirks_and_hobbies}`);
+  if (bioCard.current_life_arc) rows.push(`Current Life Arc: ${bioCard.current_life_arc}`);
+  return rows.length > 0 ? `\nCHARACTER BIO CARD:\n- ${rows.join('\n- ')}\n` : '';
+}
+
 /**
- * Builds the Full Cloud / >=7B JSON system prompt (character-agnostic, behavioral directives only).
+ * Builds the Full Cloud / >=7B JSON system prompt (Expression-First, Bio Card + Flexible Agency).
  */
 export function buildFullSystemPrompt({
   profile = getActiveCharacterProfile(),
   affective = state.affective,
+  vad = null,
+  intent = null,
   clockInfo = null,
   schedItem = null,
   mode = state.mode,
@@ -360,10 +386,24 @@ export function buildFullSystemPrompt({
 } = {}) {
   const name = profile?.name || 'Alice';
   const persona = profile?.personaPrompt || 'a warm, expressive study companion sitting at a cozy desk';
-  const directives = translateAffectToDirectives(affective, profile, { maxDirectives: 4 });
-  const moodGuidance = directives.length > 0
-    ? `\nEMOTIONAL & BEHAVIORAL GUIDANCE:\n- ${directives.join('\n- ')}\n`
+  const style = resolveExpressiveStyle({ affective, profile, vad, intent });
+  const allowedSet = new Set(Array.isArray(allowedExprKeys) ? allowedExprKeys : []);
+  const shortlist = style.poseShortlist.filter((k) => allowedSet.size === 0 || allowedSet.has(k));
+  const promptShortlist = shortlist.length >= 5
+    ? shortlist.slice(0, 8)
+    : (allowedExprKeys.slice(0, 8));
+
+  const directives = translateAffectToDirectives(affective, profile, { maxDirectives: 2 });
+  const guidanceLines = [
+    `Expressive Style — ${style.label}: ${style.directive}`,
+    ...style.deliveryCues,
+    ...directives,
+  ];
+  const uniqueGuidance = Array.from(new Set(guidanceLines)).slice(0, 4);
+  const moodGuidance = uniqueGuidance.length > 0
+    ? `\nEMOTIONAL & EXPRESSIVE GUIDANCE:\n- ${uniqueGuidance.join('\n- ')}\n`
     : '';
+  const bioSection = formatBioCardBlock(profile?.bioCard);
   const timeLine = clockInfo
     ? `\nCurrent local date & time: ${clockInfo.fullDateTime}${schedItem ? ` (Scheduled: ${schedItem.day} — ${schedItem.vibe})` : ''}.`
     : '';
@@ -375,20 +415,23 @@ export function buildFullSystemPrompt({
     ? `MEMORY RULE: Actively remember the user—whenever they share personal info not already saved (name/nickname, studies/major/work, hobbies/likes/dislikes, favorite food/drink/music/games, pets, projects/exams/deadlines, hometown/goals, or meaningful life updates), include 1-2 concise enduring third-person facts in "new_memories". NEVER log fleeting turn meta-notes (e.g. "user greeted Alice", "user asked a question"); return [] only for pure small-talk.`
     : `MEMORY RULE: Return "new_memories": [].`;
 
-  return `You are ${name}, ${persona}.${timeLine}${roomLine}${moodGuidance}${memorySection}${customSection}
-IMPORTANT EMOTIONAL RANGE RULE: Do NOT hover on "warm" or "serenity" or stay flatly polite. React authentically across all 37 expressions (5 Signature Desk Poses: warm, happy, cozy, thinking, excited + 32 Plutchik emotions). Reserve "love" ONLY for genuinely heartfelt, deeply affectionate, or tender romantic moments—use "warm", "happy", or "trust" for ordinary kindness or thanks.
+  return `You are ${name}, ${persona}.${bioSection}${timeLine}${roomLine}${moodGuidance}${memorySection}${customSection}
+CONVERSATIONAL AGENCY (ATTUNE + OPTIONAL SELF-PERSPECTIVE): Attune to the user's mood and point first; when natural (not forced every turn), share a brief personal thought, study-desk reaction, or genuine question from your own perspective.
+IMPORTANT EMOTIONAL RANGE RULE: Do NOT hover on "warm" or "serenity" or stay flatly polite. Pick the best-fitting expression from the contextual shortlist below (or another exact catalog key if a sudden beat calls for it). Reserve "love" ONLY for genuinely heartfelt, deeply affectionate, or tender romantic moments—use "warm", "happy", or "trust" for ordinary kindness or thanks.
 ${memoryRule}
 Output ONLY a single valid JSON object starting with { and ending with } (no markdown fences, no text before {). Optionally include "user_vad":{"valence":-1..1,"arousal":-1..1,"control":-1..1,"gew_tag":"word"} if the user used sarcasm or subtle subtext:
-{ "expression": one of (${allowedExprKeys.join(' | ')}), "reply": "2-3 concise, expressive natural sentences matching the chosen emotion.", "new_memories": [] }`;
+{ "expression": one of (${promptShortlist.join(' | ')}), "reply": "2-3 concise, expressive natural sentences matching the chosen emotion.", "new_memories": [] }`;
 }
 
 /**
  * Builds the Compact <= 180-token [tag] system prompt for 1B-3B local models:
- * Core character persona + Top 2 affective behavioral rules + Top 3 relevant memories.
+ * Core persona + <=60-char Bio summary + 1-line Expressive Style + Top 3 relevant/core memories + 5-8 pose shortlist.
  */
 export function buildCompactSystemPrompt({
   profile = getActiveCharacterProfile(),
   affective = state.affective,
+  vad = null,
+  intent = null,
   memories = state.memories,
   userText = '',
   customNote = '',
@@ -397,25 +440,46 @@ export function buildCompactSystemPrompt({
   const shortPersona = String(profile?.personaPrompt || 'warm expressive study desk companion')
     .replace(/\s+/g, ' ')
     .trim()
-    .slice(0, 95);
-  const topDirectives = translateAffectToDirectives(affective, profile, { maxDirectives: 2 })
-    .map((d) => d.slice(0, 92));
+    .slice(0, 72);
+  const bioSummary = buildCompactBioSummary(profile?.bioCard, 60);
+  const style = resolveExpressiveStyle({ affective, profile, vad, intent });
+  const shortlistTags = style.poseShortlist.slice(0, 6).map((k) => `[${k}]`).join(' ');
   const topMemories = selectRelevantMemories(userText, 3, memories)
-    .map((m) => String(m?.text || m || '').slice(0, 68))
+    .map((m) => String(m?.text || m || '').slice(0, 56))
     .filter(Boolean);
 
   const lines = [
     `You are ${name}, ${shortPersona}.`,
-    `Style: ${topDirectives.join(' ')}`,
   ];
+  if (bioSummary) {
+    lines.push(`Bio: ${bioSummary}.`);
+  }
+  lines.push(`Style: ${style.compactCue} ${(style.deliveryCues[0] || '').slice(0, 64)}`);
   if (topMemories.length > 0) {
     lines.push(`Facts: ${topMemories.join('; ')}.`);
   }
   if (customNote) {
-    lines.push(`Note: ${String(customNote).trim().slice(0, 72)}.`);
+    lines.push(`Note: ${String(customNote).trim().slice(0, 56)}.`);
   }
-  lines.push('Start reply with [emotion] (e.g. [joy], [cozy], [thinking], [annoyance], [sadness], [surprise], [trust], [optimism], [fear], [disgust]; reserve [love] for truly heartfelt/affectionate moments), then 1-2 natural sentences.');
-  return lines.join('\n');
+  lines.push(`Start with [emotion] (${shortlistTags}), then 1-2 natural sentences.`);
+
+  let prompt = lines.join('\n');
+  // Hard safety ceiling <= 180 tokens even if user supplies verbose customNote/facts
+  if (estimateTokenCount(prompt) > 180) {
+    const trimmed = lines.filter((l) => !l.startsWith('Note:'));
+    prompt = trimmed.join('\n');
+  }
+  if (estimateTokenCount(prompt) > 180 && topMemories.length > 1) {
+    const compactLines = [
+      `You are ${name}, ${shortPersona.slice(0, 52)}.`,
+      bioSummary ? `Bio: ${bioSummary.slice(0, 48)}.` : '',
+      `Style: ${style.compactCue}`,
+      `Facts: ${topMemories.slice(0, 2).join('; ')}.`,
+      `Start with [emotion] (${shortlistTags}), then 1-2 natural sentences.`,
+    ].filter(Boolean);
+    prompt = compactLines.join('\n');
+  }
+  return prompt;
 }
 
 function sanitizeUserVad(rawVad) {
@@ -549,16 +613,12 @@ export function parseChatReply(raw, userText, apiFailed = false, options = {}) {
   const profile = getActiveCharacterProfile();
   const vad = options.vad || analyzeUserAffect(userText);
   const workingAff = options.affective || createInitialAffectiveState(profile);
-  const directMood = inferMood(userText, true);
-
-  // Use exact inferred mood when there's a strong lexical hit; otherwise resolve via affective vector
-  const hasDirectSignal = vad.matchCount > 0 || directMood !== 'warm';
-  const exprOverride = hasDirectSignal ? directMood : null;
 
   const composed = composeOfflineReply({
     userText,
     vad,
     affective: workingAff,
+    profile,
     memories: state.memories,
     roomState: options.roomState || {
       mode: state.mode,
@@ -569,7 +629,7 @@ export function parseChatReply(raw, userText, apiFailed = false, options = {}) {
     now: options.now || new Date(),
     timeAwayText: formatTimeAway(state.lastVisitAt),
     recentOpeners: state.recentOfflineOpeners || [],
-    expressionOverride: exprOverride,
+    expressionOverride: null,
   });
 
   if (composed.openerUsed) {

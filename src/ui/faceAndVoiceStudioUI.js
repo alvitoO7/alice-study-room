@@ -43,6 +43,7 @@ import {
   renderOutfitPickerUI,
   closeOutfitCrudEditor,
 } from './characterStudioV2UI.js';
+import { renderBioCardUI } from './personaAndMemoryUI.js';
 
 let _exprUiRenderTimer = null;
 let pendingVoiceSlotKey = null;
@@ -491,6 +492,7 @@ export function updateCharacterIdentityUI() {
   if (memHeading) memHeading.textContent = `What ${name} Remembers`;
   if (chatInp) chatInp.placeholder = `Message ${name}... (*italic*, **bold**)`;
   renderCharacterSwitcherUI();
+  renderBioCardUI();
 }
 
 export function updateReferenceUI() {

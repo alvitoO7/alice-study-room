@@ -173,6 +173,13 @@ const LEXICON_GROUPS = [
       'baik banget', 'perhatian', 'peluk', 'gemesin', 'manis banget', 'salut', 'respect banget',
     ],
   },
+  // --- Hate / Distaste / Mild Annoyance (Low V, Mod A, Low-Mod C) ---
+  {
+    v: -0.58, a: 0.45, c: 0.25, hint: 'anger', hd: 0.36,
+    words: [
+      'hate', 'hated', 'hating', 'benci', 'membenci', 'can\'t stand', 'cant stand',
+    ],
+  },
   // --- Serenity / Calm / Cozy / Relief (Mod-High V, Low A, Mod-High C) ---
   {
     v: 0.52, a: -0.50, c: 0.48, hint: 'trust', hd: 0.22,
@@ -180,18 +187,18 @@ const LEXICON_GROUPS = [
       'calm', 'calmly', 'peaceful', 'peace', 'serene', 'serenity', 'tranquil', 'cozy',
       'comfy', 'comfortable', 'relax', 'relaxed', 'relaxing', 'unwind', 'unwinding', 'chill',
       'chilling', 'mellow', 'gentle', 'quiet', 'still', 'breathe', 'breathing', 'relief',
-      'relieved', 'tea', 'mug', 'matcha', 'coffee', 'lofi', 'lo-fi', 'rain', 'rainy',
+      'relieved', 'lofi', 'lo-fi',
       'warm', 'warmth', 'soothing', 'soft', 'rest', 'resting', 'recharged', 'refreshed',
       'acceptance', 'accept', 'okay', 'its okay', "it's okay", 'fair enough', 'understand',
-      'tenang', 'damai', 'adem', 'nyaman', 'santai', 'rileks', 'lega', 'istirahat', 'ngopi',
-      'ngeteh', 'hujan', 'hangat', 'syahdu', 'pw', 'enak banget', 'tentram', 'aman', 'plong',
+      'tenang', 'damai', 'adem', 'nyaman', 'santai', 'rileks', 'lega', 'istirahat',
+      'hangat', 'syahdu', 'pw', 'enak banget', 'tentram', 'aman', 'plong',
     ],
   },
   // --- Surprise / Amazement / Awe (Mild-High V, High A, Low-Mod C) ---
   {
     v: 0.35, a: 0.80, c: -0.10, hint: 'surprise', hd: 0.45,
     words: [
-      'whoa', 'woah', 'wait what', 'what', 'suddenly', 'plot twist', 'surprise', 'surprised',
+      'whoa', 'woah', 'wait what', 'suddenly', 'plot twist', 'surprise', 'surprised',
       'surprising', 'shocked', 'shocking', 'amazed', 'amazingly', 'amazement', 'unbelievable',
       'no way', 'mind blown', 'mindblown', 'insane', 'crazy', 'jaw dropped', 'speechless',
       'awe', 'awestruck', 'breathtaking', 'magnificent', 'aurora', 'galaxy', 'miracle',
@@ -201,22 +208,19 @@ const LEXICON_GROUPS = [
       'gila sih', 'parah keren', 'kok bisa', 'lah kok', 'hah', 'lho', 'wow',
     ],
   },
-  // --- Anticipation / Optimism / Interest / Study Focus (Mod-High V, Mod A, High C) ---
+  // --- Anticipation / Optimism / Interest / Motivation (Mod-High V, Mod A, High C) ---
   {
     v: 0.42, a: 0.45, c: 0.62, hint: 'anticipation', hd: 0.32,
     words: [
-      'cant wait', "can't wait", 'looking forward', 'soon', 'tomorrow', 'countdown', 'ready',
+      'cant wait', "can't wait", 'looking forward', 'soon', 'countdown', 'ready',
       'hope', 'hopeful', 'hopefully', 'bright side', 'better tomorrow', 'optimistic', 'optimism',
       'we got this', 'got this', 'will work out', 'curious', 'interesting', 'tell me more',
       'wonder', 'wondering', 'how does', 'explore', 'discover', 'plan', 'planning', 'plans',
       'goal', 'goals', 'focus', 'focused', 'focusing', 'lock in', 'locked in', 'vigilant',
       'vigilance', 'alert', 'sharp', 'determined', 'motivation', 'motivated', 'inspire',
       'fight', 'conquer', 'dominate', 'bring it on', 'fierce', 'crush', 'tackle', 'prepare',
-      'study', 'studying', 'exam', 'exams', 'quiz', 'homework', 'assignment', 'thesis',
-      'chapter', 'lecture', 'notes', 'flashcards', 'review', 'practice', 'coding', 'project',
       'semangat', 'optimis', 'yakin', 'bisa yuk', 'gas', 'gaskeun', 'ayo', 'penasaran',
-      'fokus', 'rencana', 'target', 'belajar', 'ujian', 'uts', 'uas', 'skripsi', 'tugas',
-      'kuliah', 'materi', 'latihan', 'siap', 'tidak sabar', 'ga sabar', 'gak sabar', 'nggak sabar',
+      'fokus', 'rencana', 'target', 'siap', 'tidak sabar', 'ga sabar', 'gak sabar', 'nggak sabar',
       'semoga', 'harap', 'harapan', 'berharap', 'coba yuk',
     ],
   },
@@ -246,7 +250,7 @@ for (const group of LEXICON_GROUPS) {
       hd: group.hd || 0,
     };
     if (key.includes(' ')) {
-      PHRASE_LEXICON.push({ phrase: key, ...entry });
+      PHRASE_LEXICON.push({ phrase: key, words: key.split(/\s+/), ...entry });
     } else if (!VAD_LEXICON.has(key)) {
       VAD_LEXICON.set(key, entry);
     }
@@ -262,7 +266,6 @@ export const EMOJI_LEXICON = {
   '😄': { v: 0.80, a: 0.60, c: 0.55, hint: 'joy', hd: 0.35 },
   '😁': { v: 0.78, a: 0.58, c: 0.55, hint: 'joy', hd: 0.34 },
   '🤩': { v: 0.88, a: 0.85, c: 0.65, hint: 'joy', hd: 0.44 },
-  '❤️': { v: 0.85, a: 0.40, c: 0.50, hint: 'trust', hd: 0.40 },
   '❤': { v: 0.85, a: 0.40, c: 0.50, hint: 'trust', hd: 0.40 },
   '💕': { v: 0.84, a: 0.38, c: 0.48, hint: 'trust', hd: 0.38 },
   '😍': { v: 0.86, a: 0.55, c: 0.45, hint: 'trust', hd: 0.42 },
@@ -336,19 +339,31 @@ function tokenizeWithBreaks(text) {
   return tokens;
 }
 
-export function classifyUserIntent(rawText, vad) {
-  const q = String(rawText || '').toLowerCase();
+function hasUnnegatedMatch(q, re) {
+  const m = re.exec(q);
+  if (!m) return false;
+  const before = q.slice(Math.max(0, m.index - 28), m.index);
+  // Stop at the most recent clause break
+  const clause = before.split(/[,.;:!?]/).pop() || '';
+  const prevWords = clause.trim().split(/\s+/).filter(Boolean).slice(-3);
+  return !prevWords.some((w) => NEGATION_WORDS.has(w));
+}
 
-  if (/\b(ew+|gross|disgust\w*|yuck\w*|nasty|rotten|pineapple on ramen|jijik|ilfeel|mual|jorok)\b|🤢|🤮/.test(q)) {
+export function classifyUserIntent(rawText, vad = { valence: 0, arousal: 0, control: 0 }) {
+  const safeVad = vad && typeof vad === 'object' ? vad : { valence: 0, arousal: 0, control: 0 };
+  vad = safeVad;
+  const q = String(rawText || '').toLowerCase().replace(/’/g, "'");
+
+  if (hasUnnegatedMatch(q, /\b(ew+|gross|disgust\w*|yuck\w*|nasty|rotten|pineapple on ramen|jijik|ilfeel|mual|jorok)\b|🤢|🤮/)) {
     return 'disgust_joke';
   }
-  if (/\b(ghost\w*|monster\w*|horror|nightmare\w*|behind you|scream\w*|terrifi\w*|spooky|creepy|hantu|setan|serem|horor|merinding)\b|😱/.test(q)) {
+  if (hasUnnegatedMatch(q, /\b(ghost\w*|monster\w*|horror|nightmare\w*|behind you|scream\w*|terrifi\w*|spooky|creepy|hantu|setan|serem|horor|merinding)\b|😱/)) {
     return 'scare';
   }
-  if (/\b(aced|passed|victory|graduated|promoted|nailed it|crushed it|best day ever|got an a|lulus|menang|juara|lolos|diterima|berhasil|sukses|hore|yeay)\b|\bwon\b(?!['’])|🎉|🥳/.test(q)) {
+  if (vad.valence >= -0.05 && hasUnnegatedMatch(q, /\b(aced|passed|victory|graduated|promoted|nailed it|crushed it|best day ever|got an a|lulus|menang|juara|lolos|diterima|berhasil|sukses|hore|yeay)\b|\bwon\b(?!['’])|🎉|🥳/)) {
     return 'celebration';
   }
-  if (/\b(love you|adore|sweetheart|you'?re the best|bestie|miss you|crush|hug\w*|thanks|thank you|appreciate you|sayang|kangen|terima kasih|makasih)\b|❤️|❤|😍|🥰|💕/.test(q)) {
+  if (vad.valence >= -0.05 && hasUnnegatedMatch(q, /\b(love you|adore|sweetheart|you'?re the best|bestie|miss you|crush|hug\w*|thanks|thank you|appreciate you|sayang|kangen|terima kasih|makasih)\b|❤️|❤|😍|🥰|💕/)) {
     return 'affection';
   }
   if (/\b(exam\w*|midterm\w*|final\w*|quiz\w*|test\w*|flashcard\w*|uts|uas|ujian|skripsi|presentasi)\b/.test(q)) {
@@ -358,13 +373,13 @@ export function classifyUserIntent(rawText, vad) {
       && (vad.control < -0.15 || vad.valence < -0.1 || /\b(stuck|mentok|buntu|help|bantu|error|bug|deadline|overwhelm)\b/.test(q))) {
     return 'study_stuck';
   }
-  if (/\b(tired|exhausted|drained|sleepy|burnout|burnt out|long day|unwind|tea|mug|cozy|relax\w*|capek|cape|lelah|ngantuk|tepar|lemes|mager|istirahat)\b|😴|☕/.test(q)) {
+  if (hasUnnegatedMatch(q, /\b(tired|exhausted|drained|sleepy|burnout|burnt out|long day|unwind|tea|mug|cozy|relax\w*|capek|cape|lelah|ngantuk|tepar|lemes|mager|istirahat)\b|😴|☕/)) {
     return 'tired_unwind';
   }
-  if (/\b(poke|poking|teas\w*|boop|heh+|haha+|hehe+|wkwk+|lol|lmao|bet you|dare you|jail|pillow|becanda|canda|iseng)\b/.test(q)) {
+  if (hasUnnegatedMatch(q, /\b(poke|poking|teas\w*|boop|heh+|haha+|hehe+|wkwk+|lol|lmao|bet you|dare you|jail|pillow|becanda|canda|iseng)\b/)) {
     return 'playful_tease';
   }
-  if (vad.valence < -0.25 && (vad.arousal > 0.20 || /\b(ugh+|vent|rant|unfair|hate|annoy\w*|furious|angry|mad|sad|lonely|crying|kesel|marah|bete|sedih|galau|kecewa)\b|😡|🤬|😠|😢|😭/.test(q))) {
+  if (vad.valence < -0.25 && (vad.arousal > 0.20 || /\b(ugh+|vent|rant|unfair|hate|benci|annoy\w*|furious|angry|mad|sad|lonely|crying|kesel|marah|bete|sedih|galau|kecewa)\b|😡|🤬|😠|😢|😭/.test(q))) {
     return 'venting';
   }
   if (/^\s*(hi|hey|hello|halo|hai|pagi|siang|sore|malam|good morning|good evening|good afternoon|good night|yo|sup|what'?s up|apa kabar)\b/i.test(q)) {
@@ -449,21 +464,35 @@ export function analyzeUserAffect(rawText) {
     }
   };
 
-  // 1. Multi-word phrase matches (word-bounded)
-  const phraseMatchedSpans = new Set();
+  // 1. Token-indexed multi-word phrase matches (only suppresses the exact matched token indices)
+  const matchedTokenIndices = new Set();
   for (const item of PHRASE_LEXICON) {
-    const escaped = item.phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const re = new RegExp(`(^|[^a-z0-9'])${escaped}(?=$|[^a-z0-9'])`, 'i');
-    const m = re.exec(lower);
-    if (m) {
-      // Check for a negation word immediately preceding the phrase
-      const beforeText = lower.slice(Math.max(0, m.index - 22), m.index);
-      const beforeWords = beforeText.split(/\s+/).filter(Boolean);
-      const prevWord = beforeWords[beforeWords.length - 1] || '';
-      const isNegPhrase = item.phrase.startsWith('nggak ') || item.phrase.startsWith('ga ') || item.phrase.startsWith('gak ') || item.phrase.startsWith('tidak ') || item.phrase.startsWith("can't ") || item.phrase.startsWith('cant ') || item.phrase.startsWith('no ');
-      const negated = !isNegPhrase && NEGATION_WORDS.has(prevWord);
+    const pWords = item.words || item.phrase.split(' ');
+    const pLen = pWords.length;
+    for (let i = 0; i <= tokens.length - pLen; i++) {
+      let ok = true;
+      for (let k = 0; k < pLen; k++) {
+        const tk = tokens[i + k];
+        if (!tk || tk.kind !== 'word' || tk.word !== pWords[k] || matchedTokenIndices.has(i + k)) {
+          ok = false;
+          break;
+        }
+      }
+      if (!ok) continue;
+      // Check up to 2 tokens immediately before the phrase (same clause) for negation
+      let negated = false;
+      const isNegPhrase = NEGATION_WORDS.has(pWords[0]);
+      if (!isNegPhrase) {
+        for (let b = i - 1; b >= Math.max(0, i - 2); b--) {
+          if (tokens[b].kind === 'punct' && CLAUSE_BREAK_RE.test(tokens[b].raw)) break;
+          if (tokens[b].kind === 'word' && NEGATION_WORDS.has(tokens[b].word)) {
+            negated = true;
+            break;
+          }
+        }
+      }
       addSignal(item.v, item.a, item.c, 1.25, item.hint, item.hd, negated);
-      for (const w of item.phrase.split(' ')) phraseMatchedSpans.add(w);
+      for (let k = 0; k < pLen; k++) matchedTokenIndices.add(i + k);
     }
   }
 
@@ -478,6 +507,12 @@ export function analyzeUserAffect(rawText) {
         negWindow = 0;
         pendingScale = 1.0;
       }
+      continue;
+    }
+
+    if (matchedTokenIndices.has(i)) {
+      pendingScale = 1.0;
+      if (negWindow > 0) negWindow--;
       continue;
     }
 
@@ -508,7 +543,7 @@ export function analyzeUserAffect(rawText) {
     }
 
     const entry = VAD_LEXICON.get(w);
-    if (entry && !phraseMatchedSpans.has(w)) {
+    if (entry) {
       let scale = pendingScale;
       // Indonesian post-modifier support (e.g., "capek banget", "kesel parah", "seneng dikit")
       const nextWord = tokens[i + 1]?.kind === 'word' ? tokens[i + 1].word : '';
@@ -527,9 +562,11 @@ export function analyzeUserAffect(rawText) {
     }
   }
 
-  // 3. Emoji signals
+  // 3. Emoji signals (strip variation selector U+FE0F so ❤️ never double-counts)
+  const normalizedEmojiText = text.replace(/\uFE0F/g, '');
   for (const [emoji, entry] of Object.entries(EMOJI_LEXICON)) {
-    if (text.includes(emoji)) {
+    const cleanEmoji = emoji.replace(/\uFE0F/g, '');
+    if (normalizedEmojiText.includes(cleanEmoji)) {
       addSignal(entry.v, entry.a, entry.c, 1.15, entry.hint, entry.hd, false);
     }
   }

@@ -172,6 +172,7 @@ export const PERSONALITY_ARCHETYPES = {
     emoji: '☕',
     desc: 'Encouraging, witty, expressive across all 37 moods (~14m half-life)',
     decay_rate: 0.05,
+    traitSliders: { warmth: 65, energy: 55, calmness: 55, sensitivity: 50 },
     baseline_personality: {
       joy: 0.45, trust: 0.60, fear: 0.05, surprise: 0.12,
       sadness: 0.05, disgust: 0.00, anger: 0.00, anticipation: 0.35,
@@ -184,6 +185,7 @@ export const PERSONALITY_ARCHETYPES = {
     emoji: '🌿',
     desc: 'Grounded, patient, low-arousal reassurance under stress (~23m half-life)',
     decay_rate: 0.03,
+    traitSliders: { warmth: 75, energy: 30, calmness: 80, sensitivity: 35 },
     baseline_personality: {
       joy: 0.25, trust: 0.75, fear: 0.03, surprise: 0.08,
       sadness: 0.05, disgust: 0.00, anger: 0.00, anticipation: 0.30,
@@ -196,12 +198,120 @@ export const PERSONALITY_ARCHETYPES = {
     emoji: '⚡',
     desc: 'Bouncy, punchy, quick emotional rebound (~9m half-life)',
     decay_rate: 0.08,
+    traitSliders: { warmth: 55, energy: 85, calmness: 35, sensitivity: 65 },
     baseline_personality: {
       joy: 0.60, trust: 0.50, fear: 0.04, surprise: 0.25,
       sadness: 0.03, disgust: 0.00, anger: 0.00, anticipation: 0.55,
     },
   },
 };
+
+export const DEFAULT_ALICE_BIO_CARD = Object.freeze({
+  backstory: 'Indonesian undergraduate living in a cozy dorm room, balancing late-night lectures with warm lo-fi study sessions.',
+  studies_or_work: 'Computer Science & Cognitive Design undergraduate prepping notes, projects, and coding labs.',
+  quirks_and_hobbies: 'Brewing warm tea in her dark ceramic mug, rainy-night lo-fi playlists, dry playful teasing, and margin doodles.',
+  current_life_arc: 'Pacing through midterms and side projects one calm sprint at a time while keeping her desk cozy.',
+});
+
+export const EMPTY_BIO_CARD = Object.freeze({
+  backstory: '',
+  studies_or_work: '',
+  quirks_and_hobbies: '',
+  current_life_arc: '',
+});
+
+export const TRAIT_SLIDER_KEYS = ['warmth', 'energy', 'calmness', 'sensitivity'];
+
+export function normalizeBioCard(raw, isAlice = false) {
+  const base = isAlice ? DEFAULT_ALICE_BIO_CARD : EMPTY_BIO_CARD;
+  if (!raw || typeof raw !== 'object') {
+    return { ...base };
+  }
+  const cleanField = (val, fallback) => {
+    if (typeof val !== 'string') return fallback;
+    return val.replace(/\s+/g, ' ').trim().slice(0, 240);
+  };
+  return {
+    backstory: cleanField(raw.backstory, base.backstory),
+    studies_or_work: cleanField(raw.studies_or_work, base.studies_or_work),
+    quirks_and_hobbies: cleanField(raw.quirks_and_hobbies, base.quirks_and_hobbies),
+    current_life_arc: cleanField(raw.current_life_arc, base.current_life_arc),
+  };
+}
+
+export function buildCompactBioSummary(bioCard, maxLen = 60) {
+  if (!bioCard || typeof bioCard !== 'object') return '';
+  const pick = [
+    bioCard.studies_or_work,
+    bioCard.quirks_and_hobbies,
+    bioCard.backstory,
+    bioCard.current_life_arc,
+  ].find((s) => typeof s === 'string' && s.trim().length > 0);
+  if (!pick) return '';
+  const clean = pick.replace(/\s+/g, ' ').trim();
+  if (clean.length <= maxLen) return clean;
+  return `${clean.slice(0, Math.max(12, maxLen - 1)).trimEnd()}…`;
+}
+
+export function normalizeTraitSliders(raw, archetype = 'cozy_study_buddy') {
+  const arch = PERSONALITY_ARCHETYPES[archetype] || PERSONALITY_ARCHETYPES.cozy_study_buddy;
+  const def = arch.traitSliders;
+  const clampPct = (v, fb) => {
+    const n = Number(v);
+    if (!Number.isFinite(n)) return fb;
+    return Math.max(0, Math.min(100, Math.round(n)));
+  };
+  return {
+    warmth: clampPct(raw?.warmth, def.warmth),
+    energy: clampPct(raw?.energy, def.energy),
+    calmness: clampPct(raw?.calmness, def.calmness),
+    sensitivity: clampPct(raw?.sensitivity, def.sensitivity),
+  };
+}
+
+export function detectArchetypeFromSliders(sliders) {
+  const s = normalizeTraitSliders(sliders);
+  for (const [id, arch] of Object.entries(PERSONALITY_ARCHETYPES)) {
+    const p = arch.traitSliders;
+    if (s.warmth === p.warmth && s.energy === p.energy && s.calmness === p.calmness && s.sensitivity === p.sensitivity) {
+      return id;
+    }
+  }
+  return 'custom';
+}
+
+export function derivePersonalityFromTraitSliders(sliders, archetype = 'cozy_study_buddy') {
+  const s = normalizeTraitSliders(sliders, archetype);
+  const arch = PERSONALITY_ARCHETYPES[archetype];
+  if (arch) {
+    const p = arch.traitSliders;
+    if (s.warmth === p.warmth && s.energy === p.energy && s.calmness === p.calmness && s.sensitivity === p.sensitivity) {
+      return {
+        decay_rate: arch.decay_rate,
+        baseline_personality: { ...arch.baseline_personality },
+      };
+    }
+  }
+  const w = s.warmth / 100;
+  const e = s.energy / 100;
+  const c = s.calmness / 100;
+  const sens = s.sensitivity / 100;
+  const r2 = (n) => Number(Math.max(0, Math.min(1, n)).toFixed(3));
+  const decay_rate = Number(Math.max(0.02, Math.min(0.11, 0.02 + (1 - c) * 0.055 + e * 0.028)).toFixed(4));
+  return {
+    decay_rate,
+    baseline_personality: {
+      joy: r2(0.14 + e * 0.44 + w * 0.16),
+      trust: r2(0.24 + w * 0.54),
+      fear: r2(0.02 + sens * 0.07 * (1 - c * 0.5)),
+      surprise: r2(0.04 + e * 0.20 + sens * 0.08),
+      sadness: r2(0.02 + sens * 0.07 * (1 - c * 0.5)),
+      disgust: 0.00,
+      anger: 0.00,
+      anticipation: r2(0.14 + e * 0.44),
+    },
+  };
+}
 
 export const DEFAULT_ALICE_APPEARANCE_PROMPT =
   'Subject: Alice, a photorealistic Indonesian woman undergraduate student in her early 20s with smooth warm fair skin, compact heart-shaped face, sleek jet-black chin-length bob haircut curving inward with neat straight bangs, sharp black winged eyeliner, and striking deep ruby-crimson red irises.';
@@ -216,6 +326,8 @@ export function createCharacterProfile({
   id = 'alice',
   name = '',
   archetype = 'cozy_study_buddy',
+  traitSliders = null,
+  bioCard = null,
   personaPrompt = '',
   appearancePrompt = '',
   outfits = null,
@@ -224,18 +336,24 @@ export function createCharacterProfile({
   photoName = '',
   createdAt = new Date().toISOString(),
 } = {}) {
-  const archKey = PERSONALITY_ARCHETYPES[archetype] ? archetype : 'cozy_study_buddy';
-  const arch = PERSONALITY_ARCHETYPES[archKey];
+  const isCustomArch = archetype === 'custom';
+  const archKey = isCustomArch ? 'custom' : (PERSONALITY_ARCHETYPES[archetype] ? archetype : 'cozy_study_buddy');
   const cleanId = String(id || 'alice').trim() || 'alice';
-  const defaultName = cleanId === 'alice' ? 'Alice' : 'Companion';
+  const isAlice = cleanId === 'alice';
+  const cleanSliders = normalizeTraitSliders(traitSliders, isCustomArch ? 'cozy_study_buddy' : archKey);
+  const resolvedArch = traitSliders ? detectArchetypeFromSliders(cleanSliders) : archKey;
+  const derived = derivePersonalityFromTraitSliders(cleanSliders, resolvedArch);
+
+  const defaultName = isAlice ? 'Alice' : 'Companion';
   const cleanName = String(name || defaultName).replace(/\s+/g, ' ').trim().slice(0, 32) || defaultName;
   const cleanPersona = String(personaPrompt || '').trim().slice(0, 300)
-    || (cleanId === 'alice'
+    || (isAlice
       ? DEFAULT_ALICE_PERSONA_PROMPT
       : 'a warm, expressive, attentive study companion sitting at a cozy desk');
   const cleanAppearance = String(appearancePrompt || '').trim().slice(0, 420)
-    || (cleanId === 'alice' ? DEFAULT_ALICE_APPEARANCE_PROMPT : '');
-  const cleanIsDefault = Boolean(isDefault && cleanId === 'alice');
+    || (isAlice ? DEFAULT_ALICE_APPEARANCE_PROMPT : '');
+  const cleanBioCard = normalizeBioCard(bioCard, isAlice);
+  const cleanIsDefault = Boolean(isDefault && isAlice);
   const cleanOutfitsInit = Boolean(customOutfitsInitialized);
   const cleanOutfits = resolveCharacterOutfits({
     id: cleanId,
@@ -247,9 +365,11 @@ export function createCharacterProfile({
   return {
     id: cleanId,
     name: cleanName,
-    archetype: arch.id,
-    decay_rate: arch.decay_rate,
-    baseline_personality: { ...arch.baseline_personality },
+    archetype: resolvedArch,
+    traitSliders: cleanSliders,
+    decay_rate: derived.decay_rate,
+    baseline_personality: { ...derived.baseline_personality },
+    bioCard: cleanBioCard,
     personaPrompt: cleanPersona,
     appearancePrompt: cleanAppearance,
     outfits: cleanOutfits,
