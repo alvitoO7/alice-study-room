@@ -274,6 +274,15 @@
   3. **WebAudio `ConvolverNode` + Audio-Rate `BiquadFilter` Starves Legacy CPUs:** On the 2017 Galaxy A5 (`Exynos 7880`), running a `0.85s` stereo FFT `ConvolverNode` alongside an `OscillatorNode` modulating `rainFilter.frequency` at audio-rate (`48,000` coefficient recalcs/sec) caused audio underrun crackling when Rain turned on; bypassing both in `Lite` mode eliminated crackling completely and even lifted frame smoothness.
 - **The Rule:** Never hardcode telemetry numbers (always measure `displayEwmaMs` separately from closed-loop watchdog state), recognize `rAF` divisors (`40 Hz → 20 FPS`, `60 Hz → 30 FPS`), and strip `ConvolverNode` + audio-rate filter modulation in `Lite` mode for legacy CPUs.
 
+### 4.17 Gemini 4 / 3.x Thinking-Token `MAX_TOKENS` Starvation & Precompiled `tailwind.css` Arbitrary Classes
+- **How you hit it:** During Milestone `5a` (`v2.10.0-beta.2`), two subtle platform traps surfaced:
+  1. **Thinking Tokens Eat `maxOutputTokens`:** On `gemini-4-*` (`gemini-4-hydrogen`, etc.) and thinking-level `gemini-3.*` models (`gemini-3.8-flash`, `gemini-3.5-flash-lite`), internal reasoning tokens count against `maxOutputTokens`. With a `600`-token chat cap and default `HIGH` thinking, the model spent all `600` tokens on `thought: true` parts and returned `finishReason: 'MAX_TOKENS'` with zero reply text—silently triggering `"Offline reply"`.
+  2. **Uncompiled Tailwind Arbitrary Classes:** Adding `max-w-[330px]` to `public/index.html` worked only if Tailwind CDN ran, because our offline `public/vendor/tailwind.css` is precompiled and did not contain `.max-w-[330px]`.
+- **The Rule:**
+  1. For `isGeminiThinkingLevelModel(model)`, always set `thinkingConfig: { thinkingLevel: 'LOW' }` (never `'MINIMAL'` or deprecated `thinkingBudget`, which return `400`), enforce `maxOutputTokens >= 8192` (`4096` for vision describe), strip `responseSchema` *before* `thinkingConfig` on `400`, and strip `thinkingConfig` when falling back to `gemini-2.5-*`.
+  2. Always place custom sizing rules (like `#plutchik-svg { max-width: 330px; }`) in `public/styles/app.css` unless verified in `public/vendor/tailwind.css`.
+
+
 
 
 

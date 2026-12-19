@@ -127,19 +127,19 @@
 
 ---
 
-## Milestone 5a (`v2.10.0`) — `feat/character-studio-v2` *(Beat 0 Locked · Next Up)*
+## Milestone 5a (`v2.10.0` / `vc39`) — `feat/character-studio-v2` *(Completed & merged to `main`, tagged `v2.10.0`)*
 
-- [ ] **[P0 - Step 0 Hygiene] Split `settingsAndBackupBindings.js` & Decouple Fresh-Clone `npm test`:**
+- [x] **[P0 - Step 0 Hygiene] Split `settingsAndBackupBindings.js` & Decouple Fresh-Clone `npm test`:**
   - Extract Portrait Pack Bridge & AI/Image Provider bindings (`~548` lines) from `src/ui/settingsAndBackupBindings.js` (`1,175` → `< 700` lines) into `src/ui/packAndAiBindings.js`, and keep `modalsAndChatUI.js` (`1,089` lines) untouched by placing new Studio v2 UI in `faceAndVoiceStudioUI.js` or a dedicated `src/ui/characterStudioV2UI.js`.
   - Lazy-load `dist/*.html` & `dist/*.apk` in `tests/evaluation.test.mjs` (decoupling Test `35`'s doc-sync assertions from APK presence) so `npm test` runs cleanly on a fresh clone (`t.skip` only on missing `dist/*` checks), paired with `"test:release": "STRICT_DIST_TESTS=1 node --test tests/evaluation.test.mjs"` enforcing `0 failed, 0 skipped` on Coding Session handoffs.
-- [ ] **[P1 - Wardrobe Schema & Vision] Custom Outfit Profiles (`outfits[]` With `palette`) & First-Upload Vision Auto-Describe:**
+- [x] **[P1 - Wardrobe Schema & Vision] Custom Outfit Profiles (`outfits[]` With `palette`) & First-Upload Vision Auto-Describe:**
   - Define per-character `outfits[]` schema (`id`, `short`, `name`, `prompt`, `chromaKey`, `palette: [primaryHex, accentHex]`, `builtIn`) inside `characterProfile` (`resolveCharacterOutfits` / `resolveOutfitMeta` across studio, selfie bar, pack export scope, backups, and chat context). Default Alice preserves exact `red`/`cream`/`denim`/`green` 148-WebP offline parity; custom companions get isolated outfits (zero Alice sweater leakage) with `Saved API Profiles`-style CRUD.
   - *Dependency & Combinatorial Guardrails:* Stabilize `outfits[]` before rendering outfit swatches; custom outfits use **on-demand single-pose generation** or explicit `Quick Starter (5)` (never auto-queueing `37 × N` billed calls).
   - Optional 1-shot vision auto-describe on first custom photo upload (gracefully skipped offline) to preserve headwear/accessories (hijab, glasses, hats) in `appearancePrompt` and lock the photo's own clothing as default **Outfit 1** (auto-selecting `#FF00FF` magenta key if clothing is green).
-- [ ] **[P1 - Cutout & Prompt Quality] Chroma-Key Quartile/Island Upgrade & Tier-Proportional Pose Restraint:**
+- [x] **[P1 - Cutout & Prompt Quality] Chroma-Key Quartile/Island Upgrade & Tier-Proportional Pose Restraint:**
   - Upgrade `processPortraitCutout()` with border median/quartile chroma estimation + connected-component enclosed-loop `#00FF00`/`#FF00FF` pocket removal (clearing arm-waist/hair gaps without eroding green irises, jewelry, or interior clothing details) + pass-through preservation for already-transparent PNG/WebP uploads (`1:1` shoulder landmarks still normalized).
   - Add reference-background ignore instructions + calm arms-down facial-first prompts for Mild/Primary moods so poses don't jump theatrically between turns. *Cost Guardrail:* Validate live prompt/cutout changes on **1 single pose (`✨ Paint AI`)** or free Canvas first.
-- [ ] **[P1 - Offline Assets & Creator Kit] Manual Multi-File Expression Pack Uploads & Starter Prompt Kit Export:**
+- [x] **[P1 - Offline Assets & Creator Kit] Manual Multi-File Expression Pack Uploads & Starter Prompt Kit Export:**
   - Add multi-file image pack upload in `Character → Appearance & Poses` auto-matching filenames/aliases (`happy.png`, `01_warm.webp`, etc.) to the 37 emotion keys for the active `outfit` (`IndexedDB` persisted across reloads), paired with a 1-tap **Starter Prompt Kit** export (`PROMPT_GUIDE.txt` + `pack-template.json` + Alice default `reference.jpg` via `.zip`/`data:` + clipboard bridge).
 
 > **Locked Beat 0 Exit Criteria:** (1) All ES modules acyclic & `< 1,090` lines (`settingsAndBackupBindings.js` `< 700`); fresh-clone `npm test` green & `npm run test:release` `100%` (`0` skipped). (2) Custom companions have isolated `outfits[]` CRUD + optional vision Outfit-1/headgear lock while Alice's 148 prebuilt WebPs stay instant offline. (3) Border-quartile + enclosed-loop cutout passes synthetic pixel tests (uneven border, arm loop, protected green iris) & calm Mild/Primary pose check. (4) Multi-file pack upload & Starter Prompt Kit work offline across reloads.

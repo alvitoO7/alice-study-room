@@ -1,6 +1,6 @@
 # Human QA & Problem-Retraced Testing Guide (`docs/QA_TESTING_GUIDE.md`)
 
-> **Purpose:** Your hands-on **Human Testing Handbook** built directly from every real-device bug report across `v2.6.2` → `v2.9.3`. Every test below (`HT-01` – `HT-19`) maps a real problem you previously hit to the exact **step-by-step action** and **Pass/Fail check** on your Android phone and PC.
+> **Purpose:** Your hands-on **Human Testing Handbook** built directly from every real-device bug report across `v2.6.2` → `v2.10.0`. Every test below (`HT-01` – `HT-20`) maps a real problem you previously hit to the exact **step-by-step action** and **Pass/Fail check** on your Android phone and PC.
 > See [`PLAYBOOK.md`](./PLAYBOOK.md) for Beat 0–5 workflow, [`AUDIT_GUIDE.md`](./AUDIT_GUIDE.md) for read-only audits, and [`DEVELOPER_FIELD_GUIDE.md`](./DEVELOPER_FIELD_GUIDE.md) for engineering lessons.
 
 ---
@@ -10,12 +10,11 @@
 | Release Type | Time | Run These Tests |
 | :--- | :---: | :--- |
 | **Tiny Hotfix / Targeted Fix** | ~2–3 min | `HT-01`, `HT-02`, `HT-03`, `HT-04` + the specific `HT-##` for the changed area |
-| **Milestone Release Candidate (e.g. `v2.9.3`)** | ~8–10 min | Full pass **`HT-01` → `HT-19`** across Android APK + Desktop `.html` / Canvas |
-| **Milestone 4c (`v2.9.2-beta`) Primary Focus** | ~4–5 min | `HT-01`, `HT-03`, **`HT-05`**, **`HT-08`**, **`HT-09`**, **`HT-10`**, **`HT-18`** |
-| **Milestone 4d (`v2.9.3-beta`) Primary Focus** | ~4–5 min | `HT-01`, **`HT-11`**, **`HT-12`**, **`HT-17`** (Export Pack), **`HT-19`** |
+| **Milestone Release Candidate (e.g. `v2.10.0`)** | ~8–10 min | Full pass **`HT-01` → `HT-20`** across Android APK + Desktop `.html` / Canvas |
+| **Milestone 5a (`v2.10.0`) Primary Focus** | ~4–5 min | `HT-01`, **`HT-20`** |
 
 > **Why Human Testing Still Matters (3-Layer Pyramid):**
-> - **Layer 1 (`npm test`, `63+` tests):** Proves logic, migrations, API fallbacks, LRU/shader math, `< 1,200`-line & acyclic-graph caps, and bundle contents.
+> - **Layer 1 (`npm test`, `75+` tests):** Proves logic, migrations, API fallbacks, LRU/shader math, `< 1,200`-line & acyclic-graph caps, and bundle contents.
 > - **Layer 2 (Headless Chrome WebGL CDP across `390×844` / `844×390` / `1440×900`):** Proves real boot, CSS loading, zero console/AudioContext errors, and bounding-box geometry.
 > - **Layer 3 (This Guide — Real Phone + PC):** The **only** layer that catches real Android WebView RAM/thermals, soft-keyboard bounce, `backdrop-filter` flicker, touch ghost-clicks, speaker vs. headphone acoustics, smooth feel, and UX clutter.
 
@@ -178,6 +177,14 @@
   3. **Desktop `Auto` Step-Down:** On an integrated-GPU laptop with `Auto` ON, keep the room busy (orbit) for ~10s while watching the resolved tier.
   4. **Export Lock & Steam:** Double-tap **⬇ Export Pack**, then compare the idle mug steam with a mug tap.
 - **Pass Criteria:** `Lite` glass panels are opaque (no blur), there are no shadows, and both visuals and audio stay smooth and crackle-free with Rain ON. Idle HUD shows a **measured** FPS (≈ `30`, or an `rAF` divisor such as `20` on a `40 Hz` panel) and wakes to full FPS instantly on input. Desktop `Auto` steps down to `Balanced` once under sustained `< 48 FPS` and never ping-pongs back. Export shows `⏳ Exporting...` and fires only once. Idle steam is delicate wisps; a tap produces a lush puff.
+
+#### `HT-20` — Character Studio v2 (`outfits[]` CRUD, Unified `⬆ Import Pack`, `gemini-4-hydrogen` Online Chat & Overlap-Free Plutchik Wheel)
+- **Originating Bug Reports (`v2.10.0-beta` – `beta.3`):** Pre-update custom companion portraits disappeared; external `DEFLATE` `.zip` packs hung or missed `#00FF00` cutout; `gemini-4-hydrogen` hit `MAX_TOKENS` thinking-token starvation and fell back to `"Offline reply"`; Plutchik wheel labels/dyads overlapped and `max-w-[330px]` was missing from precompiled `tailwind.css`. *(Automated guards: Tests 64–75)*
+- **How to Test:**
+  1. **Wardrobe & Orphan Recovery:** Open **Character**, confirm new custom companions start with `Signature` + 4 editable/deletable classics (`Red Turtleneck`, `Cream Cardigan`, `Denim Jacket`, `Green Sweater`), and pre-update custom companions auto-recover saved portraits.
+  2. **Unified `Portrait Packs` Hub:** Tap `⬆ Import Pack` inside **Portrait Packs** and import both a `DEFLATE` `.zip` pack (e.g. `#00FF00` green-screen PNGs under `portraits/orange/*.png`) and loose pose images; confirm `#00FF00` keys out cleanly and `Orange Outer` auto-activates.
+  3. **`gemini-4-hydrogen` Chat & Plutchik Wheel:** Send a chat message with `gemini-4-hydrogen` (verify online reply, not Offline fallback), then open **Character → Appearance & Poses** on Portrait + Desktop to verify zero overlapping text/dyads (`<= 330px` on PC) and crisp taps on `Aggressiveness` + `Admiration`.
+- **Pass Criteria:** Custom outfits persist cleanly, `.zip` and loose pose imports both succeed with chroma cutout, `gemini-4-hydrogen` replies online cleanly, and all 32 Plutchik labels/dyads render without overlap.
 
 ---
 
