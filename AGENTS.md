@@ -8,7 +8,7 @@ Before creating a branch **and** again before merging or running final `npm test
 git fetch origin && git checkout main && git pull --ff-only origin main
 ```
 Never branch off a stale local `main`. Never trust another agent's self-reported `exit 0` summary alone—inspect real `git diff`, branch ancestry (`git log --graph`), and live `npm test` output.
-- **Zero-Copy-Paste Handoffs:** Coding sessions must record their concise Beat 2/3 summary (`npm test` count, line-count max, key changes, CDP checks) directly inside the **branch commit message body** (or a **Draft PR** via `gh pr create --draft`) and push the branch to `origin`, so the Advisor session can inspect everything via `git fetch` / `gh pr view` without the human copy-pasting chat logs. The Gemini Web Advisor Session now has live **GitHub MCP** access to inspect branches, commits, diffs, and PRs directly—so Antigravity only needs to push branches/Draft PRs to `origin` (no chat log copy-pasting or manual repo `.zip` uploads needed).
+- **Zero-Copy-Paste Handoffs:** Coding sessions must record BOTH their concise Beat 2/3 summary (`npm test` count, line-count max, key changes, CDP checks) **and the 3–6 atomic Human QA Checklist steps** directly inside the **branch commit message body** (or a **Draft PR** via `gh pr create --draft`) and push the branch to `origin`, so the Advisor session can inspect everything via `git fetch` / `gh pr view` without the human copy-pasting chat logs or QA lists. The Gemini Web Advisor Session now has live **GitHub MCP** access to inspect branches, commits, diffs, and PRs directly—so Antigravity only needs to push branches/Draft PRs to `origin` (no chat log copy-pasting or manual repo `.zip` uploads needed).
 
 ## 2. Single-Writer Lane Matrix
 
@@ -42,4 +42,3 @@ Never branch off a stale local `main`. Never trust another agent's self-reported
   - **`[qa]` / `[bug]`:** Diagnose root causes, triage `NOW` vs. `LATER`, and prepare a Stabilization `/goal` prompt (or Beat 4 Merge if clean).
   - **`[audit]`:** Read-only 6-Pillar Health Audit ([`docs/AUDIT_GUIDE.md`](./docs/AUDIT_GUIDE.md))—zero code/scope edits.
 - **Smaller-Model Chat Report Contract:** Coding prompts must end with a tail-anchored **Final Chat Output Contract** requiring the Coding Session to print a concise 5-bullet engineering result summary + **3–6 atomic human QA steps** (proportional to changed surfaces, 1 clear check per area — not only in the Git commit body).
-
