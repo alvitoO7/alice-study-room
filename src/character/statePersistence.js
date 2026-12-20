@@ -776,6 +776,8 @@ export function resetActiveCharacterMoodToBaseline(nowUnix = Math.floor(Date.now
   state.affective = {
     user_perception: { valence: 0, arousal: 0, control: 0, detected_gew_tag: 'neutral', intent: 'general_chat', source: 'reset' },
     ai_internal_mood: { ...getBaselineForProfile(prof) },
+    last_expression: '',
+    last_turn_hints: {},
     last_updated_unix: nowUnix,
   };
   if (state.characters[prof.id]) state.characters[prof.id].affective = state.affective;

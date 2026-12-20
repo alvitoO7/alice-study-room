@@ -73,6 +73,29 @@ export function getBaselineForProfile(profile) {
   return out;
 }
 
+export const EXTREME_KEY_STEP_DOWN = Object.freeze({
+  grief: 'sadness',
+  terror: 'apprehension',
+  rage: 'annoyance',
+  loathing: 'disappointment',
+});
+
+const ACUTE_DECAY_AXES = new Set(['sadness', 'anger', 'fear', 'disgust', 'surprise']);
+const ACUTE_NEGATIVE_AXES = new Set(['sadness', 'anger', 'fear', 'disgust']);
+const TOPIC_SHIFT_INTENTS = new Set(['exam_prep', 'study_stuck', 'tired_unwind', 'greeting', 'celebration']);
+
+function sanitizeTurnHints(rawHints) {
+  const out = {};
+  if (!rawHints || typeof rawHints !== 'object') return out;
+  for (const axis of PLUTCHIK_AXES) {
+    const val = Number(rawHints[axis]);
+    if (Number.isFinite(val) && val > 0) {
+      out[axis] = Number(clamp01(val).toFixed(3));
+    }
+  }
+  return out;
+}
+
 export function createInitialAffectiveState(profile = null, nowUnix = Math.floor(Date.now() / 1000)) {
   const base = getBaselineForProfile(profile);
   return {
@@ -85,6 +108,8 @@ export function createInitialAffectiveState(profile = null, nowUnix = Math.floor
       source: 'local_vad',
     },
     ai_internal_mood: { ...base },
+    last_expression: '',
+    last_turn_hints: {},
     last_updated_unix: nowUnix,
   };
 }
@@ -98,6 +123,7 @@ export function normalizeAffectiveState(raw, profile = null, nowUnix = Math.floo
     mood[axis] = clamp01(raw.ai_internal_mood?.[axis] ?? init.ai_internal_mood[axis]);
   }
   const up = raw.user_perception || {};
+  const rawLastExpr = typeof raw.last_expression === 'string' ? raw.last_expression.trim() : '';
   return {
     user_perception: {
       valence: Number(clampSigned(up.valence ?? 0).toFixed(3)),
@@ -108,6 +134,8 @@ export function normalizeAffectiveState(raw, profile = null, nowUnix = Math.floo
       source: String(up.source || 'local_vad').slice(0, 24),
     },
     ai_internal_mood: mood,
+    last_expression: rawLastExpr && EXPRESSION_MAP[rawLastExpr] ? rawLastExpr : '',
+    last_turn_hints: sanitizeTurnHints(raw.last_turn_hints),
     last_updated_unix: Number.isFinite(Number(raw.last_updated_unix)) ? Number(raw.last_updated_unix) : nowUnix,
   };
 }
@@ -141,15 +169,81 @@ export function applySymmetricOppositeDampening(mood) {
   return mood;
 }
 
+function getReinforcedAxesFromTurn(vad, hints = {}) {
+  const reinforced = new Set();
+  if (hints && typeof hints === 'object') {
+    for (const [axis, delta] of Object.entries(hints)) {
+      if (PLUTCHIK_AXES.includes(axis) && Number(delta) > 0.05) {
+        reinforced.add(axis);
+      }
+    }
+  }
+  if (vad && typeof vad === 'object') {
+    const v = clampSigned(vad.valence ?? 0);
+    const a = clampSigned(vad.arousal ?? 0);
+    const c = clampSigned(vad.control ?? 0);
+    if (v < -0.30) {
+      reinforced.add('sadness');
+      reinforced.add('trust');
+      if (c < -0.40) reinforced.add('anticipation');
+      else if (c > 0.35 && a > 0.40) reinforced.add('anger');
+      else if (a < -0.40) reinforced.add('joy');
+    } else if (v > 0.30) {
+      reinforced.add('joy');
+      if (a > 0.35) reinforced.add('anticipation');
+    }
+  }
+  return reinforced;
+}
+
+function applyTurnRelaxation(aff, profile, vad, hints = {}) {
+  const mood = aff.ai_internal_mood;
+  const base = getBaselineForProfile(profile);
+  const decayRate = Number.isFinite(Number(profile?.decay_rate)) ? Number(profile.decay_rate) : 0.05;
+  const rateScale = Math.max(0.75, Math.min(1.25, 0.80 + (decayRate / 0.05) * 0.20));
+  const v = clampSigned(vad?.valence ?? 0);
+  const isNeutralOrPos = v >= -0.15;
+  const isTopicShift = TOPIC_SHIFT_INTENTS.has(String(vad?.intent || 'general_chat'));
+  const reinforced = getReinforcedAxesFromTurn(vad, hints);
+
+  for (const axis of PLUTCHIK_AXES) {
+    const target = base[axis] ?? 0.05;
+    const cur = clamp01(mood[axis] ?? target);
+    const strongHintOnAxis = Number(hints?.[axis] ?? 0) >= 0.35;
+    let pull = 0;
+
+    if (ACUTE_DECAY_AXES.has(axis)) {
+      if (!strongHintOnAxis && isNeutralOrPos && isTopicShift) {
+        pull = Math.min(0.86, 0.76 * rateScale);
+      } else if (!strongHintOnAxis && (isNeutralOrPos || isTopicShift)) {
+        pull = Math.min(0.76, 0.60 * rateScale);
+      } else if (!reinforced.has(axis)) {
+        pull = Math.min(0.55, 0.40 * rateScale);
+      }
+    } else if (!reinforced.has(axis)) {
+      pull = Math.min(0.50, 0.38 * rateScale);
+    }
+
+    if (pull > 0) {
+      mood[axis] = clamp01(cur + (target - cur) * pull);
+    }
+  }
+  return aff;
+}
+
 /**
  * Core Layer 2 update:
- * 1. Exponential time decay toward character's baseline personality
- * 2. Complementary VAD regulation + full 8-axis reactive deltas
- * 3. Acute axis hints (disgust jokes, scares, surprises, 3D room interactions)
- * 4. Symmetric 4-pair opposite dampening (order-independent)
+ * 1. Exponential wall-clock time decay toward character's baseline personality
+ * 2. Per-turn conversational relaxation when a user chat turn arrives (`vad` provided)
+ * 3. Complementary VAD regulation + full 8-axis reactive deltas
+ * 4. Acute axis hints (disgust jokes, scares, surprises, 3D room interactions)
+ * 5. Symmetric 4-pair opposite dampening (order-independent)
  */
 export function updateAffectiveState(aff, profile, vad, hints = {}, nowUnix = Date.now() / 1000) {
   applyTimeDecay(aff, profile, nowUnix);
+  if (vad && typeof vad === 'object') {
+    applyTurnRelaxation(aff, profile, vad, hints);
+  }
   const mood = aff.ai_internal_mood;
 
   // Complementary regulation + full 8-axis reactive deltas
@@ -198,6 +292,7 @@ export function updateAffectiveState(aff, profile, vad, hints = {}, nowUnix = Da
       intent: String(vad.intent || aff.user_perception?.intent || 'general_chat'),
       source: String(vad.source || 'local_vad'),
     };
+    aff.last_turn_hints = sanitizeTurnHints(hints);
   }
   aff.last_updated_unix = nowUnix;
   return aff;
@@ -209,15 +304,75 @@ export function applyRoomAffectiveEvent(aff, profile, eventName, nowUnix = Date.
   return updateAffectiveState(aff, profile, null, deltas, nowUnix);
 }
 
+function getExprTargetAxes(exprKey) {
+  const meta = EXPRESSION_MAP[exprKey];
+  if (!meta) return [];
+  if (meta.petal && PLUTCHIK_AXES.includes(meta.petal)) return [meta.petal];
+  if (meta.tier === 'dyad') {
+    const dyad = PLUTCHIK_DYADS.find((d) => d.key === exprKey);
+    return dyad ? [dyad.a, dyad.b] : [];
+  }
+  return [];
+}
+
+/**
+ * Echo guard: prevents offline/residual negative expressions from refilling the very
+ * extreme/acute axis that produced them when the current turn did not carry matching input.
+ */
+export function shouldApplyTurnImpulse(aff, exprKey, llmUserVad = null) {
+  const targetAxes = getExprTargetAxes(exprKey);
+  const negAxes = targetAxes.filter((ax) => ACUTE_NEGATIVE_AXES.has(ax));
+  if (negAxes.length === 0) return true;
+
+  const hints = aff?.last_turn_hints || {};
+  const v = Number.isFinite(Number(llmUserVad?.valence))
+    ? clampSigned(llmUserVad.valence)
+    : clampSigned(aff?.user_perception?.valence ?? 0);
+
+  if (exprKey in EXTREME_KEY_STEP_DOWN) {
+    const hasMatchingHint = negAxes.some((ax) => Number(hints[ax] ?? 0) >= 0.30);
+    return hasMatchingHint || v <= -0.50;
+  }
+
+  const hasMatchingHint = negAxes.some((ax) => Number(hints[ax] ?? 0) >= 0.12);
+  return hasMatchingHint || v <= -0.25;
+}
+
+export function hasFreshExtremeTriggerForKey(exprKey, aff, context = {}) {
+  const negAxes = getExprTargetAxes(exprKey).filter((ax) => ACUTE_NEGATIVE_AXES.has(ax));
+  if (negAxes.length === 0) return false;
+  const hints = (context.hints && typeof context.hints === 'object')
+    ? context.hints
+    : (aff?.last_turn_hints || {});
+  const v = clampSigned(context.vad?.valence ?? aff?.user_perception?.valence ?? 0);
+  const maxHint = Math.max(0, ...negAxes.map((ax) => Number(hints[ax] ?? 0)));
+  return maxHint >= 0.45 || (v <= -0.60 && maxHint >= 0.25);
+}
+
+/**
+ * Extreme-key consecutive-turn step-down gate: prevents `grief`, `terror`, `rage`, or `loathing`
+ * from repeating back-to-back without a fresh extreme trigger on the current turn.
+ */
+export function extremeKeyGate(exprKey, aff, context = {}) {
+  const stepped = EXTREME_KEY_STEP_DOWN[exprKey];
+  if (!stepped) return exprKey;
+  const lastExpr = context.lastExpression ?? aff?.last_expression ?? '';
+  if (lastExpr === exprKey && !hasFreshExtremeTriggerForKey(exprKey, aff, context)) {
+    return stepped;
+  }
+  return exprKey;
+}
+
 /**
  * Adds a headroom-scaled acute impulse `(1 - mood[ax]) * amount` for a chosen expression
  * so face & voice stay snappy without slamming into 1.00 saturation across consecutive turns.
  */
-export function applyAcuteTurnImpulse(aff, exprKey, amount = 0.28) {
+export function applyAcuteTurnImpulse(aff, exprKey, amount = 0.28, { guardEcho = false } = {}) {
   const mood = aff?.ai_internal_mood;
   if (!mood || !exprKey) return aff;
   const meta = EXPRESSION_MAP[exprKey];
   if (!meta) return aff;
+  if (guardEcho && !shouldApplyTurnImpulse(aff, exprKey)) return aff;
   const k = Math.max(0, Math.min(0.6, Number(amount) || 0.28));
 
   const bump = (axis, weight) => {
@@ -354,13 +509,12 @@ export function moodToExpressionKey(aff, context = {}) {
     return 'warm';
   }
 
-  // 4. Dominant salient axis intensity tier
+  // 4. Dominant salient axis intensity tier (with consecutive-turn extreme-key step-down gate)
   if (!top || top.val < 0.25) return 'warm';
   const tiers = AXIS_TIER_KEYS[top.axis];
   if (!tiers) return 'warm';
-  if (top.val >= 0.75) return tiers.intense;
-  if (top.val >= 0.45) return tiers.primary;
-  return tiers.mild;
+  const resolved = top.val >= 0.75 ? tiers.intense : (top.val >= 0.45 ? tiers.primary : tiers.mild);
+  return extremeKeyGate(resolved, aff, context);
 }
 
 const ACUTE_AXIS_DIRECTIVES = {
@@ -434,7 +588,8 @@ export function translateAffectToDirectives(aff, profile = null, { maxDirectives
 /**
  * Post-turn hybrid reconciliation: applies ONLY the delta between LLM-refined user_vad
  * and the already-applied local user_perception (preventing double-update inflation),
- * then applies a headroom-scaled acute turn impulse for the chosen expression.
+ * applies an echo-guarded headroom-scaled acute turn impulse for the chosen expression,
+ * and records `last_expression` for consecutive-turn extreme-key step-down gating.
  */
 export function reconcileTurnAffect(aff, profile, llmUserVad = null, chosenExpr = null, nowUnix = Date.now() / 1000) {
   if (llmUserVad && typeof llmUserVad === 'object') {
@@ -479,7 +634,10 @@ export function reconcileTurnAffect(aff, profile, llmUserVad = null, chosenExpr 
     }
   }
   if (chosenExpr && EXPRESSION_MAP[chosenExpr]) {
-    applyAcuteTurnImpulse(aff, chosenExpr, 0.28);
+    if (shouldApplyTurnImpulse(aff, chosenExpr, llmUserVad)) {
+      applyAcuteTurnImpulse(aff, chosenExpr, 0.28);
+    }
+    aff.last_expression = chosenExpr;
     aff.last_updated_unix = nowUnix;
   }
   return aff;

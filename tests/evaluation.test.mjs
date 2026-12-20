@@ -298,6 +298,9 @@ function loadRealAppHelpers({
       moodToExpressionKey,
       translateAffectToDirectives,
       reconcileTurnAffect,
+      EXTREME_KEY_STEP_DOWN,
+      extremeKeyGate,
+      shouldApplyTurnImpulse,
       EXPRESSIVE_STYLES,
       EXPRESSIVE_STYLE_IDS,
       resolveExpressiveStyle,
@@ -2954,12 +2957,12 @@ const M5A_REQUIRED_MODULES = [
   'src/ui/eventBindings.js',
 ];
 
-test('Milestone 5b (v2.10.1-beta.2 / vc41): version sync, Milestones 1-8 docs & <1,090-line acyclic module headroom (always-on)', () => {
+test('Milestone 5b (v2.10.1-beta.3 / vc42): version sync, Milestones 1-8 docs & <1,090-line acyclic module headroom (always-on)', () => {
   // 1. Exact versioned artifact names & package.json / AndroidManifest.xml sync
   const pkg = JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8'));
-  assert.equal(pkg.version, '2.10.1-beta.2');
-  assert.equal(path.basename(distHtmlPath), 'alice_study_room_v2.10.1-beta.2.html');
-  assert.equal(path.basename(distApkPath), 'AliceStudyRoom-v2.10.1-beta.2-vc41.apk');
+  assert.equal(pkg.version, '2.10.1-beta.3');
+  assert.equal(path.basename(distHtmlPath), 'alice_study_room_v2.10.1-beta.3.html');
+  assert.equal(path.basename(distApkPath), 'AliceStudyRoom-v2.10.1-beta.3-vc42.apk');
 
   // 2. Room, Top HUD, Drag Chat & Telemetry IDs present + public/index.html stays < 850 lines
   const htmlLines = publicHtml.split('\n').length;
@@ -6795,6 +6798,97 @@ test('Milestone 5b (v2.10.1-beta.2): Independent per-tier memory quotas (16/24/4
   for (const forbidden of ['accent-amber-400', 'accent-emerald-400', 'text-amber-300', 'border-amber-400/40', 'border-rose-400/40', 'bg-indigo-500/20', 'line-clamp-2', 'resize-y', 'min-h-[60px]']) {
     assert.ok(!personaUiSrc.includes(forbidden) && !secModalsSrc.includes(forbidden) && !publicHtml.includes(forbidden), `must not use uncompiled Tailwind class: ${forbidden}`);
   }
+});
+
+test('Milestone 5b (v2.10.1-beta.3): Multi-turn sequential grief recovery (+10s), echo-guard no-refill & extremeKeyGate step-down', () => {
+  const { exports: ex } = loadRealAppHelpers();
+
+  const runFourTurnSequence = (profile, label) => {
+    const t0 = 1_760_000_000;
+    const aff = ex.createInitialAffectiveState(profile, t0);
+    const turns = [
+      { text: 'I am heartbroken and exhausted', now: t0 },
+      { text: 'What exam do we study tomorrow?', now: t0 + 10 },
+      { text: 'I am so tired tonight', now: t0 + 20 },
+      { text: 'Good morning! Ready to study?', now: t0 + 30 },
+    ];
+    const results = [];
+    for (const turn of turns) {
+      const vad = ex.analyzeUserAffect(turn.text);
+      ex.updateAffectiveState(aff, profile, vad, vad.hints, turn.now);
+      const out = ex.composeOfflineReply({
+        userText: turn.text,
+        vad,
+        affective: aff,
+        profile,
+        memories: [],
+      });
+      ex.reconcileTurnAffect(aff, profile, null, out.expression, turn.now);
+      results.push({
+        expression: out.expression,
+        sadness: aff.ai_internal_mood.sadness,
+        lastExpression: aff.last_expression,
+      });
+    }
+    assert.equal(results[0].expression, 'grief', `${label} Turn 1 resolves to grief (got ${results[0].expression})`);
+    assert.equal(results[0].lastExpression, 'grief', `${label} Turn 1 persists last_expression='grief'`);
+    assert.notEqual(results[1].expression, 'grief', `${label} Turn 2 must break out of grief (got ${results[1].expression}, sadness=${results[1].sadness.toFixed(3)})`);
+    assert.equal(results[1].expression, 'thinking', `${label} Turn 2 resolves cleanly to thinking (got ${results[1].expression}, sadness=${results[1].sadness.toFixed(3)})`);
+    assert.equal(results[2].expression, 'cozy', `${label} Turn 3 resolves strictly to cozy (got ${results[2].expression}, sadness=${results[2].sadness.toFixed(3)})`);
+    assert.ok(['excited', 'happy', 'warm'].includes(results[3].expression), `${label} Turn 4 resolves to warm/happy/excited (got ${results[3].expression}, sadness=${results[3].sadness.toFixed(3)})`);
+    return results;
+  };
+
+  // 1. Single shared-state sequential 4-turn offline recovery on cozy_study_buddy (+10s apart, zero resets)
+  const buddyProf = { ...ex.getActiveCharacterProfile(), ...ex.PERSONALITY_ARCHETYPES.cozy_study_buddy };
+  const buddyRes = runFourTurnSequence(buddyProf, 'cozy_study_buddy');
+  assert.ok(buddyRes[1].sadness < 0.34, `cozy_study_buddy Turn 2 sadness < 0.34 (got ${buddyRes[1].sadness.toFixed(3)})`);
+  assert.ok(buddyRes[3].sadness < 0.20, `cozy_study_buddy Turn 4 sadness < 0.20 (got ${buddyRes[3].sadness.toFixed(3)})`);
+
+  // 2. Slower decay archetype (calm_counselor, decay_rate = 0.03) also recovers cleanly across all 4 turns
+  const calmProf = { ...ex.getActiveCharacterProfile(), ...ex.PERSONALITY_ARCHETYPES.calm_counselor };
+  runFourTurnSequence(calmProf, 'calm_counselor');
+
+  // 3. Echo-guard: residual negative state with neutral turn must NEVER self-refill via reconcileTurnAffect
+  const echoAff = ex.createInitialAffectiveState(buddyProf, 1_760_000_100);
+  echoAff.ai_internal_mood.sadness = 0.65;
+  echoAff.user_perception = { valence: 0, arousal: 0, control: 0, detected_gew_tag: 'neutral', intent: 'general_chat', source: 'local_vad' };
+  echoAff.last_turn_hints = {};
+  assert.equal(ex.shouldApplyTurnImpulse(echoAff, 'grief'), false, 'shouldApplyTurnImpulse blocks residual grief without matching trigger');
+  assert.equal(ex.shouldApplyTurnImpulse(echoAff, 'sadness'), false, 'shouldApplyTurnImpulse blocks residual sadness without matching trigger');
+  ex.reconcileTurnAffect(echoAff, buddyProf, null, 'grief', 1_760_000_105);
+  assert.ok(echoAff.ai_internal_mood.sadness <= 0.65, `reconcileTurnAffect echo guard prevents sadness refill (got ${echoAff.ai_internal_mood.sadness.toFixed(3)})`);
+
+  // 4. extremeKeyGate consecutive-turn step-down for all 4 extreme keys when lacking a fresh extreme trigger
+  assert.deepEqual({ ...ex.EXTREME_KEY_STEP_DOWN }, {
+    grief: 'sadness',
+    terror: 'apprehension',
+    rage: 'annoyance',
+    loathing: 'disappointment',
+  });
+  for (const [extremeKey, steppedKey] of Object.entries(ex.EXTREME_KEY_STEP_DOWN)) {
+    const gateAff = ex.createInitialAffectiveState(buddyProf);
+    gateAff.last_expression = extremeKey;
+    gateAff.last_turn_hints = {};
+    gateAff.user_perception.valence = 0;
+    assert.equal(ex.extremeKeyGate(extremeKey, gateAff), steppedKey, `extremeKeyGate steps ${extremeKey} -> ${steppedKey}`);
+  }
+  // Fresh extreme trigger still allows repeating the extreme key
+  const freshAff = ex.createInitialAffectiveState(buddyProf);
+  freshAff.last_expression = 'grief';
+  freshAff.last_turn_hints = { sadness: 0.70 };
+  freshAff.user_perception.valence = -0.75;
+  assert.equal(ex.extremeKeyGate('grief', freshAff), 'grief', 'fresh extreme trigger allows grief');
+
+  // 5. normalizeAffectiveState preserves valid last_expression, rejects invalid, and migrates legacy objects
+  const validNorm = ex.normalizeAffectiveState({ ai_internal_mood: {}, last_expression: 'grief', last_turn_hints: { sadness: 0.7, bogus: 9 } }, buddyProf);
+  assert.equal(validNorm.last_expression, 'grief', 'valid last_expression preserved');
+  assert.deepEqual({ ...validNorm.last_turn_hints }, { sadness: 0.7 }, 'valid hints sanitized and unknown keys dropped');
+  const invalidNorm = ex.normalizeAffectiveState({ ai_internal_mood: {}, last_expression: 'not_a_real_pose' }, buddyProf);
+  assert.equal(invalidNorm.last_expression, '', 'invalid last_expression rejected to empty string');
+  const legacyNorm = ex.normalizeAffectiveState({ ai_internal_mood: { joy: 0.5 } }, buddyProf);
+  assert.equal(legacyNorm.last_expression, '', 'legacy state without last_expression migrates to empty string');
+  assert.deepEqual({ ...legacyNorm.last_turn_hints }, {}, 'legacy state without last_turn_hints migrates to {}');
 });
 
 
