@@ -6,6 +6,8 @@ import {
   MODE_META,
   mapPlutchikToStandard,
   buildCompactBioSummary,
+  DEFAULT_ALICE_BIO_CARD_MICRO,
+  isCanonAliceBioCard,
 } from '../character/aliceCatalog.js';
 import {
   state,
@@ -425,7 +427,8 @@ Output ONLY a single valid JSON object starting with { and ending with } (no mar
 
 /**
  * Builds the Compact <= 180-token [tag] system prompt for 1B-3B local models:
- * Core persona + <=60-char Bio summary + 1-line Expressive Style + Top 3 relevant/core memories + 5-8 pose shortlist.
+ * Verbatim bioCardMicro for canon Alice (or compact persona + <=60-char Bio summary for custom/edited),
+ * 1-line Expressive Style, Top 3 relevant/pinned memories, and 5-6 pose shortlist.
  */
 export function buildCompactSystemPrompt({
   profile = getActiveCharacterProfile(),
@@ -441,43 +444,42 @@ export function buildCompactSystemPrompt({
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 72);
-  const bioSummary = buildCompactBioSummary(profile?.bioCard, 60);
+  const useAliceMicro = profile?.id === 'alice' && isCanonAliceBioCard(profile?.bioCard);
+  const microBio = useAliceMicro
+    ? (profile?.bioCardMicro || DEFAULT_ALICE_BIO_CARD_MICRO)
+    : buildCompactBioSummary(profile?.bioCard, 60);
   const style = resolveExpressiveStyle({ affective, profile, vad, intent });
   const shortlistTags = style.poseShortlist.slice(0, 6).map((k) => `[${k}]`).join(' ');
   const topMemories = selectRelevantMemories(userText, 3, memories)
-    .map((m) => String(m?.text || m || '').slice(0, 56))
+    .map((m) => String(m?.text || m || '').slice(0, 52))
     .filter(Boolean);
 
-  const lines = [
-    `You are ${name}, ${shortPersona}.`,
-  ];
-  if (bioSummary) {
-    lines.push(`Bio: ${bioSummary}.`);
-  }
-  lines.push(`Style: ${style.compactCue} ${(style.deliveryCues[0] || '').slice(0, 64)}`);
-  if (topMemories.length > 0) {
-    lines.push(`Facts: ${topMemories.join('; ')}.`);
-  }
-  if (customNote) {
-    lines.push(`Note: ${String(customNote).trim().slice(0, 56)}.`);
-  }
-  lines.push(`Start with [emotion] (${shortlistTags}), then 1-2 natural sentences.`);
+  const headLine = useAliceMicro ? `You are ${name}.` : `You are ${name}, ${shortPersona}.`;
+  const bioLine = microBio ? `Bio: ${microBio}${microBio.endsWith('.') ? '' : '.'}` : '';
+  const styleLineFull = `Style: ${style.compactCue} ${(style.deliveryCues[0] || '').slice(0, 60)}`.trim();
+  const styleLineShort = `Style: ${style.compactCue}`;
+  const factsLine = topMemories.length > 0 ? `Facts: ${topMemories.join('; ')}.` : '';
+  const noteLine = customNote ? `Note: ${String(customNote).trim().slice(0, 52)}.` : '';
+  const tagLine = `Start with [emotion] (${shortlistTags}), then 1-2 natural sentences.`;
 
-  let prompt = lines.join('\n');
-  // Hard safety ceiling <= 180 tokens even if user supplies verbose customNote/facts
+  const joinLines = (arr) => arr.filter(Boolean).join('\n');
+  let prompt = joinLines([headLine, bioLine, styleLineFull, factsLine, noteLine, tagLine]);
+
+  // Progressive <= 180-token safety guard (drop Note, then deliveryCue, then cap Facts to 2, last resort trim Bio)
   if (estimateTokenCount(prompt) > 180) {
-    const trimmed = lines.filter((l) => !l.startsWith('Note:'));
-    prompt = trimmed.join('\n');
+    prompt = joinLines([headLine, bioLine, styleLineFull, factsLine, tagLine]);
   }
-  if (estimateTokenCount(prompt) > 180 && topMemories.length > 1) {
-    const compactLines = [
-      `You are ${name}, ${shortPersona.slice(0, 52)}.`,
-      bioSummary ? `Bio: ${bioSummary.slice(0, 48)}.` : '',
-      `Style: ${style.compactCue}`,
-      `Facts: ${topMemories.slice(0, 2).join('; ')}.`,
-      `Start with [emotion] (${shortlistTags}), then 1-2 natural sentences.`,
-    ].filter(Boolean);
-    prompt = compactLines.join('\n');
+  if (estimateTokenCount(prompt) > 180) {
+    prompt = joinLines([headLine, bioLine, styleLineShort, factsLine, tagLine]);
+  }
+  if (estimateTokenCount(prompt) > 180 && topMemories.length > 2) {
+    prompt = joinLines([headLine, bioLine, styleLineShort, `Facts: ${topMemories.slice(0, 2).join('; ')}.`, tagLine]);
+  }
+  if (estimateTokenCount(prompt) > 180) {
+    const trimmedBio = microBio
+      ? `Bio: ${microBio.slice(0, 96).trimEnd()}${microBio.length > 96 ? '…' : ''}`
+      : '';
+    prompt = joinLines([headLine, trimmedBio, styleLineShort, topMemories.length > 0 ? `Facts: ${topMemories.slice(0, 2).join('; ')}.` : '', tagLine]);
   }
   return prompt;
 }

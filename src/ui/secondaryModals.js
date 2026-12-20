@@ -379,10 +379,11 @@ export function buildSecondaryModalsMarkup() {
           </form>
 
           <div class="space-y-1.5">
-            <div class="flex items-center justify-between">
+            <div class="flex items-center justify-between gap-2">
               <span id="memory-list-heading" class="text-xs font-semibold uppercase tracking-wider text-amber-100/70">What Alice Remembers</span>
-              <span id="memory-count-label" class="text-xs font-mono text-rose-200">0 / 72</span>
+              <span id="memory-count-label" class="text-xs font-mono text-rose-200 shrink-0">0 / 80</span>
             </div>
+            <div id="memory-tier-counts" class="mem-tier-summary font-mono text-amber-100/70">Core 0/16 · Pref 0/24 · Note 0/40</div>
             <div id="memory-list" class="space-y-1.5"></div>
           </div>
 
@@ -533,20 +534,20 @@ export function buildSecondaryModalsMarkup() {
                 </div>
                 <div id="trait-sliders-panel" class="space-y-2 pt-2 border-t border-white/10">
                   <div class="space-y-0.5">
-                    <div class="flex justify-between text-xs text-amber-100/80"><label for="trait-slider-warmth">Warmth</label><span id="val-trait-warmth" class="font-mono text-rose-200">68%</span></div>
-                    <input id="trait-slider-warmth" type="range" min="0" max="100" step="1" value="68" data-default="68" title="Double-tap to reset" class="trait-slider w-full" />
+                    <div class="flex justify-between text-xs text-amber-100/80"><label for="trait-slider-warmth">Warmth</label><span id="val-trait-warmth" class="font-mono text-rose-200">65%</span></div>
+                    <input id="trait-slider-warmth" type="range" min="0" max="100" step="1" value="65" data-default="65" title="Double-tap to reset" class="trait-slider w-full" />
                   </div>
                   <div class="space-y-0.5">
                     <div class="flex justify-between text-xs text-amber-100/80"><label for="trait-slider-energy">Energy / Playfulness</label><span id="val-trait-energy" class="font-mono text-rose-200">55%</span></div>
                     <input id="trait-slider-energy" type="range" min="0" max="100" step="1" value="55" data-default="55" title="Double-tap to reset" class="trait-slider w-full" />
                   </div>
                   <div class="space-y-0.5">
-                    <div class="flex justify-between text-xs text-amber-100/80"><label for="trait-slider-calmness">Calmness / Recovery</label><span id="val-trait-calmness" class="font-mono text-rose-200">58%</span></div>
-                    <input id="trait-slider-calmness" type="range" min="0" max="100" step="1" value="58" data-default="58" title="Double-tap to reset" class="trait-slider w-full" />
+                    <div class="flex justify-between text-xs text-amber-100/80"><label for="trait-slider-calmness">Calmness / Recovery</label><span id="val-trait-calmness" class="font-mono text-rose-200">55%</span></div>
+                    <input id="trait-slider-calmness" type="range" min="0" max="100" step="1" value="55" data-default="55" title="Double-tap to reset" class="trait-slider w-full" />
                   </div>
                   <div class="space-y-0.5">
-                    <div class="flex justify-between text-xs text-amber-100/80"><label for="trait-slider-sensitivity">Sensitivity</label><span id="val-trait-sensitivity" class="font-mono text-rose-200">45%</span></div>
-                    <input id="trait-slider-sensitivity" type="range" min="0" max="100" step="1" value="45" data-default="45" title="Double-tap to reset" class="trait-slider w-full" />
+                    <div class="flex justify-between text-xs text-amber-100/80"><label for="trait-slider-sensitivity">Sensitivity</label><span id="val-trait-sensitivity" class="font-mono text-rose-200">50%</span></div>
+                    <input id="trait-slider-sensitivity" type="range" min="0" max="100" step="1" value="50" data-default="50" title="Double-tap to reset" class="trait-slider w-full" />
                   </div>
                 </div>
               </div>

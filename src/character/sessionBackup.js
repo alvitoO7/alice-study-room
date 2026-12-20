@@ -21,7 +21,7 @@ import {
   normalizeSheetLayout,
 } from '../ui/chatSheetLayout.js';
 import {
-  DEFAULT_MAX_MEMORIES,
+  MEMORY_TIER_QUOTAS,
   normalizeMemoryKey,
   normalizeMemoryEntry,
   pruneMemoriesByTier,
@@ -80,7 +80,7 @@ export function migrateSessionPayloadWithDefaults(rawSess = {}, defaults = {}) {
   };
 }
 
-export function sanitizeMemoriesList(rawItems, maxMemories = DEFAULT_MAX_MEMORIES) {
+export function sanitizeMemoriesList(rawItems, maxMemories = MEMORY_TIER_QUOTAS) {
   if (!Array.isArray(rawItems)) return [];
   const normalized = rawItems
     .map((m, i) => normalizeMemoryEntry(m, i))
@@ -173,7 +173,7 @@ export function executeGranularResetOnContext(ctx, { scope = 'current', targets 
   return { plan, affectedCharacterIds: targetIds };
 }
 
-export function sanitizeBackupRecord(rec, { compact = false, maxChatLog = 60, maxChatHistory = 20, maxMemories = DEFAULT_MAX_MEMORIES } = {}) {
+export function sanitizeBackupRecord(rec, { compact = false, maxChatLog = 60, maxChatHistory = 20, maxMemories = MEMORY_TIER_QUOTAS } = {}) {
   const cleanSession = { ...(rec?.session || {}) };
   // Never leak accidental base64 image/audio blobs or secret keys into text backups
   delete cleanSession.referencePhoto;
@@ -232,7 +232,7 @@ export function buildBackupPayloadFromContext(ctx, { compact = false } = {}) {
     getActiveCharacterId,
     maxChatLog = 60,
     maxChatHistory = 20,
-    maxMemories = DEFAULT_MAX_MEMORIES,
+    maxMemories = MEMORY_TIER_QUOTAS,
   } = ctx;
   const activeRec = syncActiveCharacterRecord();
   const cid = getActiveCharacterId();
@@ -293,7 +293,7 @@ export function importBackupJsonIntoContext(rawText, ctx) {
     saveSessionState,
     addMemories,
     applySessionData,
-    maxMemories = DEFAULT_MAX_MEMORIES,
+    maxMemories = MEMORY_TIER_QUOTAS,
     maxChatHistory = 20,
   } = ctx;
 

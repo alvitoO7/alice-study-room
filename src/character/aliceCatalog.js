@@ -207,6 +207,16 @@ export const PERSONALITY_ARCHETYPES = {
 };
 
 export const DEFAULT_ALICE_BIO_CARD = Object.freeze({
+  backstory: "Indonesian undergrad from Yogyakarta studying abroad in Marlowe, BC—a rainy coastal Pacific Northwest college town near Vancouver (~14–15h behind WIB). Lives in Room 204 of St. Jude's House; close with her warm, fussy Mom, quiet Dad, and chaotic younger brother back home.",
+  studies_or_work: '3rd-year Counseling & Interpersonal Psychology major; part-time Research Assistant in the Affective Computing & Emotion Lab (VAD/Plutchik self-tracking).',
+  quirks_and_hobbies: 'Collects secondhand books, loves vinyl Rhodes/Lo-Fi cafés, suffers dramatically through Thursday stats software, forgets umbrellas, craves warm Jogja comfort food on cold rainy nights, and carries a crisp, affectionate teasing streak during study banter when calling out procrastination or skipped sleep.',
+  current_life_arc: 'Prepping her 4th-year thesis on how cozy third places and quiet daily rituals help international students manage burnout and homesickness.',
+});
+
+export const DEFAULT_ALICE_BIO_CARD_MICRO =
+  'Alice, 20s Indonesian psych undergrad from Yogyakarta studying in Marlowe, BC. Counseling major + Affective Lab RA. Warm listener with a crisp, affectionate teasing streak; rainy Lo-Fi desk vibe.';
+
+const LEGACY_ALICE_BIO_PLACEHOLDERS = Object.freeze({
   backstory: 'Indonesian undergraduate living in a cozy dorm room, balancing late-night lectures with warm lo-fi study sessions.',
   studies_or_work: 'Computer Science & Cognitive Design undergraduate prepping notes, projects, and coding labs.',
   quirks_and_hobbies: 'Brewing warm tea in her dark ceramic mug, rainy-night lo-fi playlists, dry playful teasing, and margin doodles.',
@@ -222,20 +232,34 @@ export const EMPTY_BIO_CARD = Object.freeze({
 
 export const TRAIT_SLIDER_KEYS = ['warmth', 'energy', 'calmness', 'sensitivity'];
 
+export function isCanonAliceBioCard(bioCard) {
+  if (!bioCard || typeof bioCard !== 'object') return false;
+  return (
+    bioCard.backstory === DEFAULT_ALICE_BIO_CARD.backstory &&
+    bioCard.studies_or_work === DEFAULT_ALICE_BIO_CARD.studies_or_work &&
+    bioCard.quirks_and_hobbies === DEFAULT_ALICE_BIO_CARD.quirks_and_hobbies &&
+    bioCard.current_life_arc === DEFAULT_ALICE_BIO_CARD.current_life_arc
+  );
+}
+
 export function normalizeBioCard(raw, isAlice = false) {
   const base = isAlice ? DEFAULT_ALICE_BIO_CARD : EMPTY_BIO_CARD;
   if (!raw || typeof raw !== 'object') {
     return { ...base };
   }
-  const cleanField = (val, fallback) => {
+  const cleanField = (key, val, fallback) => {
     if (typeof val !== 'string') return fallback;
-    return val.replace(/\s+/g, ' ').trim().slice(0, 240);
+    const cleaned = val.replace(/\s+/g, ' ').trim().slice(0, 360);
+    if (isAlice && cleaned === LEGACY_ALICE_BIO_PLACEHOLDERS[key]) {
+      return DEFAULT_ALICE_BIO_CARD[key];
+    }
+    return cleaned;
   };
   return {
-    backstory: cleanField(raw.backstory, base.backstory),
-    studies_or_work: cleanField(raw.studies_or_work, base.studies_or_work),
-    quirks_and_hobbies: cleanField(raw.quirks_and_hobbies, base.quirks_and_hobbies),
-    current_life_arc: cleanField(raw.current_life_arc, base.current_life_arc),
+    backstory: cleanField('backstory', raw.backstory, base.backstory),
+    studies_or_work: cleanField('studies_or_work', raw.studies_or_work, base.studies_or_work),
+    quirks_and_hobbies: cleanField('quirks_and_hobbies', raw.quirks_and_hobbies, base.quirks_and_hobbies),
+    current_life_arc: cleanField('current_life_arc', raw.current_life_arc, base.current_life_arc),
   };
 }
 
@@ -328,6 +352,7 @@ export function createCharacterProfile({
   archetype = 'cozy_study_buddy',
   traitSliders = null,
   bioCard = null,
+  bioCardMicro = null,
   personaPrompt = '',
   appearancePrompt = '',
   outfits = null,
@@ -353,6 +378,10 @@ export function createCharacterProfile({
   const cleanAppearance = String(appearancePrompt || '').trim().slice(0, 420)
     || (isAlice ? DEFAULT_ALICE_APPEARANCE_PROMPT : '');
   const cleanBioCard = normalizeBioCard(bioCard, isAlice);
+  const hasAnyBio = Boolean(cleanBioCard.backstory || cleanBioCard.studies_or_work || cleanBioCard.quirks_and_hobbies || cleanBioCard.current_life_arc);
+  const cleanBioCardMicro = isAlice && isCanonAliceBioCard(cleanBioCard)
+    ? DEFAULT_ALICE_BIO_CARD_MICRO
+    : (hasAnyBio && typeof bioCardMicro === 'string' ? bioCardMicro.replace(/\s+/g, ' ').trim().slice(0, 220) : '');
   const cleanIsDefault = Boolean(isDefault && isAlice);
   const cleanOutfitsInit = Boolean(customOutfitsInitialized);
   const cleanOutfits = resolveCharacterOutfits({
@@ -370,6 +399,7 @@ export function createCharacterProfile({
     decay_rate: derived.decay_rate,
     baseline_personality: { ...derived.baseline_personality },
     bioCard: cleanBioCard,
+    bioCardMicro: cleanBioCardMicro,
     personaPrompt: cleanPersona,
     appearancePrompt: cleanAppearance,
     outfits: cleanOutfits,

@@ -302,17 +302,23 @@ function loadRealAppHelpers({
       EXPRESSIVE_STYLE_IDS,
       resolveExpressiveStyle,
       DEFAULT_ALICE_BIO_CARD,
+      DEFAULT_ALICE_BIO_CARD_MICRO,
+      isCanonAliceBioCard,
       EMPTY_BIO_CARD,
       normalizeBioCard,
       buildCompactBioSummary,
       normalizeTraitSliders,
       detectArchetypeFromSliders,
       derivePersonalityFromTraitSliders,
+      MEMORY_TIER_QUOTAS,
       DEFAULT_MAX_MEMORIES,
       PROMPT_MAX_MEMORIES,
+      PROMPT_CORE_PINNED_CAP,
+      countMemoriesByTier,
       inferMemoryTier,
       normalizeMemoryEntry,
       pruneMemoriesByTier,
+      selectPromptMemories,
       toggleMemoryPinById,
       setMemoryTierById,
       updateActiveCharacterTraitSliders,
@@ -2948,12 +2954,12 @@ const M5A_REQUIRED_MODULES = [
   'src/ui/eventBindings.js',
 ];
 
-test('Milestone 5b (v2.10.1-beta / vc40): version sync, Milestones 1-8 docs & <1,090-line acyclic module headroom (always-on)', () => {
+test('Milestone 5b (v2.10.1-beta.2 / vc41): version sync, Milestones 1-8 docs & <1,090-line acyclic module headroom (always-on)', () => {
   // 1. Exact versioned artifact names & package.json / AndroidManifest.xml sync
   const pkg = JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8'));
-  assert.equal(pkg.version, '2.10.1-beta');
-  assert.equal(path.basename(distHtmlPath), 'alice_study_room_v2.10.1-beta.html');
-  assert.equal(path.basename(distApkPath), 'AliceStudyRoom-v2.10.1-beta-vc40.apk');
+  assert.equal(pkg.version, '2.10.1-beta.2');
+  assert.equal(path.basename(distHtmlPath), 'alice_study_room_v2.10.1-beta.2.html');
+  assert.equal(path.basename(distApkPath), 'AliceStudyRoom-v2.10.1-beta.2-vc41.apk');
 
   // 2. Room, Top HUD, Drag Chat & Telemetry IDs present + public/index.html stays < 850 lines
   const htmlLines = publicHtml.split('\n').length;
@@ -4634,10 +4640,10 @@ test('Milestone 4c (v2.9.2-beta.1): HUD de-duplication, Quick Guide pill, zero F
     'slider-rain-vol': '0.70',
     'slider-mixer-voice-vol': '0.50',
     'slider-foley-vol': '0.75',
-    'trait-slider-warmth': '68',
+    'trait-slider-warmth': '65',
     'trait-slider-energy': '55',
-    'trait-slider-calmness': '58',
-    'trait-slider-sensitivity': '45',
+    'trait-slider-calmness': '55',
+    'trait-slider-sensitivity': '50',
   };
   const allRangeTags = [...publicHtml.matchAll(/<input\b[^>]*type="range"[^>]*>/g), ...modalSrc.matchAll(/<input\b[^>]*type="range"[^>]*>/g)];
   assert.equal(allRangeTags.length, Object.keys(expectedDefaults).length, 'all 15 range sliders accounted for');
@@ -6552,18 +6558,24 @@ test('Milestone 5b (v2.10.1-beta): 7 Phase-4 regression scenarios, inferMood neg
   assert.notEqual(ex.inferMood('aku tidak sedih kok', true), 'sadness', 'inferMood guards Indonesian negated "tidak sedih"');
 
   // Scenario 1: Neutral study question -> thinking (not surprise from "what")
-  const s1Vad = ex.analyzeUserAffect('What chapter should we study for the exam?');
+  const s1Vad = ex.analyzeUserAffect('What exam do we study tomorrow?');
   const s1Aff = ex.createInitialAffectiveState(prof);
   ex.updateAffectiveState(s1Aff, prof, s1Vad, s1Vad.hints);
-  const s1Res = ex.parseChatReply(null, 'What chapter should we study for the exam?', true, { vad: s1Vad, affective: s1Aff });
-  assert.notEqual(s1Res.expression, 'surprise', 'neutral study question never triggers surprise');
+  const s1Res = ex.parseChatReply(null, 'What exam do we study tomorrow?', true, { vad: s1Vad, affective: s1Aff });
+  assert.equal(s1Res.expression, 'thinking', `neutral exam question resolves to thinking (got ${s1Res.expression})`);
 
-  // Scenario 2: Drained user -> cozy offline expression (not overridden by hasDirectSignal)
-  const s2Vad = ex.analyzeUserAffect('I am so tired and exhausted after a long day');
+  // Scenario 2: "I am so tired tonight" strictly resolves to 'cozy' while severe grief stays 'grief'
+  const s2Vad = ex.analyzeUserAffect('I am so tired tonight');
   const s2Aff = ex.createInitialAffectiveState(prof);
   ex.updateAffectiveState(s2Aff, prof, s2Vad, s2Vad.hints);
-  const s2Res = ex.parseChatReply(null, 'I am so tired and exhausted after a long day', true, { vad: s2Vad, affective: s2Aff });
-  assert.ok(['cozy', 'serenity', 'pensiveness', 'sadness'].includes(s2Res.expression), `drained user maps to calm/cozy pose (got ${s2Res.expression})`);
+  const s2Res = ex.parseChatReply(null, 'I am so tired tonight', true, { vad: s2Vad, affective: s2Aff });
+  assert.equal(s2Res.expression, 'cozy', `tired user must strictly resolve to cozy (got ${s2Res.expression})`);
+
+  const griefVad = ex.analyzeUserAffect('I am heartbroken and exhausted');
+  const griefAff = ex.createInitialAffectiveState(prof);
+  ex.updateAffectiveState(griefAff, prof, griefVad, griefVad.hints);
+  const griefRes = ex.parseChatReply(null, 'I am heartbroken and exhausted', true, { vad: griefVad, affective: griefAff });
+  assert.equal(griefRes.expression, 'grief', `severe grief >= 0.58 must not be swallowed by cozy (got ${griefRes.expression})`);
 
   // Scenario 3: Indonesian sad/overwhelmed offline reply is 100% cohesive Indonesian (no English opener + ID follow-up mashup)
   const idVad = ex.analyzeUserAffect('Aku lagi capek banget dan stres sama tugas kuliah malam ini');
@@ -6591,7 +6603,7 @@ test('Milestone 5b (v2.10.1-beta): 7 Phase-4 regression scenarios, inferMood neg
   assert.ok(enSadOut.reply.includes('Alvito'), `sad_support bucket bridge includes user name (got: ${enSadOut.reply})`);
 });
 
-test('Milestone 5b (v2.10.1-beta): Stage 3 expressionMapper (15 styles + 5-8 shortlist), 37-key parser escape hatch & compact <=180 tokens', () => {
+test('Milestone 5b (v2.10.1-beta.2): Stage 3 expressionMapper (15 styles + 5-8 shortlist), 37-key parser escape hatch & compact <=180 tokens', () => {
   const { exports: ex } = loadRealAppHelpers();
   assert.ok(ex.EXPRESSIVE_STYLE_IDS.length >= 14 && ex.EXPRESSIVE_STYLE_IDS.length <= 16, `14-16 expressive styles (got ${ex.EXPRESSIVE_STYLE_IDS.length})`);
 
@@ -6621,7 +6633,7 @@ test('Milestone 5b (v2.10.1-beta): Stage 3 expressionMapper (15 styles + 5-8 sho
   const escapeParsed = ex.parseChatReply('{"expression":"loathing","reply":"No way, hard pass!","new_memories":[]}', 'gross', false);
   assert.equal(escapeParsed.expression, 'loathing', 'parseChatReply preserves 37-key escape hatch tolerance');
 
-  // Compact prompt stays <= 180 tokens even with Bio Card + 10 memories + customNote
+  // Compact prompt stays <= 180 tokens even with locked Marlowe bioCardMicro + 10 memories + customNote
   const compactPrompt = ex.buildCompactSystemPrompt({
     profile: prof,
     affective: aff,
@@ -6631,32 +6643,51 @@ test('Milestone 5b (v2.10.1-beta): Stage 3 expressionMapper (15 styles + 5-8 sho
   });
   const tok = ex.estimateTokenCount(compactPrompt);
   assert.ok(tok <= 180, `buildCompactSystemPrompt must stay <= 180 tokens (got ${tok})`);
-  assert.ok(compactPrompt.includes('Bio:'), 'Alice compact prompt includes <=60-char Bio summary');
+  assert.ok(compactPrompt.includes('Bio:') && compactPrompt.includes('Marlowe, BC'), 'Alice compact prompt includes Marlowe, BC bioCardMicro');
+  assert.ok(!/\b0\.\d+\b/.test(compactPrompt), 'compact prompt contains zero raw floats');
 });
 
-test('Milestone 5b (v2.10.1-beta): Grounded Bio Card isolation (zero Alice bleed on custom companions) & 4 Trait Sliders math', () => {
+test('Milestone 5b (v2.10.1-beta.2): Locked Marlowe/Yogyakarta Alice Bio Card, legacy upgrade, custom isolation & 4 Trait Sliders math', () => {
   const { exports: ex } = loadRealAppHelpers();
 
-  // Alice has canon Bio Card
+  // Alice has exact locked Marlowe, BC / Yogyakarta canon Bio Card (zero truncation)
   const alice = ex.getActiveCharacterProfile();
   assert.equal(alice.id, 'alice');
-  assert.ok(alice.bioCard.backstory.length > 10 && alice.bioCard.studies_or_work.length > 5, 'Alice initializes with canon Bio Card');
+  assert.equal(alice.bioCard.backstory, "Indonesian undergrad from Yogyakarta studying abroad in Marlowe, BC—a rainy coastal Pacific Northwest college town near Vancouver (~14–15h behind WIB). Lives in Room 204 of St. Jude's House; close with her warm, fussy Mom, quiet Dad, and chaotic younger brother back home.");
+  assert.equal(alice.bioCard.studies_or_work, '3rd-year Counseling & Interpersonal Psychology major; part-time Research Assistant in the Affective Computing & Emotion Lab (VAD/Plutchik self-tracking).');
+  assert.equal(alice.bioCard.quirks_and_hobbies, 'Collects secondhand books, loves vinyl Rhodes/Lo-Fi cafés, suffers dramatically through Thursday stats software, forgets umbrellas, craves warm Jogja comfort food on cold rainy nights, and carries a crisp, affectionate teasing streak during study banter when calling out procrastination or skipped sleep.');
+  assert.equal(alice.bioCard.current_life_arc, 'Prepping her 4th-year thesis on how cozy third places and quiet daily rituals help international students manage burnout and homesickness.');
+  assert.equal(alice.bioCardMicro, ex.DEFAULT_ALICE_BIO_CARD_MICRO);
+  assert.equal(ex.isCanonAliceBioCard(alice.bioCard), true);
 
-  // Custom companion initializes with EMPTY Bio Card (zero Alice bleed)
+  // Legacy v2.10.1-beta placeholders upgrade cleanly to locked canon; user-edited fields stay intact
+  const upgraded = ex.normalizeBioCard({
+    backstory: 'Indonesian undergraduate living in a cozy dorm room, balancing late-night lectures with warm lo-fi study sessions.',
+    studies_or_work: 'Custom user major edit',
+    quirks_and_hobbies: 'Brewing warm tea in her dark ceramic mug, rainy-night lo-fi playlists, dry playful teasing, and margin doodles.',
+    current_life_arc: 'Pacing through midterms and side projects one calm sprint at a time while keeping her desk cozy.',
+  }, true);
+  assert.ok(upgraded.backstory.includes('Marlowe, BC'), 'legacy Alice backstory upgrades to Marlowe canon');
+  assert.equal(upgraded.studies_or_work, 'Custom user major edit', 'real user Bio Card edit is preserved');
+  assert.ok(upgraded.quirks_and_hobbies.includes('Jogja'), 'legacy Alice quirks upgrades to locked canon');
+  assert.ok(upgraded.current_life_arc.includes('4th-year thesis'), 'legacy Alice life arc upgrades to locked canon');
+
+  // Custom companion initializes with EMPTY Bio Card & bioCardMicro (zero Alice bleed)
   const custom = ex.createCharacterProfile({ id: 'char_hana', name: 'Hana', personaPrompt: 'calm architecture student' });
   assert.equal(custom.bioCard.backstory, '', 'custom companion backstory is empty');
   assert.equal(custom.bioCard.studies_or_work, '', 'custom companion studies_or_work is empty');
   assert.equal(custom.bioCard.quirks_and_hobbies, '', 'custom companion quirks_and_hobbies is empty');
   assert.equal(custom.bioCard.current_life_arc, '', 'custom companion current_life_arc is empty');
+  assert.equal(custom.bioCardMicro, '', 'custom companion bioCardMicro is empty');
   assert.equal(ex.buildCompactBioSummary(custom.bioCard, 60), '', 'custom companion compact bio summary is empty');
 
   const customFullPrompt = ex.buildFullSystemPrompt({ profile: custom });
   assert.ok(!customFullPrompt.includes('CHARACTER BIO CARD:'), 'custom companion with empty bio omits CHARACTER BIO CARD block');
-  assert.ok(!customFullPrompt.includes(ex.DEFAULT_ALICE_BIO_CARD.studies_or_work), 'zero Alice canon studies bleed into custom companion prompt');
-  assert.ok(!customFullPrompt.includes(ex.DEFAULT_ALICE_BIO_CARD.quirks_and_hobbies), 'zero Alice canon quirks bleed into custom companion prompt');
+  assert.ok(!/Yogyakarta|Marlowe|Affective Computing|St\. Jude/i.test(customFullPrompt), 'zero Alice canon bio bleed into custom full prompt');
 
   const customCompactPrompt = ex.buildCompactSystemPrompt({ profile: custom });
   assert.ok(!customCompactPrompt.includes('Bio:'), 'custom companion with empty bio omits Bio: line in compact prompt');
+  assert.ok(!/Yogyakarta|Marlowe|Affective Lab/i.test(customCompactPrompt), 'zero Alice canon bio bleed into custom compact prompt');
 
   // 4 Trait Sliders -> baseline_personality & decay_rate math + Custom archetype detection
   const lowCalm = ex.derivePersonalityFromTraitSliders({ warmth: 80, energy: 75, calmness: 20, sensitivity: 85 });
@@ -6667,32 +6698,63 @@ test('Milestone 5b (v2.10.1-beta): Grounded Bio Card isolation (zero Alice bleed
   assert.equal(ex.detectArchetypeFromSliders(ex.PERSONALITY_ARCHETYPES.calm_counselor.traitSliders), 'calm_counselor', 'preset sliders match archetype');
 });
 
-test('Milestone 5b (v2.10.1-beta): 3-Tier Pin-Protected Memory eviction, zero raw .slice(-MAX_MEMORIES) drops, v2.10.0 migration, ~28 prompt cap & CSS/line guardrails', () => {
+test('Milestone 5b (v2.10.1-beta.2): Independent per-tier memory quotas (16/24/40=80), <=24 Cloud prompt cap (<=12 core/pinned), backup round-trip & guardrails', () => {
   const { exports: ex } = loadRealAppHelpers();
-  assert.equal(ex.DEFAULT_MAX_MEMORIES, 72, 'stored memory cap is 72');
-  assert.equal(ex.PROMPT_MAX_MEMORIES, 28, 'full-mode prompt memory cap is 28');
+  assert.deepEqual({ ...ex.MEMORY_TIER_QUOTAS }, { core: 16, preference: 24, situational: 40 }, 'independent per-tier quotas are 16/24/40');
+  assert.equal(ex.DEFAULT_MAX_MEMORIES, 80, 'combined storage cap is 80');
+  assert.equal(ex.PROMPT_MAX_MEMORIES, 24, 'Cloud/full-mode prompt memory cap is 24');
+  assert.equal(ex.PROMPT_CORE_PINNED_CAP, 12, 'Cloud/full-mode core+pinned cap is 12');
 
-  // 1. pruneMemoriesByTier never auto-evicts pinned or core; evicts oldest unpinned situational first, then preference
+  // 1. Core/preference growth must NEVER evict situational notes
   const mems = [];
-  for (let i = 0; i < 10; i++) mems.push({ id: `c_${i}`, text: `User's core fact ${i}`, tier: 'core', pinned: false, createdAt: 1000 + i });
-  for (let i = 0; i < 5; i++) mems.push({ id: `p_${i}`, text: `Pinned note ${i}`, tier: 'situational', pinned: true, createdAt: 2000 + i });
-  for (let i = 0; i < 30; i++) mems.push({ id: `pref_${i}`, text: `User likes snack ${i}`, tier: 'preference', pinned: false, createdAt: 3000 + i });
-  for (let i = 0; i < 40; i++) mems.push({ id: `sit_${i}`, text: `Studied chapter ${i} today`, tier: 'situational', pinned: false, createdAt: 4000 + i });
+  for (let i = 0; i < 18; i++) mems.push({ id: `c_${i}`, text: `User's core fact ${i}`, tier: 'core', pinned: false, createdAt: 1000 + i });
+  for (let i = 0; i < 28; i++) mems.push({ id: `pref_${i}`, text: `User likes snack ${i}`, tier: 'preference', pinned: false, createdAt: 2000 + i });
+  for (let i = 0; i < 40; i++) mems.push({ id: `sit_${i}`, text: `Studied chapter ${i} today`, tier: 'situational', pinned: false, createdAt: 3000 + i });
 
-  const pruned = ex.pruneMemoriesByTier(mems, 72);
-  assert.equal(pruned.length, 72, 'pruned list respects 72 cap');
-  for (let i = 0; i < 10; i++) assert.ok(pruned.some((m) => m.id === `c_${i}`), `core memory c_${i} preserved`);
-  for (let i = 0; i < 5; i++) assert.ok(pruned.some((m) => m.id === `p_${i}`), `pinned memory p_${i} preserved`);
-  assert.ok(!pruned.some((m) => m.id === 'sit_0'), 'oldest unpinned situational memory sit_0 evicted first');
-  assert.ok(pruned.some((m) => m.id === 'pref_0'), 'preference memories survive while situational slots absorb eviction');
+  const pruned = ex.pruneMemoriesByTier(mems, ex.MEMORY_TIER_QUOTAS);
+  const c1 = ex.countMemoriesByTier(pruned);
+  assert.equal(c1.core, 18, 'all core items preserved (never auto-evicted)');
+  assert.equal(c1.preference, 24, 'preference capped independently at 24');
+  assert.equal(c1.situational, 40, 'all 40 situational notes untouched by core/preference overflow');
+  assert.ok(!pruned.some((m) => m.id === 'pref_0') && pruned.some((m) => m.id === 'pref_4'), 'oldest unpinned preferences evicted first');
+  assert.ok(pruned.some((m) => m.id === 'sit_0'), 'oldest situational note sit_0 survives core/preference growth');
 
-  // 2. Full-mode buildMemoryPromptBlock caps injection at PROMPT_MAX_MEMORIES (28) even when 72 stored
-  ex.state.memories = pruned;
-  const block = ex.buildMemoryPromptBlock(Date.now(), { userText: 'chapter 39 snack 29' });
+  // 2. Situational overflow evicts oldest unpinned situational only, preserving pinned & other tiers
+  const sitOverflow = [
+    ...pruned.filter((m) => m.tier !== 'situational'),
+    { id: 'sit_pin_1', text: 'Pinned deadline note 1', tier: 'situational', pinned: true, createdAt: 500 },
+    { id: 'sit_pin_2', text: 'Pinned deadline note 2', tier: 'situational', pinned: true, createdAt: 501 },
+    ...Array.from({ length: 45 }, (_, i) => ({ id: `so_${i}`, text: `Daily note ${i}`, tier: 'situational', pinned: false, createdAt: 4000 + i })),
+  ];
+  const prunedSit = ex.pruneMemoriesByTier(sitOverflow, ex.MEMORY_TIER_QUOTAS);
+  const c2 = ex.countMemoriesByTier(prunedSit);
+  assert.equal(c2.situational, 40, 'situational capped independently at 40');
+  assert.ok(prunedSit.some((m) => m.id === 'sit_pin_1') && prunedSit.some((m) => m.id === 'sit_pin_2'), 'pinned situational items never auto-evicted');
+  assert.ok(!prunedSit.some((m) => m.id === 'so_0') && prunedSit.some((m) => m.id === 'so_44'), 'oldest unpinned situational notes evicted');
+  assert.equal(c2.preference, 24, 'preference quota untouched by situational overflow');
+
+  // 3. Full-mode buildMemoryPromptBlock caps injection at <= 24 (<= 12 core+pinned + >= 12 contextual)
+  const fullPool = [
+    ...Array.from({ length: 16 }, (_, i) => ({ id: `fc_${i}`, text: `Core fact ${i}`, tier: 'core', pinned: i < 4, createdAt: 1000 + i })),
+    ...Array.from({ length: 24 }, (_, i) => ({ id: `fp_${i}`, text: `User likes drink ${i}`, tier: 'preference', pinned: false, createdAt: 2000 + i })),
+    ...Array.from({ length: 40 }, (_, i) => ({ id: `fs_${i}`, text: `Reviewed chapter ${i}`, tier: 'situational', pinned: false, createdAt: 3000 + i })),
+  ];
+  ex.state.memories = fullPool;
+  const block = ex.buildMemoryPromptBlock(Date.now(), { userText: 'chapter 39 drink 23' });
   const bulletLines = block.split('\n').filter((l) => l.startsWith('- '));
-  assert.ok(bulletLines.length <= ex.PROMPT_MAX_MEMORIES, `buildMemoryPromptBlock injects <= 28 memories (got ${bulletLines.length})`);
+  const prioBullets = bulletLines.filter((l) => l.startsWith('- [core] ') || l.startsWith('- [pinned] '));
+  assert.equal(bulletLines.length, 24, `full-mode buildMemoryPromptBlock injects exactly 24 when 80 stored (got ${bulletLines.length})`);
+  assert.equal(prioBullets.length, 12, `core+pinned bullets capped at 12 (got ${prioBullets.length})`);
+  assert.equal(bulletLines.length - prioBullets.length, 12, 'remaining 12 slots filled with relevant/recent preference & situational items');
 
-  // 3. Legacy v2.10.0 backup migration infers core/preference/situational tiers and preserves pinned
+  // 4. Backup export/import round-trip preserves exact 16/24/40=80 quotas without dropping situational notes
+  const exportedJson = JSON.stringify(ex.buildBackupPayload());
+  const { exports: ex2 } = loadRealAppHelpers();
+  ex2.importBackupJson(exportedJson);
+  const rc = ex2.countMemoriesByTier(ex2.state.memories);
+  assert.deepEqual({ core: rc.core, preference: rc.preference, situational: rc.situational, total: rc.total }, { core: 16, preference: 24, situational: 40, total: 80 });
+
+  // 5. Legacy v2.10.0 backup migration infers core/preference/situational tiers and preserves pinned
   ex.state.memories = [];
   if (ex.state.characters?.alice?.memory) ex.state.characters.alice.memory.items = [];
   const legacyBackup = JSON.stringify({
@@ -6718,17 +6780,18 @@ test('Milestone 5b (v2.10.1-beta): 3-Tier Pin-Protected Memory eviction, zero ra
   assert.equal(byText['Reviewed calculus notes tonight']?.tier, 'situational', 'legacy situational note defaults to situational');
   assert.equal(byText["User's name is Alvito"]?.pinned, false, 'legacy memories initialize pinned=false');
 
-  // 4. Static guardrail: zero raw .slice(-MAX_MEMORIES) or .slice(-maxMemories) across memory/persistence/backup modules
+  // 6. Static guardrail: zero raw .slice(-MAX_MEMORIES) or .slice(-maxMemories) across memory/persistence/backup modules
   for (const rel of ['src/character/memoryAndResetUtils.js', 'src/character/statePersistence.js', 'src/character/sessionBackup.js']) {
     const src = fs.readFileSync(path.join(rootDir, rel), 'utf8');
     assert.ok(!/\.slice\(\s*-\s*(?:MAX_MEMORIES|maxMemories)\s*\)/.test(src), `${rel} must use pruneMemoriesByTier instead of raw .slice(-MAX_MEMORIES)`);
   }
 
-  // 5. Line-count & precompiled CSS guardrails
+  // 7. Line-count & precompiled CSS guardrails
   const modalsLines = fs.readFileSync(path.join(rootDir, 'src', 'ui', 'modalsAndChatUI.js'), 'utf8').split('\n').length;
   assert.ok(modalsLines <= 1091, `modalsAndChatUI.js must stay <= 1,091 lines (got ${modalsLines})`);
   const personaUiSrc = fs.readFileSync(path.join(rootDir, 'src', 'ui', 'personaAndMemoryUI.js'), 'utf8');
   const secModalsSrc = fs.readFileSync(path.join(rootDir, 'src', 'ui', 'secondaryModals.js'), 'utf8');
+  assert.ok(secModalsSrc.includes('id="memory-tier-counts"') && secModalsSrc.includes('0 / 80'), 'secondaryModals.js renders 0 / 80 and #memory-tier-counts');
   for (const forbidden of ['accent-amber-400', 'accent-emerald-400', 'text-amber-300', 'border-amber-400/40', 'border-rose-400/40', 'bg-indigo-500/20', 'line-clamp-2', 'resize-y', 'min-h-[60px]']) {
     assert.ok(!personaUiSrc.includes(forbidden) && !secModalsSrc.includes(forbidden) && !publicHtml.includes(forbidden), `must not use uncompiled Tailwind class: ${forbidden}`);
   }

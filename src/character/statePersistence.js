@@ -26,20 +26,10 @@ import {
   calculateLandscapeChatSheetLayout, createDefaultSheetLayout, normalizeSheetLayout,
 } from '../ui/chatSheetLayout.js';
 import {
-  MEMORY_TIERS,
-  DEFAULT_MAX_MEMORIES,
-  PROMPT_MAX_MEMORIES,
-  normalizeMemoryKey,
-  sanitizeMemoryText,
-  inferMemoryTier,
-  normalizeMemoryEntry,
-  pruneMemoriesByTier,
-  filterEnduringMemories,
-  extractOfflineMemories,
-  applyEnduringMemories,
-  buildResetScopePlan,
-  formatTimeAway,
-  selectRelevantMemories,
+  MEMORY_TIERS, MEMORY_TIER_QUOTAS, DEFAULT_MAX_MEMORIES, PROMPT_MAX_MEMORIES, PROMPT_CORE_PINNED_CAP,
+  normalizeMemoryKey, sanitizeMemoryText, inferMemoryTier, normalizeMemoryEntry,
+  countMemoriesByTier, pruneMemoriesByTier, filterEnduringMemories, extractOfflineMemories,
+  applyEnduringMemories, buildResetScopePlan, formatTimeAway, selectRelevantMemories, selectPromptMemories,
 } from './memoryAndResetUtils.js';
 import {
   SAFE_CLIPBOARD_BACKUP_BYTES,
@@ -56,10 +46,10 @@ import {
 export {
   CHAT_DETENTS, normalizeChatDetent, resolvePortraitDetentHeights,
   resolveClosestChatDetent, resolveNextChatDetent,
-  MEMORY_TIERS, DEFAULT_MAX_MEMORIES, PROMPT_MAX_MEMORIES,
-  normalizeMemoryKey, sanitizeMemoryText, inferMemoryTier, normalizeMemoryEntry, pruneMemoriesByTier,
-  filterEnduringMemories, extractOfflineMemories, applyEnduringMemories, buildResetScopePlan,
-  formatTimeAway, selectRelevantMemories,
+  MEMORY_TIERS, MEMORY_TIER_QUOTAS, DEFAULT_MAX_MEMORIES, PROMPT_MAX_MEMORIES, PROMPT_CORE_PINNED_CAP,
+  normalizeMemoryKey, sanitizeMemoryText, inferMemoryTier, normalizeMemoryEntry,
+  countMemoriesByTier, pruneMemoriesByTier, filterEnduringMemories, extractOfflineMemories,
+  applyEnduringMemories, buildResetScopePlan, formatTimeAway, selectRelevantMemories, selectPromptMemories,
   SAFE_CLIPBOARD_BACKUP_BYTES, sanitizeBackupRecord, rebuildChatHistoryFromLog,
 };
 
@@ -281,7 +271,7 @@ export function storageRemove(key) {
 }
 
 function sanitizeMemoriesArray(rawItems) {
-  return sanitizeMemoriesList(rawItems, MAX_MEMORIES);
+  return sanitizeMemoriesList(rawItems, MEMORY_TIER_QUOTAS);
 }
 
 export function buildSessionPayload() {
@@ -362,7 +352,7 @@ export function syncActiveCharacterRecord() {
   rec.affective = normalizeAffectiveState(state.affective, rec.profile);
   rec.memory = {
     enabled: Boolean(state.memoryEnabled),
-    items: pruneMemoriesByTier(state.memories, MAX_MEMORIES),
+    items: pruneMemoriesByTier(state.memories, MEMORY_TIER_QUOTAS),
   };
   rec.session = buildSessionPayload();
   state.characterProfile = rec.profile;
@@ -402,7 +392,7 @@ export function saveMemoriesToStorage() {
       JSON.stringify({
         version: 1,
         enabled: Boolean(state.memoryEnabled),
-        items: pruneMemoriesByTier(state.memories, MAX_MEMORIES),
+        items: pruneMemoriesByTier(state.memories, MEMORY_TIER_QUOTAS),
       })
     );
     return okV2 || okLegacy;
@@ -418,7 +408,7 @@ export function saveAffectiveState() {
 export function addMemories(candidates, { respectToggle = true, defaultTier = null, defaultPinned = false } = {}) {
   if (respectToggle && !state.memoryEnabled) return [];
   const res = applyEnduringMemories(state.memories, candidates, {
-    maxMemories: MAX_MEMORIES,
+    maxMemories: MEMORY_TIER_QUOTAS,
     defaultTier,
     defaultPinned,
   });
@@ -479,14 +469,14 @@ export function executeGranularResetState({ scope = 'current', targets = {} } = 
   }, { scope, targets });
 }
 
-export function buildMemoryPromptBlock(nowMs = Date.now(), { maxItems = PROMPT_MAX_MEMORIES, userText = '' } = {}) {
+export function buildMemoryPromptBlock(nowMs = Date.now(), { maxItems = PROMPT_MAX_MEMORIES, corePinnedCap = PROMPT_CORE_PINNED_CAP, userText = '' } = {}) {
   const lines = [];
   const away = formatTimeAway(state.lastVisitAt, nowMs);
   if (away) {
     lines.push(`Last conversation with this user was ${away}.`);
   }
   const cap = Math.max(1, Math.min(Number(maxItems) || PROMPT_MAX_MEMORIES, PROMPT_MAX_MEMORIES));
-  const chosen = selectRelevantMemories(userText, cap, state.memories);
+  const chosen = selectPromptMemories(userText, { maxItems: cap, corePinnedCap }, state.memories);
   if (chosen.length > 0) {
     lines.push('Long-term memories you know about this user:');
     chosen.forEach((m) => {

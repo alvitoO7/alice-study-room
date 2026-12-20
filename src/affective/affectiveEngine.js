@@ -289,19 +289,24 @@ export function moodToExpressionKey(aff, context = {}) {
     .sort((a, b) => (b.salience - a.salience) || (b.val - a.val));
   const top = ranked[0];
 
-  // Check acute negative/vivid reactions before gentle signature pose overrides
-  const hasAcuteNonWarm = ['anger', 'fear', 'disgust', 'surprise', 'sadness'].some(
+  // Check hostile/startled acute reactions separately so gentle fatigue (sadness 0.34-0.57) still resolves to 'cozy'
+  const hasHostileOrStartled = ['anger', 'fear', 'disgust', 'surprise'].some(
     (ax) => (mood[ax] ?? 0) >= 0.34
   );
+  const hasAcuteNonWarm = hasHostileOrStartled || (mood.sadness ?? 0) >= 0.34;
+
+  // Fatigued / drained states resolve to 'cozy' when trust >= 0.40 and no hostile/startled spike or severe grief
+  if (
+    !hasHostileOrStartled &&
+    (mood.sadness ?? 0) < 0.58 &&
+    (context.intent === 'tired_unwind' || context.bucket === 'drained' || (context.lateNight && up.arousal <= -0.25)) &&
+    (mood.trust ?? 0) >= 0.40
+  ) {
+    return 'cozy';
+  }
 
   // Contextual Signature Desk Poses when emotion isn't acutely spiking elsewhere
   if (!hasAcuteNonWarm) {
-    if (
-      (context.intent === 'tired_unwind' || context.bucket === 'drained' || (context.lateNight && up.arousal <= -0.25)) &&
-      (mood.trust ?? 0) >= 0.40
-    ) {
-      return 'cozy';
-    }
     if (
       (context.intent === 'study_stuck' || context.intent === 'exam_prep') &&
       (mood.anticipation ?? 0) >= 0.35 &&

@@ -8,6 +8,8 @@ import {
 } from '../character/aliceCatalog.js';
 import {
   state,
+  MEMORY_TIER_QUOTAS,
+  countMemoriesByTier,
   getActiveCharacterProfile,
   removeMemoryById,
   toggleMemoryPinById,
@@ -25,8 +27,8 @@ import { showToast } from './toastAndOverlaysUI.js';
 const TIER_CYCLE = ['core', 'preference', 'situational'];
 const TIER_META = {
   core: { label: 'Core', cls: 'mem-tier-core', title: 'Core fact — protected from auto-eviction (tap to change tier)' },
-  preference: { label: 'Pref', cls: 'mem-tier-preference', title: 'Preference — evicted only after situational notes (tap to change tier)' },
-  situational: { label: 'Note', cls: 'mem-tier-situational', title: 'Situational note — evicted first when full (tap to change tier)' },
+  preference: { label: 'Pref', cls: 'mem-tier-preference', title: 'Preference — evicted only within Preference quota (tap to change tier)' },
+  situational: { label: 'Note', cls: 'mem-tier-situational', title: 'Situational note — evicted only within Note quota (tap to change tier)' },
 };
 
 const SLIDER_DOM_IDS = {
@@ -98,6 +100,11 @@ export function renderTraitSlidersUI() {
 }
 
 export function renderTieredMemoryList(onChanged = null) {
+  const tierCountsEl = document.getElementById('memory-tier-counts');
+  if (tierCountsEl) {
+    const c = countMemoriesByTier(state.memories);
+    tierCountsEl.textContent = `Core ${c.core}/${MEMORY_TIER_QUOTAS.core} · Pref ${c.preference}/${MEMORY_TIER_QUOTAS.preference} · Note ${c.situational}/${MEMORY_TIER_QUOTAS.situational}`;
+  }
   const listEl = document.getElementById('memory-list');
   if (!listEl) return;
   const charName = getActiveCharacterProfile()?.name || 'Alice';

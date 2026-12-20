@@ -160,8 +160,15 @@ export function extractOfflineMemories(userText) {
 }
 
 export const MEMORY_TIERS = ['core', 'preference', 'situational'];
-export const DEFAULT_MAX_MEMORIES = 72;
-export const PROMPT_MAX_MEMORIES = 28;
+export const MEMORY_TIER_QUOTAS = Object.freeze({
+  core: 16,
+  preference: 24,
+  situational: 40,
+});
+export const DEFAULT_MAX_MEMORIES =
+  MEMORY_TIER_QUOTAS.core + MEMORY_TIER_QUOTAS.preference + MEMORY_TIER_QUOTAS.situational; // 80
+export const PROMPT_MAX_MEMORIES = 24;
+export const PROMPT_CORE_PINNED_CAP = 12;
 
 const CORE_MEMORY_RE = /^(?:user(?:'s)?\s+name\s+is\b)|(?:\b(?:studying|major|jurusan|works?\s+as|kerja\s+sebagai|is\s+from|lives?\s+in|tinggal\s+di|hometown|pronouns?|birthday|pet\b|cat\b|dog\b|sibling|brother|sister|family)\b)/i;
 const PREFERENCE_MEMORY_RE = /\b(?:likes?|loves?|enjoys?|favorite|favourite|hobi|hobby|hobbies|suka|favorit|prefers?|dislikes?|hates?|music|coffee|tea|matcha|game|anime|food|drink|playlist|jazz|lofi|lo-fi)\b/i;
@@ -191,30 +198,73 @@ export function normalizeMemoryEntry(raw, idx = 0, now = Date.now()) {
   return entry;
 }
 
+export function countMemoriesByTier(list) {
+  const counts = { core: 0, preference: 0, situational: 0, pinned: 0, total: 0 };
+  if (!Array.isArray(list)) return counts;
+  for (let i = 0; i < list.length; i++) {
+    const m = list[i];
+    if (!m) continue;
+    const tier = MEMORY_TIERS.includes(m.tier) ? m.tier : inferMemoryTier(m.text || m);
+    counts[tier] += 1;
+    if (m.pinned) counts.pinned += 1;
+    counts.total += 1;
+  }
+  return counts;
+}
+
+function memoryTimestampMs(entry, fallbackIdx = 0) {
+  const ts = entry?.createdAt;
+  if (typeof ts === 'number' && Number.isFinite(ts)) return ts;
+  if (typeof ts === 'string') {
+    const parsed = Date.parse(ts);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return fallbackIdx;
+}
+
+function resolveTierQuotas(quotasOrCap) {
+  if (quotasOrCap && typeof quotasOrCap === 'object') {
+    return {
+      core: Math.max(1, Number(quotasOrCap.core) || MEMORY_TIER_QUOTAS.core),
+      preference: Math.max(1, Number(quotasOrCap.preference) || MEMORY_TIER_QUOTAS.preference),
+      situational: Math.max(1, Number(quotasOrCap.situational) || MEMORY_TIER_QUOTAS.situational),
+    };
+  }
+  return MEMORY_TIER_QUOTAS;
+}
+
 /**
- * 3-tier pin-protected eviction:
+ * Independent per-tier pin-protected eviction (Core 16 / Pref 24 / Note 40 = 80):
  * 1. Never auto-evict `pinned === true` or `tier === 'core'` items.
- * 2. Evict oldest unpinned `situational` items first.
- * 3. Evict oldest unpinned `preference` items next.
+ * 2. Enforce `preference` (24) and `situational` (40) quotas strictly inside each tier:
+ *    accumulating core/preference items NEVER evicts situational notes, and vice versa.
  */
-export function pruneMemoriesByTier(list, cap = DEFAULT_MAX_MEMORIES) {
-  const limit = Math.max(1, Number(cap) || DEFAULT_MAX_MEMORIES);
+export function pruneMemoriesByTier(list, quotas = MEMORY_TIER_QUOTAS) {
+  const q = resolveTierQuotas(quotas);
   const out = Array.isArray(list)
     ? list.map((m, i) => normalizeMemoryEntry(m, i)).filter(Boolean)
     : [];
-  while (out.length > limit) {
-    const sitIdx = out.findIndex((m) => !m.pinned && m.tier === 'situational');
-    if (sitIdx >= 0) {
-      out.splice(sitIdx, 1);
-      continue;
+
+  for (const tier of ['preference', 'situational']) {
+    const limit = q[tier];
+    const indices = [];
+    for (let i = 0; i < out.length; i++) {
+      if (out[i].tier === tier) indices.push(i);
     }
-    const prefIdx = out.findIndex((m) => !m.pinned && m.tier === 'preference');
-    if (prefIdx >= 0) {
-      out.splice(prefIdx, 1);
-      continue;
+    if (indices.length <= limit) continue;
+
+    // Evict oldest unpinned entries strictly within this tier
+    const evictable = indices
+      .filter((i) => !out[i].pinned)
+      .map((i) => ({ idx: i, ts: memoryTimestampMs(out[i], i) }))
+      .sort((a, b) => (a.ts - b.ts) || (a.idx - b.idx));
+
+    const toDropCount = Math.min(indices.length - limit, evictable.length);
+    if (toDropCount <= 0) continue;
+    const dropSet = new Set(evictable.slice(0, toDropCount).map((e) => e.idx));
+    for (let i = out.length - 1; i >= 0; i--) {
+      if (dropSet.has(i)) out.splice(i, 1);
     }
-    // Only pinned and/or core memories remain — never auto-evict them
-    break;
   }
   return out;
 }
@@ -222,7 +272,7 @@ export function pruneMemoriesByTier(list, cap = DEFAULT_MAX_MEMORIES) {
 export function applyEnduringMemories(
   existingMemories,
   candidates,
-  { maxMemories = DEFAULT_MAX_MEMORIES, now = Date.now(), defaultTier = null, defaultPinned = false } = {},
+  { maxMemories = MEMORY_TIER_QUOTAS, now = Date.now(), defaultTier = null, defaultPinned = false } = {},
 ) {
   const next = Array.isArray(existingMemories)
     ? existingMemories.map((m, i) => normalizeMemoryEntry(m, i, now)).filter(Boolean)
@@ -340,4 +390,59 @@ export function selectRelevantMemories(userText = '', limit = PROMPT_MAX_MEMORIE
   });
   scored.sort((a, b) => b.score - a.score || b.idx - a.idx);
   return scored.slice(0, cap).map((s) => s.m);
+}
+
+/**
+ * Cloud / Full-mode prompt selection decoupled from 16/24/40 storage:
+ * Caps injected memories at `<= 24` total with at most `<= 12` pinned/core items,
+ * filling the remaining slots with the most relevant/recent preference + situational notes.
+ */
+export function selectPromptMemories(
+  userText = '',
+  { maxItems = PROMPT_MAX_MEMORIES, corePinnedCap = PROMPT_CORE_PINNED_CAP } = {},
+  memories = [],
+) {
+  if (!Array.isArray(memories) || memories.length === 0) return [];
+  const totalCap = Math.max(1, Math.min(Number(maxItems) || PROMPT_MAX_MEMORIES, PROMPT_MAX_MEMORIES));
+  const prioCap = Math.max(0, Math.min(Number(corePinnedCap) ?? PROMPT_CORE_PINNED_CAP, totalCap));
+  const normalized = memories.map((m, i) => normalizeMemoryEntry(m, i)).filter(Boolean);
+  const qTokens = new Set(
+    String(userText || '')
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .filter((w) => w.length >= 3)
+  );
+
+  const scoreItem = (m, idx) => {
+    const text = String(m?.text || '');
+    const words = text.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 3);
+    let score = 0;
+    if (m.pinned) score += 6;
+    if (/user(?:'s)?\s+name\s+is/i.test(text)) score += 5;
+    for (const w of words) {
+      if (qTokens.has(w)) score += 2;
+    }
+    const tsScore = (idx / Math.max(1, normalized.length)) * 0.5;
+    return score + tsScore;
+  };
+
+  const priorityPool = [];
+  const contextualPool = [];
+  normalized.forEach((m, idx) => {
+    const entry = { m, idx, ts: memoryTimestampMs(m, idx), score: scoreItem(m, idx) };
+    if (m.pinned || m.tier === 'core') {
+      priorityPool.push(entry);
+    } else {
+      if (m.tier === 'preference') entry.score += 0.6;
+      contextualPool.push(entry);
+    }
+  });
+
+  priorityPool.sort((a, b) => (b.score - a.score) || (b.ts - a.ts) || (b.idx - a.idx));
+  contextualPool.sort((a, b) => (b.score - a.score) || (b.ts - a.ts) || (b.idx - a.idx));
+
+  const chosenPriority = priorityPool.slice(0, prioCap);
+  const remainingSlots = Math.max(0, totalCap - chosenPriority.length);
+  const chosenContextual = contextualPool.slice(0, remainingSlots);
+  return [...chosenPriority, ...chosenContextual].map((e) => e.m);
 }
