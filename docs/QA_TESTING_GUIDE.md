@@ -1,6 +1,6 @@
 # Human QA & Problem-Retraced Testing Guide (`docs/QA_TESTING_GUIDE.md`)
 
-> **Purpose:** Your hands-on **Human Testing Handbook** built directly from every real-device bug report across `v2.6.2` → `v2.10.0`. Every test below (`HT-01` – `HT-20`) maps a real problem you previously hit to the exact **step-by-step action** and **Pass/Fail check** on your Android phone and PC.
+> **Purpose:** Your hands-on **Human Testing Handbook** built directly from every real-device bug report across `v2.6.2` → `v2.10.1`. Every test below (`HT-01` – `HT-21`) maps a real problem you previously hit to the exact **step-by-step action** and **Pass/Fail check** on your Android phone and PC.
 > See [`PLAYBOOK.md`](./PLAYBOOK.md) for Beat 0–5 workflow, [`AUDIT_GUIDE.md`](./AUDIT_GUIDE.md) for read-only audits, and [`DEVELOPER_FIELD_GUIDE.md`](./DEVELOPER_FIELD_GUIDE.md) for engineering lessons.
 
 ---
@@ -10,11 +10,11 @@
 | Release Type | Time | Run These Tests |
 | :--- | :---: | :--- |
 | **Tiny Hotfix / Targeted Fix** | ~2–3 min | `HT-01`, `HT-02`, `HT-03`, `HT-04` + the specific `HT-##` for the changed area |
-| **Milestone Release Candidate (e.g. `v2.10.0`)** | ~8–10 min | Full pass **`HT-01` → `HT-20`** across Android APK + Desktop `.html` / Canvas |
-| **Milestone 5a (`v2.10.0`) Primary Focus** | ~4–5 min | `HT-01`, **`HT-20`** |
+| **Milestone Release Candidate (e.g. `v2.10.1`)** | ~8–10 min | Full pass **`HT-01` → `HT-21`** across Android APK + Desktop `.html` / Canvas |
+| **Milestone 5b (`v2.10.1`) Primary Focus** | ~4–5 min | `HT-01`, **`HT-21`** |
 
 > **Why Human Testing Still Matters (3-Layer Pyramid):**
-> - **Layer 1 (`npm test`, `75+` tests):** Proves logic, migrations, API fallbacks, LRU/shader math, `< 1,200`-line & acyclic-graph caps, and bundle contents.
+> - **Layer 1 (`npm test`, `81+` tests):** Proves logic, migrations, API fallbacks, LRU/shader math, `< 1,200`-line & acyclic-graph caps, and bundle contents.
 > - **Layer 2 (Headless Chrome WebGL CDP across `390×844` / `844×390` / `1440×900`):** Proves real boot, CSS loading, zero console/AudioContext errors, and bounding-box geometry.
 > - **Layer 3 (This Guide — Real Phone + PC):** The **only** layer that catches real Android WebView RAM/thermals, soft-keyboard bounce, `backdrop-filter` flicker, touch ghost-clicks, speaker vs. headphone acoustics, smooth feel, and UX clutter.
 
@@ -185,6 +185,15 @@
   2. **Unified `Portrait Packs` Hub:** Tap `⬆ Import Pack` inside **Portrait Packs** and import both a `DEFLATE` `.zip` pack (e.g. `#00FF00` green-screen PNGs under `portraits/orange/*.png`) and loose pose images; confirm `#00FF00` keys out cleanly and `Orange Outer` auto-activates.
   3. **`gemini-4-hydrogen` Chat & Plutchik Wheel:** Send a chat message with `gemini-4-hydrogen` (verify online reply, not Offline fallback), then open **Character → Appearance & Poses** on Portrait + Desktop to verify zero overlapping text/dyads (`<= 330px` on PC) and crisp taps on `Aggressiveness` + `Admiration`.
 - **Pass Criteria:** Custom outfits persist cleanly, `.zip` and loose pose imports both succeed with chroma cutout, `gemini-4-hydrogen` replies online cleanly, and all 32 Plutchik labels/dyads render without overlap.
+
+#### `HT-21` — Soul & Continuity (Multi-Turn Grief Recovery, `cozy` Pose, Canon Bio Card, 4 Trait Sliders & `16/24/40` Pinned Memory)
+- **Originating Bug Reports (`v2.10.1-beta` – `beta.3`):** Low-valence fatigue blocked `'cozy'` pose; placeholder Alice Bio Card lacked locked Marlowe, BC / Yogyakarta canon; single shared memory pool risked `core`/`preference` evicting `situational` notes; sequential neutral/topic-shift turns stayed locked in `grief` after `"I am heartbroken and exhausted"`. *(Automated guards: Tests 76–81)*
+- **How to Test:**
+  1. **Multi-Turn Offline Recovery (Zero Resets):** With no API key, send `"I am heartbroken and exhausted"` → `"What exam do we study tomorrow?"` → `"I am so tired tonight"` → `"Good morning! Ready to study?"`.
+  2. **Bio Card & Custom Isolation:** Open **Character → Bio Card** on Alice (verify Yogyakarta / Marlowe, BC / Counseling & Affective Lab canon), then switch to a custom companion (verify all 4 fields start blank).
+  3. **Trait Sliders & Double-Tap Reset:** Open **Settings → Mood Inspector**, move the 4 sliders (`Warmth`, `Energy`, `Calmness`, `Sensitivity`), verify `Custom` badge appears, then double-tap each slider to snap back to **`65 / 55 / 55 / 50`**.
+  4. **Per-Tier Memory Quotas & Pin Protection:** Open **Settings → Memory & Data**, verify readout `Core X/16 · Pref Y/24 · Note Z/40` (`T / 80`), toggle `📌 Pin` on a note, and confirm `v2.10.0` JSON backups import losslessly.
+- **Pass Criteria:** Turn sequence resolves **`😭 Grief` → `🤔 Thinking` → `☕ Cozy` → `✨ Excited`/`Warm`/`Happy`** with no grief lock; Alice Bio Card shows Marlowe/Yogyakarta canon with zero bleed onto custom companions; sliders reset to `65/55/55/50`; memory tier counts and pins persist cleanly.
 
 ---
 

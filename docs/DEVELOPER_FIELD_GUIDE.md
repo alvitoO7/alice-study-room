@@ -282,6 +282,13 @@
   1. For `isGeminiThinkingLevelModel(model)`, always set `thinkingConfig: { thinkingLevel: 'LOW' }` (never `'MINIMAL'` or deprecated `thinkingBudget`, which return `400`), enforce `maxOutputTokens >= 8192` (`4096` for vision describe), strip `responseSchema` *before* `thinkingConfig` on `400`, and strip `thinkingConfig` when falling back to `gemini-2.5-*`.
   2. Always place custom sizing rules (like `#plutchik-svg { max-width: 330px; }`) in `public/styles/app.css` unless verified in `public/vendor/tailwind.css`.
 
+### 4.18 Single-Turn Tests Hide Multi-Turn Affective Locks (Turn Decay, Echo Guard & Extreme-Key Step-Down)
+- **How you hit it:** During Milestone `5b` (`v2.10.1-beta.2`), `"I am heartbroken and exhausted"` spiked `sadness >= 0.75` (`grief`). Every isolated single-turn test passed, yet real sequential chatting (`"What exam do we study tomorrow?"` → `"I am so tired tonight"` seconds later) stayed permanently locked in `grief` because wall-clock `0.05/min` decay barely moved across 10 seconds, `moodToExpressionKey()` returned `grief` again, and `reconcileTurnAffect()` pumped `+0.28` back into `sadness` for the expression that had just echoed out.
+- **The Rule:**
+  1. Combine wall-clock decay with **per-turn conversational relaxation** (`applyTurnRelaxation`) scaled by `decay_rate`, pulling non-reinforced acute axes briskly toward baseline on neutral/positive turns and topic shifts.
+  2. **Echo-guard post-turn impulses:** Never call `applyAcuteTurnImpulse()` on extreme/acute negative axes unless the *current* turn's input carried matching VAD or hint signals.
+  3. **Gate consecutive extreme faces (`extremeKeyGate`):** Track `last_expression` and step `grief→sadness`, `terror→apprehension`, `rage→annoyance`, and `loathing→disappointment` on back-to-back turns lacking a fresh extreme trigger—and always test a **single shared-state multi-turn sequence** (`+10s` apart, zero resets).
+
 
 
 
