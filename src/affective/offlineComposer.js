@@ -151,6 +151,107 @@ const OPENER_POOLS = {
   ],
 };
 
+const OPENER_POOLS_ID = {
+  celebration: [
+    'WAH SERIUSAN?! Kamu beneran berhasil!! 🎉',
+    'YESS!! Keren banget hasilnya—aku ikutan senyum lebar nih! 🥳',
+    'Gokil, menang besar!! Kita WAJIB rayain momen ini! ✨',
+    'Aku udah yakin kamu pasti bisa—hasilnya mantap banget! 🌟',
+    'Tunggu dulu, ini berita paling top hari ini! 🎉',
+  ],
+  disgust_joke: [
+    'IH, bentar—bilang dong kamu cuma bercanda barusan! 🤢',
+    'Nggak ah, skip banget!! Perutku langsung ikut geli bacanya!',
+    'Astaga, siapa sih yang kepikiran kombinasi kayak gitu?! 🤢',
+    'Duh, kebayang aja udah bikin merinding—resmi di-veto dari meja ini! 😤',
+    'Haha ih jorok ah!! Bisa-bisanya nyeletuk gitu tiba-tiba!',
+  ],
+  scare: [
+    'AAAH—jangan ngomong gitu pas ruangan lagi sepi dong! 😱',
+    'Bentar, seriusan?! Kamu beneran dengar sesuatu atau cuma mau nakutin aku?!',
+    'Jantungku langsung deg-degan nih—jadi ikutan nengok ke belakang kan! 😨',
+    'Waduh, serem banget! Jangan ubah meja belajar jadi film horor tiba-tiba dong!',
+    'Hati-hati ya! Sumpah barusan langsung merinding beneran nih! 😱',
+  ],
+  affection: [
+    'Ih, jangan gitu dong—jadi malu sendiri nih aku! ❤️',
+    'Makasih banyak ya udah bilang gitu—ngobrol sama kamu emang selalu bikin hari lebih hangat.',
+    'Manis banget sih ngomongnya—seneng banget bisa nemenin kamu di sini! 🥰',
+    'Hehe, kamu selalu tahu cara bikin suasana meja belajar jadi jauh lebih adem.',
+    'Sama-sama ya—kamu selalu boleh jadi diri sendiri di sini kapan aja. ❤️',
+  ],
+  overwhelmed: [
+    'Hei—tarik napas pelan bareng aku dulu ya; kamu nggak harus beresin semuanya sekaligus.',
+    'Duh, kedengerannya berat banget kalau semua numpuk barengan kayak gitu.',
+    'Berhenti sebentar sepuluh detik yuk—kita kecilin tumpukannya biar kerasa lebih masuk akal lagi.',
+    'Aku dengerin kok—pas semuanya datang barengan, hal kecil aja bisa kerasa mustahil.',
+    'Kamu bukan gagal, cuma lagi kelebihan beban aja; kita urai pelan-pelan satu per satu ya.',
+  ],
+  frustrated_high_control: [
+    'Duh, oke—itu emang nyebelin banget sih, wajar banget kalau kamu kesel.',
+    'Seriusan?! Pantes aja kamu bete—kedengerannya bikin naik darah banget.',
+    'Sip, ayo kita salurin keselnya langsung buat beresin masalah ini sampai tuntas.',
+    'Wah, bikin pusing beneran—untung kamu masih punya semangat buat ngatasinnya.',
+    'Setuju, kalau aku di posisimu juga bakal gregetan—yuk langsung sikat bagian yang macet.',
+  ],
+  drained: [
+    'Hari sepanjang itu emang nguras energi banget—yuk lemesin bahu sebentar.',
+    'Duh, kamu kedengerannya udah capek banget… nggak usah maksain diri sekarang ya.',
+    'Nggak ada tekanan malam ini—kadang langkah paling pintar ya istirahat dan dinginin kepala.',
+    'Bateraimu udah jelas kedip merah nih; kita santai-santai aja dulu.',
+    'Duduk santai terus buang napas pelan—kamu udah berusaha keras banget hari ini.',
+  ],
+  sad_support: [
+    'Duh… aku ikut sedih dengar kamu lagi ngerasain itu. Kamu nggak perlu pura-pura kuat di sini.',
+    'Hei, aku duduk di sini nemenin kamu—ambil waktu sebanyak yang kamu butuhin ya.',
+    'Kedengerannya berat banget, dan wajar banget kalau hatimu lagi kerasa sesak.',
+    'Aku dengerin kok… hari kayak gini emang nggak enak, dan kamu nggak harus lewatin sendirian.',
+    'Pelan-pelan aja ya—aku nggak ke mana-mana, kita bisa duduk tenang bareng dulu.',
+  ],
+  study_focus: [
+    'Sip, ayo kita fokus pelan-pelan dan bedah bareng di meja!',
+    'Pas banget—yuk kita pecah materinya biar lebih gampang dicerna.',
+    'Mode belajar aktif! Satu konsep rapi jauh lebih manjur daripada ngebut sekaligus.',
+    'Kita petain bagian paling ribetnya dulu yuk biar sisanya kerasa lebih ringan.',
+    'Oke, buku kebuka—kita urai dari dasar paling simpel dulu ya.',
+  ],
+  playful_tease: [
+    'Haha, oh jadi kita masuk mode bercanda nih sekarang? Siap, aku ladenin!',
+    'Hehe, berani juga ya—selalu aja ada tingkahnya di meja belajar!',
+    'Wah, lagi jahil nih hari ini! Oke lah, lucu juga sih.',
+    'Haha iya deh aku loloskan kali ini—soalnya beneran bikin aku ketawa! 😄',
+    'Heh, pinter banget nyari reaksi aku ya—ada lagi nggak?',
+  ],
+  curious: [
+    'Wah, tunggu—itu sudut pandang yang menarik banget buat dipikirin!',
+    'Hmm, sekarang aku jadi ikutan penasaran nih! Yuk kita kulik bareng.',
+    'Pertanyaan bagus banget—coba kita lihat dari dua sisi bareng-bareng.',
+    'Ooh, seru nih kalau dibahas lebih dalam! Apa yang bikin kamu kepikiran soal itu?',
+    'Menarik banget idenya—pasti ada beberapa lapisan yang asyik buat dibedah.',
+  ],
+  greeting: [
+    'Halo! Seneng banget lihat kamu mampir ke meja belajar!',
+    'Hai! Selamat datang lagi—duduk santai aja dulu yuk!',
+    'Halo!! Pas banget, aku juga baru aja duduk manis di sini.',
+    'Hai hai! Gimana energimu hari ini?',
+    'Selamat datang! Mau santai, ngobrol, atau nyicil kerjaan sedikit bareng?',
+  ],
+  general_positive: [
+    'Haha, suka banget sama auranya! Ceritain dong apa lagi yang seru hari ini.',
+    'Kedengerannya asyik banget—ikut seneng dengernya!',
+    'Wah, energi positif nih! Lanjutin terus momentumnya ya!',
+    'Mantap!! Hal-hal kecil kayak gitu bikin hari kerasa jauh lebih ringan.',
+    'Aku udah ikutan senyum nih—keren banget ritmenya!',
+  ],
+  general_neutral: [
+    'Aku di sini kok di meja nemenin kamu!',
+    'Oke, aku dengerin! Ceritain lebih lanjut dong apa yang lagi kamu pikirin.',
+    'Masuk akal—yuk kita obrolin pelan-pelan di sini.',
+    'Siap, aku nyimak—mau lanjut ke bagian mana nih?',
+    'Santai aja, aku temenin di meja—bebas lempar pikiran apa aja yang lagi lewat.',
+  ],
+};
+
 function selectBucket(vad, intent) {
   if (intent === 'celebration') return 'celebration';
   if (intent === 'disgust_joke') return 'disgust_joke';
@@ -254,38 +355,53 @@ export function humanizeMemoryForDialogue(rawMem, userName = '') {
   return '';
 }
 
-function buildContextBridge({ userText, vad, intent, memories, roomState, clockInfo, scheduleItem, timeAwayText }) {
+function buildContextBridge({ userText, vad, intent, bucket, memories, roomState, clockInfo, scheduleItem, timeAwayText, isIndonesian = false }) {
   const parts = [];
   const userName = extractUserNameFromMemories(memories);
   const relMem = findRelevantMemory(userText, memories);
   const humanized = relMem ? humanizeMemoryForDialogue(relMem, userName) : '';
 
   if (timeAwayText && intent === 'greeting') {
-    parts.push(`Good to have you back after ${timeAwayText}.`);
+    parts.push(isIndonesian
+      ? `Seneng banget kamu balik lagi setelah ${timeAwayText}.`
+      : `Good to have you back after ${timeAwayText}.`);
   }
 
-  if (humanized && (intent === 'study_stuck' || intent === 'exam_prep' || intent === 'overwhelmed' || intent === 'general_chat' || intent === 'greeting')) {
+  const isOverwhelmedOrStudy = intent === 'study_stuck' || intent === 'exam_prep' || bucket === 'overwhelmed' || intent === 'general_chat' || intent === 'greeting';
+  const isSupportiveNameMoment = intent === 'affection' || intent === 'celebration' || bucket === 'sad_support' || bucket === 'overwhelmed' || intent === 'greeting';
+
+  if (humanized && !isIndonesian && isOverwhelmedOrStudy) {
     if (userName && parts.length === 0) {
       parts.push(`Since ${humanized}, ${userName}, we can weave that right into today's pace.`);
     } else {
       parts.push(`Since ${humanized}, we've got good context on our side.`);
     }
-  } else if (userName && (intent === 'affection' || intent === 'celebration' || intent === 'sad_support' || intent === 'greeting')) {
-    parts.push(`I'm really glad you told me, ${userName}.`);
+  } else if (userName && isSupportiveNameMoment) {
+    parts.push(isIndonesian
+      ? `Makasih udah cerita ke aku, ${userName}.`
+      : `I'm really glad you told me, ${userName}.`);
   }
 
   // Room & clock flavor (kept brief — at most 1 room sentence)
   if (roomState) {
     const hrs = Number.isFinite(roomState.hour) ? roomState.hour : (new Date()).getHours();
     if (!roomState.lampOn && !roomState.fairyOn && roomState.mode === 'evening') {
-      parts.push('The room is pitch-dark right now, so flip the lamp on anytime if you want warmer vibes.');
+      parts.push(isIndonesian
+        ? 'Ruangannya lagi gelap banget nih, nyalain lampu meja kapan aja ya kalau mau suasana lebih hangat.'
+        : 'The room is pitch-dark right now, so flip the lamp on anytime if you want warmer vibes.');
     } else if (roomState.audioPlaying) {
-      parts.push('With the lo-fi rain playing in the background, the desk feels extra steady.');
+      parts.push(isIndonesian
+        ? 'Dengan suara hujan lo-fi di latar belakang, meja belajarnya jadi kerasa makin tenang.'
+        : 'With the lo-fi rain playing in the background, the desk feels extra steady.');
     } else if (hrs >= 23 || hrs < 4) {
-      parts.push(`It's already ${clockInfo?.time12 || 'late'}—definitely late-night study hours.`);
+      parts.push(isIndonesian
+        ? `Udah jam ${clockInfo?.time12 || 'malam banget'}—beneran jam begadang belajar nih.`
+        : `It's already ${clockInfo?.time12 || 'late'}—definitely late-night study hours.`);
     } else if (scheduleItem?.day && (intent === 'greeting' || intent === 'study_stuck' || intent === 'exam_prep')) {
       const modeTitle = MODE_META[roomState.mode]?.title || scheduleItem.day;
-      parts.push(`Right now we're in ${modeTitle} mode (${clockInfo?.time12 || ''}).`);
+      parts.push(isIndonesian
+        ? `Sekarang kita lagi di suasana ${modeTitle} (${clockInfo?.time12 || ''}).`
+        : `Right now we're in ${modeTitle} mode (${clockInfo?.time12 || ''}).`);
     }
   }
 
@@ -324,19 +440,34 @@ function buildRegulatedFollowUp(bucket, vad, isIndonesian = false) {
       : 'Tell me the highlight—what part felt the best when it finally clicked?!';
   }
   if (bucket === 'disgust_joke') {
-    return 'Please tell me you have a normal snack nearby to cancel that out!';
+    return isIndonesian
+      ? 'Bilang dong kamu punya camilan normal di dekatmu buat netralin itu!'
+      : 'Please tell me you have a normal snack nearby to cancel that out!';
   }
   if (bucket === 'scare') {
-    return 'Check the lights with me and let’s switch back to cozy vibes ASAP!';
+    return isIndonesian
+      ? 'Cek lampu bareng aku yuk biar suasananya balik adem lagi!'
+      : 'Check the lights with me and let’s switch back to cozy vibes ASAP!';
   }
   if (bucket === 'affection') {
-    return 'How’s the rest of your day treating you so far?';
+    return isIndonesian
+      ? 'Gimana sisa harimu sejauh ini?'
+      : 'How’s the rest of your day treating you so far?';
   }
   if (bucket === 'curious') {
-    return 'What sparked that question—want to brainstorm a few angles together?';
+    return isIndonesian
+      ? 'Apa yang bikin kamu kepikiran soal itu—mau kita kulik beberapa sudut pandang bareng?'
+      : 'What sparked that question—want to brainstorm a few angles together?';
   }
   if (bucket === 'playful_tease') {
-    return 'What’s the game plan next—more banter, studying, or a quick 9:16 selfie?';
+    return isIndonesian
+      ? 'Rencana berikutnya apa nih—lanjut bercanda, belajar, atau selfie 9:16 dulu?'
+      : 'What’s the game plan next—more banter, studying, or a quick 9:16 selfie?';
+  }
+  if (isIndonesian) {
+    return vad.valence >= 0.2
+      ? 'Ada satu hal seru yang lagi kamu tunggu-tunggu hari ini?'
+      : 'Apa nih yang lagi paling banyak muter di kepalamu sekarang?';
   }
   return vad.valence >= 0.2
     ? 'What’s one thing you’re looking forward to next today?'
@@ -361,6 +492,7 @@ export function composeOfflineReply({
   userText = '',
   vad = { valence: 0, arousal: 0, control: 0, intent: 'general_chat', isIndonesian: false },
   affective = null,
+  profile = null,
   memories = [],
   roomState = null,
   now = new Date(),
@@ -370,7 +502,10 @@ export function composeOfflineReply({
 } = {}) {
   const intent = vad.intent || 'general_chat';
   const bucket = selectBucket(vad, intent);
-  const pool = OPENER_POOLS[bucket] || OPENER_POOLS.general_neutral;
+  const isIndonesian = Boolean(vad.isIndonesian);
+  const pool = isIndonesian
+    ? (OPENER_POOLS_ID[bucket] || OPENER_POOLS_ID.general_neutral)
+    : (OPENER_POOLS[bucket] || OPENER_POOLS.general_neutral);
   const seed = hashString(`${userText}|${recentOpeners.length}|${pool.length}`);
   const opener = pickNonRepeating(pool, recentOpeners, seed);
 
@@ -380,17 +515,21 @@ export function composeOfflineReply({
     userText,
     vad,
     intent,
+    bucket,
     memories,
     roomState,
     clockInfo,
     scheduleItem,
     timeAwayText,
+    isIndonesian,
   });
-  const followUp = buildRegulatedFollowUp(bucket, vad, Boolean(vad.isIndonesian));
+  const followUp = buildRegulatedFollowUp(bucket, vad, isIndonesian);
 
   const reply = [opener, bridge, followUp].filter(Boolean).join(' ');
   const expression = expressionOverride || moodToExpressionKey(affective, {
     intent,
+    bucket,
+    profile,
     lateNight: now.getHours() >= 22 || now.getHours() < 5,
   });
 

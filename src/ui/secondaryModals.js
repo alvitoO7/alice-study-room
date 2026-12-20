@@ -361,22 +361,29 @@ export function buildSecondaryModalsMarkup() {
           </button>
 
           <form id="memory-add-form" class="flex items-center gap-1.5">
+            <select id="memory-add-tier" aria-label="Memory tier" class="mem-tier-select">
+              <option value="auto">Auto</option>
+              <option value="core">Core</option>
+              <option value="preference">Pref</option>
+              <option value="situational">Note</option>
+            </select>
             <input
               id="memory-add-input"
               type="text"
               maxlength="140"
               aria-label="Add a memory for Alice"
               placeholder="Teach Alice something (e.g. My name is Alex, studying CS)..."
-              class="flex-1 bg-white/[0.08] border border-white/15 focus:border-rose-400/70 focus:outline-none rounded-xl px-3 py-2 text-xs text-amber-50 placeholder-amber-100/45"
+              class="flex-1 min-w-0 bg-white/[0.08] border border-white/15 focus:border-rose-400/70 focus:outline-none rounded-xl px-3 py-2 text-xs text-amber-50 placeholder-amber-100/45"
             />
             <button type="submit" class="tap-btn shrink-0 px-3 py-2 rounded-xl bg-rose-500/35 border border-rose-300/45 text-xs font-semibold text-white">Add</button>
           </form>
 
           <div class="space-y-1.5">
-            <div class="flex items-center justify-between">
+            <div class="flex items-center justify-between gap-2">
               <span id="memory-list-heading" class="text-xs font-semibold uppercase tracking-wider text-amber-100/70">What Alice Remembers</span>
-              <span id="memory-count-label" class="text-xs font-mono text-rose-200">0 / 40</span>
+              <span id="memory-count-label" class="text-xs font-mono text-rose-200 shrink-0">0 / 80</span>
             </div>
+            <div id="memory-tier-counts" class="mem-tier-summary font-mono text-amber-100/70">Core 0/16 · Pref 0/24 · Note 0/40</div>
             <div id="memory-list" class="space-y-1.5"></div>
           </div>
 
@@ -514,13 +521,34 @@ export function buildSecondaryModalsMarkup() {
               <div id="mood-inspector-bars" class="space-y-1.5"></div>
               <div class="space-y-1.5 pt-1 border-t border-white/10">
                 <div class="flex items-center justify-between gap-2">
-                  <span class="text-xs font-semibold uppercase tracking-wider text-amber-100/70">Personality Archetype</span>
+                  <div class="flex items-center gap-1.5">
+                    <span class="text-xs font-semibold uppercase tracking-wider text-amber-100/70">Personality Archetype</span>
+                    <span id="mood-archetype-custom-badge" class="archetype-custom-badge hidden">Custom</span>
+                  </div>
                   <button id="btn-reset-mood-baseline" type="button" class="tap-btn px-2 py-0.5 rounded-lg bg-white/10 border border-white/15 text-xs text-amber-50">↺ Reset Mood</button>
                 </div>
                 <div class="grid grid-cols-3 gap-1" role="group" aria-label="Personality archetype">
                   <button type="button" data-archetype="cozy_study_buddy" class="archetype-btn tap-btn active py-1.5 px-1.5 rounded-xl border border-white/15 text-xs font-semibold">☕ Cozy Buddy</button>
                   <button type="button" data-archetype="calm_counselor" class="archetype-btn tap-btn py-1.5 px-1.5 rounded-xl border border-white/15 text-xs font-semibold text-amber-100/75">🌿 Calm Guide</button>
                   <button type="button" data-archetype="energetic_sidekick" class="archetype-btn tap-btn py-1.5 px-1.5 rounded-xl border border-white/15 text-xs font-semibold text-amber-100/75">⚡ Sidekick</button>
+                </div>
+                <div id="trait-sliders-panel" class="space-y-2 pt-2 border-t border-white/10">
+                  <div class="space-y-0.5">
+                    <div class="flex justify-between text-xs text-amber-100/80"><label for="trait-slider-warmth">Warmth</label><span id="val-trait-warmth" class="font-mono text-rose-200">65%</span></div>
+                    <input id="trait-slider-warmth" type="range" min="0" max="100" step="1" value="65" data-default="65" title="Double-tap to reset" class="trait-slider w-full" />
+                  </div>
+                  <div class="space-y-0.5">
+                    <div class="flex justify-between text-xs text-amber-100/80"><label for="trait-slider-energy">Energy / Playfulness</label><span id="val-trait-energy" class="font-mono text-rose-200">55%</span></div>
+                    <input id="trait-slider-energy" type="range" min="0" max="100" step="1" value="55" data-default="55" title="Double-tap to reset" class="trait-slider w-full" />
+                  </div>
+                  <div class="space-y-0.5">
+                    <div class="flex justify-between text-xs text-amber-100/80"><label for="trait-slider-calmness">Calmness / Recovery</label><span id="val-trait-calmness" class="font-mono text-rose-200">55%</span></div>
+                    <input id="trait-slider-calmness" type="range" min="0" max="100" step="1" value="55" data-default="55" title="Double-tap to reset" class="trait-slider w-full" />
+                  </div>
+                  <div class="space-y-0.5">
+                    <div class="flex justify-between text-xs text-amber-100/80"><label for="trait-slider-sensitivity">Sensitivity</label><span id="val-trait-sensitivity" class="font-mono text-rose-200">50%</span></div>
+                    <input id="trait-slider-sensitivity" type="range" min="0" max="100" step="1" value="50" data-default="50" title="Double-tap to reset" class="trait-slider w-full" />
+                  </div>
                 </div>
               </div>
             </div>

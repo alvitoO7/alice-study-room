@@ -21,8 +21,10 @@ import {
   normalizeSheetLayout,
 } from '../ui/chatSheetLayout.js';
 import {
+  MEMORY_TIER_QUOTAS,
   normalizeMemoryKey,
-  sanitizeMemoryText,
+  normalizeMemoryEntry,
+  pruneMemoriesByTier,
   buildResetScopePlan,
 } from './memoryAndResetUtils.js';
 
@@ -78,21 +80,12 @@ export function migrateSessionPayloadWithDefaults(rawSess = {}, defaults = {}) {
   };
 }
 
-export function sanitizeMemoriesList(rawItems, maxMemories = 40) {
+export function sanitizeMemoriesList(rawItems, maxMemories = MEMORY_TIER_QUOTAS) {
   if (!Array.isArray(rawItems)) return [];
-  return rawItems
-    .filter((m) => m && typeof (typeof m === 'string' ? m : m.text) === 'string')
-    .map((m, i) => {
-      const text = sanitizeMemoryText(typeof m === 'string' ? m : m.text);
-      if (!text) return null;
-      return {
-        id: String((typeof m === 'object' && m.id) ? m.id : `mem_${Date.now()}_${i}`),
-        text,
-        createdAt: (typeof m === 'object' && m.createdAt) ? m.createdAt : new Date().toISOString(),
-      };
-    })
-    .filter(Boolean)
-    .slice(-maxMemories);
+  const normalized = rawItems
+    .map((m, i) => normalizeMemoryEntry(m, i))
+    .filter(Boolean);
+  return pruneMemoriesByTier(normalized, maxMemories);
 }
 
 export function executeGranularResetOnContext(ctx, { scope = 'current', targets = {} } = {}) {
@@ -180,7 +173,7 @@ export function executeGranularResetOnContext(ctx, { scope = 'current', targets 
   return { plan, affectedCharacterIds: targetIds };
 }
 
-export function sanitizeBackupRecord(rec, { compact = false, maxChatLog = 60, maxChatHistory = 20, maxMemories = 40 } = {}) {
+export function sanitizeBackupRecord(rec, { compact = false, maxChatLog = 60, maxChatHistory = 20, maxMemories = MEMORY_TIER_QUOTAS } = {}) {
   const cleanSession = { ...(rec?.session || {}) };
   // Never leak accidental base64 image/audio blobs or secret keys into text backups
   delete cleanSession.referencePhoto;
@@ -213,7 +206,7 @@ export function sanitizeBackupRecord(rec, { compact = false, maxChatLog = 60, ma
     affective: rec?.affective ? JSON.parse(JSON.stringify(rec.affective)) : undefined,
     memory: {
       enabled: Boolean(rec?.memory?.enabled !== false),
-      items: Array.isArray(rec?.memory?.items) ? rec.memory.items.slice(-maxMemories) : [],
+      items: Array.isArray(rec?.memory?.items) ? pruneMemoriesByTier(rec.memory.items, maxMemories) : [],
     },
     session: cleanSession,
   };
@@ -239,7 +232,7 @@ export function buildBackupPayloadFromContext(ctx, { compact = false } = {}) {
     getActiveCharacterId,
     maxChatLog = 60,
     maxChatHistory = 20,
-    maxMemories = 40,
+    maxMemories = MEMORY_TIER_QUOTAS,
   } = ctx;
   const activeRec = syncActiveCharacterRecord();
   const cid = getActiveCharacterId();
@@ -267,7 +260,7 @@ export function buildBackupPayloadFromContext(ctx, { compact = false } = {}) {
     ...base,
     memory: {
       enabled: Boolean(activeClean.memory.enabled),
-      items: activeClean.memory.items.slice(-maxMemories),
+      items: pruneMemoriesByTier(activeClean.memory.items, maxMemories),
     },
     session: { ...activeClean.session },
   };
@@ -300,7 +293,7 @@ export function importBackupJsonIntoContext(rawText, ctx) {
     saveSessionState,
     addMemories,
     applySessionData,
-    maxMemories = 40,
+    maxMemories = MEMORY_TIER_QUOTAS,
     maxChatHistory = 20,
   } = ctx;
 
@@ -336,7 +329,7 @@ export function importBackupJsonIntoContext(rawText, ctx) {
         existingRec.affective = normalizeAffectiveState(rawRec.affective, mergedProfile);
       }
 
-      // Merge memories without duplicating existing items
+      // Merge memories without duplicating existing items (preserving tier & pinned)
       const existingNorms = new Set(existingRec.memory.items.map((m) => normalizeMemoryKey(m.text)));
       const incomingMems = sanitizeMemoriesArray(rawRec.memory?.items);
       for (const m of incomingMems) {
@@ -347,7 +340,7 @@ export function importBackupJsonIntoContext(rawText, ctx) {
           addedMemories++;
         }
       }
-      existingRec.memory.items = existingRec.memory.items.slice(-maxMemories);
+      existingRec.memory.items = pruneMemoriesByTier(existingRec.memory.items, maxMemories);
       if (typeof rawRec.memory?.enabled === 'boolean') {
         existingRec.memory.enabled = rawRec.memory.enabled;
       }
@@ -422,7 +415,7 @@ export function importBackupJsonIntoContext(rawText, ctx) {
   let addedMemories = 0;
   if (Array.isArray(rawMemItems)) {
     const candidates = rawMemItems
-      .map((item) => (typeof item === 'string' ? item : (item && typeof item.text === 'string' ? item.text : '')))
+      .map((item, idx) => normalizeMemoryEntry(item, idx))
       .filter(Boolean);
     addedMemories = addMemories(candidates, { respectToggle: false }).length;
   }

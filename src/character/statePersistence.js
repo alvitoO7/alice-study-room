@@ -26,14 +26,10 @@ import {
   calculateLandscapeChatSheetLayout, createDefaultSheetLayout, normalizeSheetLayout,
 } from '../ui/chatSheetLayout.js';
 import {
-  normalizeMemoryKey,
-  sanitizeMemoryText,
-  filterEnduringMemories,
-  extractOfflineMemories,
-  applyEnduringMemories,
-  buildResetScopePlan,
-  formatTimeAway,
-  selectRelevantMemories,
+  MEMORY_TIERS, MEMORY_TIER_QUOTAS, DEFAULT_MAX_MEMORIES, PROMPT_MAX_MEMORIES, PROMPT_CORE_PINNED_CAP,
+  normalizeMemoryKey, sanitizeMemoryText, inferMemoryTier, normalizeMemoryEntry,
+  countMemoriesByTier, pruneMemoriesByTier, filterEnduringMemories, extractOfflineMemories,
+  applyEnduringMemories, buildResetScopePlan, formatTimeAway, selectRelevantMemories, selectPromptMemories,
 } from './memoryAndResetUtils.js';
 import {
   SAFE_CLIPBOARD_BACKUP_BYTES,
@@ -50,9 +46,10 @@ import {
 export {
   CHAT_DETENTS, normalizeChatDetent, resolvePortraitDetentHeights,
   resolveClosestChatDetent, resolveNextChatDetent,
-  normalizeMemoryKey, sanitizeMemoryText, filterEnduringMemories,
-  extractOfflineMemories, applyEnduringMemories, buildResetScopePlan,
-  formatTimeAway, selectRelevantMemories,
+  MEMORY_TIERS, MEMORY_TIER_QUOTAS, DEFAULT_MAX_MEMORIES, PROMPT_MAX_MEMORIES, PROMPT_CORE_PINNED_CAP,
+  normalizeMemoryKey, sanitizeMemoryText, inferMemoryTier, normalizeMemoryEntry,
+  countMemoriesByTier, pruneMemoriesByTier, filterEnduringMemories, extractOfflineMemories,
+  applyEnduringMemories, buildResetScopePlan, formatTimeAway, selectRelevantMemories, selectPromptMemories,
   SAFE_CLIPBOARD_BACKUP_BYTES, sanitizeBackupRecord, rebuildChatHistoryFromLog,
 };
 
@@ -69,7 +66,7 @@ export const SESSION_STORAGE_KEY = 'alice_study_session_v1';
 export const MEMORY_STORAGE_KEY = 'alice_study_memories_v1';
 export const MAX_CHAT_LOG = 60;
 export const MAX_CHAT_HISTORY = 20;
-export const MAX_MEMORIES = 40;
+export const MAX_MEMORIES = DEFAULT_MAX_MEMORIES;
 export const MAX_MEMORY_LEN = 140;
 
 export function createDefaultSessionSlice(profile = null) {
@@ -274,7 +271,7 @@ export function storageRemove(key) {
 }
 
 function sanitizeMemoriesArray(rawItems) {
-  return sanitizeMemoriesList(rawItems, MAX_MEMORIES);
+  return sanitizeMemoriesList(rawItems, MEMORY_TIER_QUOTAS);
 }
 
 export function buildSessionPayload() {
@@ -355,7 +352,7 @@ export function syncActiveCharacterRecord() {
   rec.affective = normalizeAffectiveState(state.affective, rec.profile);
   rec.memory = {
     enabled: Boolean(state.memoryEnabled),
-    items: state.memories.slice(-MAX_MEMORIES),
+    items: pruneMemoriesByTier(state.memories, MEMORY_TIER_QUOTAS),
   };
   rec.session = buildSessionPayload();
   state.characterProfile = rec.profile;
@@ -395,7 +392,7 @@ export function saveMemoriesToStorage() {
       JSON.stringify({
         version: 1,
         enabled: Boolean(state.memoryEnabled),
-        items: state.memories.slice(-MAX_MEMORIES),
+        items: pruneMemoriesByTier(state.memories, MEMORY_TIER_QUOTAS),
       })
     );
     return okV2 || okLegacy;
@@ -408,9 +405,13 @@ export function saveAffectiveState() {
   return saveAllCharactersToStorage();
 }
 
-export function addMemories(candidates, { respectToggle = true } = {}) {
+export function addMemories(candidates, { respectToggle = true, defaultTier = null, defaultPinned = false } = {}) {
   if (respectToggle && !state.memoryEnabled) return [];
-  const res = applyEnduringMemories(state.memories, candidates, { maxMemories: MAX_MEMORIES });
+  const res = applyEnduringMemories(state.memories, candidates, {
+    maxMemories: MEMORY_TIER_QUOTAS,
+    defaultTier,
+    defaultPinned,
+  });
   state.memories = res.memories;
   if (res.added.length > 0 || res.updated.length > 0) {
     saveMemoriesToStorage();
@@ -426,6 +427,27 @@ export function removeMemoryById(id) {
     return true;
   }
   return false;
+}
+
+export function toggleMemoryPinById(id) {
+  const idx = state.memories.findIndex((m) => m.id === id);
+  if (idx < 0) return null;
+  const cur = normalizeMemoryEntry(state.memories[idx], idx);
+  const next = { ...cur, pinned: !cur.pinned, updatedAt: Date.now() };
+  state.memories[idx] = next;
+  saveMemoriesToStorage();
+  return next;
+}
+
+export function setMemoryTierById(id, tier) {
+  if (!MEMORY_TIERS.includes(tier)) return null;
+  const idx = state.memories.findIndex((m) => m.id === id);
+  if (idx < 0) return null;
+  const cur = normalizeMemoryEntry(state.memories[idx], idx);
+  const next = { ...cur, tier, updatedAt: Date.now() };
+  state.memories[idx] = next;
+  saveMemoriesToStorage();
+  return next;
 }
 
 export function executeGranularResetState({ scope = 'current', targets = {} } = {}) {
@@ -447,19 +469,19 @@ export function executeGranularResetState({ scope = 'current', targets = {} } = 
   }, { scope, targets });
 }
 
-export function buildMemoryPromptBlock(nowMs = Date.now(), { maxItems = MAX_MEMORIES, userText = '' } = {}) {
+export function buildMemoryPromptBlock(nowMs = Date.now(), { maxItems = PROMPT_MAX_MEMORIES, corePinnedCap = PROMPT_CORE_PINNED_CAP, userText = '' } = {}) {
   const lines = [];
   const away = formatTimeAway(state.lastVisitAt, nowMs);
   if (away) {
     lines.push(`Last conversation with this user was ${away}.`);
   }
-  const chosen = maxItems < MAX_MEMORIES
-    ? selectRelevantMemories(userText, maxItems, state.memories)
-    : state.memories.slice(-MAX_MEMORIES);
+  const cap = Math.max(1, Math.min(Number(maxItems) || PROMPT_MAX_MEMORIES, PROMPT_MAX_MEMORIES));
+  const chosen = selectPromptMemories(userText, { maxItems: cap, corePinnedCap }, state.memories);
   if (chosen.length > 0) {
     lines.push('Long-term memories you know about this user:');
     chosen.forEach((m) => {
-      lines.push(`- ${m.text}`);
+      const tag = m.pinned ? '[pinned] ' : (m.tier === 'core' ? '[core] ' : '');
+      lines.push(`- ${tag}${m.text}`);
     });
   }
   return lines.join('\n');
@@ -699,23 +721,37 @@ export function switchCharacter(characterId) {
 export function updateActiveCharacterProfile(patch = {}) {
   const cid = getActiveCharacterId();
   const cur = getActiveCharacterProfile();
-  const nextArchetype = PERSONALITY_ARCHETYPES[patch.archetype] ? patch.archetype : cur.archetype;
-  const arch = PERSONALITY_ARCHETYPES[nextArchetype];
+  const nextArch = patch.archetype === 'custom'
+    ? 'custom'
+    : (PERSONALITY_ARCHETYPES[patch.archetype] ? patch.archetype : cur.archetype);
+  const nextSliders = patch.traitSliders
+    ? patch.traitSliders
+    : (patch.archetype && PERSONALITY_ARCHETYPES[patch.archetype]
+      ? { ...PERSONALITY_ARCHETYPES[patch.archetype].traitSliders }
+      : cur.traitSliders);
   const nextProfile = createCharacterProfile({
     ...cur,
     ...patch,
     id: cid,
-    archetype: arch.id,
+    archetype: nextArch,
+    traitSliders: nextSliders,
+    bioCard: patch.bioCard ? { ...(cur.bioCard || {}), ...patch.bioCard } : cur.bioCard,
     isDefault: cid === 'alice',
   });
-  nextProfile.decay_rate = arch.decay_rate;
-  nextProfile.baseline_personality = { ...arch.baseline_personality };
   state.characterProfile = nextProfile;
   if (state.characters[cid]) {
     state.characters[cid].profile = nextProfile;
   }
   saveAllCharactersToStorage();
   return nextProfile;
+}
+export function updateActiveCharacterTraitSliders(sliders = {}) {
+  const cur = getActiveCharacterProfile();
+  const merged = { ...(cur.traitSliders || {}), ...(sliders || {}) };
+  return updateActiveCharacterProfile({ traitSliders: merged });
+}
+export function updateActiveCharacterBioCard(bioPatch = {}) {
+  return updateActiveCharacterProfile({ bioCard: bioPatch });
 }
 export function upsertActiveCharacterOutfit(draft = {}) {
   const res = upsertCharacterOutfit(getActiveCharacterProfile(), draft);
@@ -732,27 +768,19 @@ export function deleteActiveCharacterOutfit(outfitId) {
 
 export function setActiveCharacterArchetype(archetypeId) {
   if (!PERSONALITY_ARCHETYPES[archetypeId]) return null;
-  return updateActiveCharacterProfile({ archetype: archetypeId });
+  return updateActiveCharacterProfile({ archetype: archetypeId, traitSliders: { ...PERSONALITY_ARCHETYPES[archetypeId].traitSliders } });
 }
 
 export function resetActiveCharacterMoodToBaseline(nowUnix = Math.floor(Date.now() / 1000)) {
   const prof = getActiveCharacterProfile();
-  const base = getBaselineForProfile(prof);
   state.affective = {
-    user_perception: {
-      valence: 0,
-      arousal: 0,
-      control: 0,
-      detected_gew_tag: 'neutral',
-      intent: 'general_chat',
-      source: 'reset',
-    },
-    ai_internal_mood: { ...base },
+    user_perception: { valence: 0, arousal: 0, control: 0, detected_gew_tag: 'neutral', intent: 'general_chat', source: 'reset' },
+    ai_internal_mood: { ...getBaselineForProfile(prof) },
+    last_expression: '',
+    last_turn_hints: {},
     last_updated_unix: nowUnix,
   };
-  if (state.characters[prof.id]) {
-    state.characters[prof.id].affective = state.affective;
-  }
+  if (state.characters[prof.id]) state.characters[prof.id].affective = state.affective;
   saveAllCharactersToStorage();
   return state.affective;
 }
@@ -761,9 +789,7 @@ export function deleteCustomCharacter(characterId) {
   const cid = String(characterId || '');
   if (!cid || cid === 'alice' || !state.characters[cid]) return false;
   delete state.characters[cid];
-  if (getActiveCharacterId() === cid) {
-    hydrateLiveStateFromCharacterRecord('alice');
-  }
+  if (getActiveCharacterId() === cid) hydrateLiveStateFromCharacterRecord('alice');
   saveAllCharactersToStorage();
   return true;
 }
@@ -773,47 +799,20 @@ export function deleteCustomCharacter(characterId) {
 // =========================================================================
 function _getBackupContext() {
   return {
-    state,
-    appHooks,
-    syncActiveCharacterRecord,
-    getActiveCharacterId,
-    createCharacterRecord,
-    sanitizeMemoriesArray,
-    migrateSessionPayload,
-    hydrateLiveStateFromCharacterRecord,
-    saveMemoriesToStorage,
-    saveSessionState,
-    addMemories,
-    applySessionData,
-    maxChatLog: MAX_CHAT_LOG,
-    maxChatHistory: MAX_CHAT_HISTORY,
-    maxMemories: MAX_MEMORIES,
+    state, appHooks, syncActiveCharacterRecord, getActiveCharacterId, createCharacterRecord,
+    sanitizeMemoriesArray, migrateSessionPayload, hydrateLiveStateFromCharacterRecord,
+    saveMemoriesToStorage, saveSessionState, addMemories, applySessionData,
+    maxChatLog: MAX_CHAT_LOG, maxChatHistory: MAX_CHAT_HISTORY, maxMemories: MAX_MEMORIES,
   };
 }
-
-export function buildBackupPayload({ compact = false } = {}) {
-  return buildBackupPayloadFromContext(_getBackupContext(), { compact });
-}
-
-export function buildCompactBackupJson({ safeClipboardBytes = SAFE_CLIPBOARD_BACKUP_BYTES } = {}) {
-  return buildCompactBackupJsonFromContext(_getBackupContext(), { safeClipboardBytes });
-}
-
-export function importBackupJson(rawText) {
-  return importBackupJsonIntoContext(rawText, _getBackupContext());
-}
+export function buildBackupPayload({ compact = false } = {}) { return buildBackupPayloadFromContext(_getBackupContext(), { compact }); }
+export function buildCompactBackupJson({ safeClipboardBytes = SAFE_CLIPBOARD_BACKUP_BYTES } = {}) { return buildCompactBackupJsonFromContext(_getBackupContext(), { safeClipboardBytes }); }
+export function importBackupJson(rawText) { return importBackupJsonIntoContext(rawText, _getBackupContext()); }
 
 // Resizable LRU GPU texture cache (18 default / 6 low-RAM) protecting active crossfade textures
-export const portraitCacheManager = new PortraitCacheManager({
-  maxVramSlots: VRAM_CACHE_CAPACITY,
-  lowRamVramSlots: LOCAL_LLM_VRAM_CACHE_CAPACITY,
-});
+export const portraitCacheManager = new PortraitCacheManager({ maxVramSlots: VRAM_CACHE_CAPACITY, lowRamVramSlots: LOCAL_LLM_VRAM_CACHE_CAPACITY });
+const _getProtectedTextures = () => appHooks.getProtectedPortraitTextures?.() || [];
 
-function _getProtectedTextures() {
-  return appHooks.getProtectedPortraitTextures?.() || [];
-}
-
-// Map-compatible facade backed by PortraitCacheManager so all callers get bounded GPU VRAM LRU eviction
 export const expressionCache = {
   get size() { return portraitCacheManager.getVramCount(); },
   has(key) { return portraitCacheManager.has(key); },
@@ -823,10 +822,7 @@ export const expressionCache = {
   deleteGenerated(key) { return portraitCacheManager.deleteGenerated(key); },
   clearGenerated(opts) { portraitCacheManager.clearGenerated(opts); },
   get(key) { return portraitCacheManager.get(key) || undefined; },
-  set(key, entry) {
-    portraitCacheManager.set(key, entry, _getProtectedTextures());
-    return this;
-  },
+  set(key, entry) { portraitCacheManager.set(key, entry, _getProtectedTextures()); return this; },
   delete(key) { return portraitCacheManager.delete(key, _getProtectedTextures()); },
   clear(opts) { portraitCacheManager.clear(_getProtectedTextures(), opts); },
   getThumb(key) { return portraitCacheManager.getThumb(key); },
@@ -838,32 +834,21 @@ export const expressionCache = {
   entries() { return portraitCacheManager.vramMap.entries(); },
   [Symbol.iterator]() { return portraitCacheManager.vramMap[Symbol.iterator](); },
 };
-export const starterCache = new Map();    // `${outfit}::${expr}` -> { texture, thumbUrl, aspect }
-export function getCacheKey(
-  outfit = state.outfit,
-  expr = state.expression,
-  refId = undefined,
-  charId = state.activeCharacterId || 'alice'
-) {
+export const starterCache = new Map();
+export function getCacheKey(outfit = state.outfit, expr = state.expression, refId = undefined, charId = state.activeCharacterId || 'alice') {
   const cid = charId || 'alice';
   const resolvedRef = refId || state.referencePhoto?.id || (cid === 'alice' ? 'default' : `base_${cid}`);
-  return cid === 'alice'
-    ? `${resolvedRef}::${outfit}::${expr}`
-    : `${cid}::${resolvedRef}::${outfit}::${expr}`;
+  return cid === 'alice' ? `${resolvedRef}::${outfit}::${expr}` : `${cid}::${resolvedRef}::${outfit}::${expr}`;
 }
 
 export function getSheetLayoutState(_sheetId = state.activeSheet || 'chat') {
   return {
-    detent: state.chatDetent || 'half',
-    expanded: Boolean(state.chatExpanded),
-    heightPx: state.chatHeightPx ?? null,
-    heightRatio: state.chatHeightRatio ?? null,
-    widthPx: state.chatWidthPx ?? null,
-    widthRatio: state.chatWidthRatio ?? null,
+    detent: state.chatDetent || 'half', expanded: Boolean(state.chatExpanded),
+    heightPx: state.chatHeightPx ?? null, heightRatio: state.chatHeightRatio ?? null,
+    widthPx: state.chatWidthPx ?? null, widthRatio: state.chatWidthRatio ?? null,
     landscapePreset: state.chatLandscapePreset || 'standard',
   };
 }
-
 export function setSheetLayoutState(_sheetId, patch = {}) {
   if (!patch || typeof patch !== 'object') return getSheetLayoutState();
   if ('detent' in patch) state.chatDetent = normalizeChatDetent(patch.detent, false);
@@ -878,36 +863,23 @@ export function setSheetLayoutState(_sheetId, patch = {}) {
   return getSheetLayoutState();
 }
 
-export function isPortraitViewport() {
-  return (window.innerWidth / Math.max(1, window.innerHeight)) < 0.85;
-}
-
-export function isSideBySideLandscape() {
-  return window.innerWidth > window.innerHeight && window.innerWidth >= 520;
-}
-
-export function isCompactLandscape() {
-  return isSideBySideLandscape() && window.innerHeight <= 620;
-}
+export function isPortraitViewport() { return (window.innerWidth / Math.max(1, window.innerHeight)) < 0.85; }
+export function isSideBySideLandscape() { return window.innerWidth > window.innerHeight && window.innerWidth >= 520; }
+export function isCompactLandscape() { return isSideBySideLandscape() && window.innerHeight <= 620; }
 
 export function getLandscapeSheetWidthPx() {
   const active = state.activeSheet;
   if (active === 'chat' || active === 'face' || active === 'room') {
     const layout = getSheetLayoutState(active);
     return calculateLandscapeChatSheetLayout({
-      windowWidth: window.innerWidth,
-      chatLandscapePreset: layout.landscapePreset || 'standard',
+      windowWidth: window.innerWidth, chatLandscapePreset: layout.landscapePreset || 'standard',
       chatExpanded: active === 'chat' ? Boolean(state.chatExpanded) : layout.landscapePreset === 'wide',
-      chatWidthPx: layout.widthPx,
-      chatWidthRatio: layout.widthRatio,
+      chatWidthPx: layout.widthPx, chatWidthRatio: layout.widthRatio,
     }).widthPx;
   }
   return calculateLandscapeChatSheetLayout({
-    windowWidth: window.innerWidth,
-    chatLandscapePreset: 'standard',
-    chatExpanded: false,
-    chatWidthPx: null,
-    chatWidthRatio: null,
+    windowWidth: window.innerWidth, chatLandscapePreset: 'standard',
+    chatExpanded: false, chatWidthPx: null, chatWidthRatio: null,
   }).widthPx;
 }
 
@@ -918,30 +890,18 @@ export function getPortraitSheetHeightPx() {
   const winH = (typeof window !== 'undefined' ? window.innerHeight : 800) || 800;
   const vv = typeof window !== 'undefined' ? window.visualViewport : null;
   return calculatePortraitChatSheetLayout({
-    windowHeight: winH,
-    visualViewportHeight: vv?.height || winH,
-    visualViewportOffsetTop: vv?.offsetTop || 0,
-    chatDetent: layout.detent || 'half',
-    chatExpanded: active === 'chat' ? Boolean(state.chatExpanded) : layout.detent === 'expanded',
-    chatHeightPx: layout.heightPx,
-    chatHeightRatio: layout.heightRatio,
-    inputFocused: false,
+    windowHeight: winH, visualViewportHeight: vv?.height || winH, visualViewportOffsetTop: vv?.offsetTop || 0,
+    chatDetent: layout.detent || 'half', chatExpanded: active === 'chat' ? Boolean(state.chatExpanded) : layout.detent === 'expanded',
+    chatHeightPx: layout.heightPx, chatHeightRatio: layout.heightRatio, inputFocused: false,
   }).heightPx;
 }
 
 export function computePortraitChatSheetLayout(opts = {}) {
   const hasExplicit = opts && ('chatDetent' in opts || 'chatExpanded' in opts || 'chatHeightPx' in opts || 'chatHeightRatio' in opts);
-  return calculatePortraitChatSheetLayout(
-    hasExplicit
-      ? opts
-      : {
-        chatDetent: state.chatDetent,
-        chatExpanded: Boolean(state.chatExpanded),
-        chatHeightPx: state.chatHeightPx,
-        chatHeightRatio: state.chatHeightRatio,
-        ...opts,
-      },
-  );
+  return calculatePortraitChatSheetLayout(hasExplicit ? opts : {
+    chatDetent: state.chatDetent, chatExpanded: Boolean(state.chatExpanded),
+    chatHeightPx: state.chatHeightPx, chatHeightRatio: state.chatHeightRatio, ...opts,
+  });
 }
 
 // Unified Always-On 37-Expression Pool (5 Signature Desk Poses + 32 Plutchik Emotions)

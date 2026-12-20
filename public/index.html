@@ -315,6 +315,39 @@
         </div>
       </div>
 
+      <!-- 0b. Grounded Companion Bio Card (Works for Alice & Custom Companions) -->
+      <div id="bio-card-section" class="rounded-2xl border border-white/12 bg-white/[0.04] overflow-hidden">
+        <button id="btn-toggle-bio-card" type="button" aria-expanded="false" aria-controls="bio-card-panel" class="tap-btn w-full px-3 py-2.5 flex items-center justify-between gap-2 text-left">
+          <div class="min-w-0">
+            <div class="text-xs font-semibold text-amber-50">📖 Companion Bio Card</div>
+            <div id="bio-card-summary" class="text-xs text-amber-100/60 mt-0.5 truncate">Optional backstory, quirks &amp; life arc</div>
+          </div>
+          <span id="bio-card-chevron" class="text-amber-100/60 shrink-0" aria-hidden="true">▾</span>
+        </button>
+        <div id="bio-card-panel" class="hidden px-3 pb-3 pt-2 border-t border-white/10 space-y-2">
+          <div class="space-y-1">
+            <label for="bio-backstory-input" class="text-xs text-amber-100/75 block">Backstory</label>
+            <textarea id="bio-backstory-input" rows="2" maxlength="360" placeholder="Short grounded background..." class="bio-textarea w-full bg-white/[0.08] border border-white/15 focus:border-rose-400/70 focus:outline-none rounded-xl px-2.5 py-1.5 text-xs text-amber-50 placeholder-amber-100/45"></textarea>
+          </div>
+          <div class="space-y-1">
+            <label for="bio-studies-input" class="text-xs text-amber-100/75 block">Studies / Work</label>
+            <textarea id="bio-studies-input" rows="2" maxlength="240" placeholder="Major, research, job, or creative craft..." class="bio-textarea w-full bg-white/[0.08] border border-white/15 focus:border-rose-400/70 focus:outline-none rounded-xl px-2.5 py-1.5 text-xs text-amber-50 placeholder-amber-100/45"></textarea>
+          </div>
+          <div class="space-y-1">
+            <label for="bio-quirks-input" class="text-xs text-amber-100/75 block">Quirks &amp; Hobbies</label>
+            <textarea id="bio-quirks-input" rows="2" maxlength="360" placeholder="Habits, drinks, music, desk quirks..." class="bio-textarea w-full bg-white/[0.08] border border-white/15 focus:border-rose-400/70 focus:outline-none rounded-xl px-2.5 py-1.5 text-xs text-amber-50 placeholder-amber-100/45"></textarea>
+          </div>
+          <div class="space-y-1">
+            <label for="bio-arc-input" class="text-xs text-amber-100/75 block">Current Life Arc</label>
+            <textarea id="bio-arc-input" rows="2" maxlength="240" placeholder="What they are currently working toward..." class="bio-textarea w-full bg-white/[0.08] border border-white/15 focus:border-rose-400/70 focus:outline-none rounded-xl px-2.5 py-1.5 text-xs text-amber-50 placeholder-amber-100/45"></textarea>
+          </div>
+          <div class="flex items-center justify-between gap-1.5 pt-0.5">
+            <button id="btn-reset-bio-card" type="button" class="tap-btn px-2.5 py-1.5 rounded-xl bg-white/[0.07] border border-white/12 text-xs text-amber-100/80">↺ Canon Defaults</button>
+            <button id="btn-save-bio-card" type="button" class="tap-btn px-3 py-1.5 rounded-xl bg-emerald-500/20 border border-emerald-400/40 text-xs font-semibold text-emerald-100">Save Bio Card</button>
+          </div>
+        </div>
+      </div>
+
       <!-- 1. Mobile-Reliable Reference Photo Upload -->
       <div class="space-y-2">
         <div class="flex items-center justify-between gap-2">

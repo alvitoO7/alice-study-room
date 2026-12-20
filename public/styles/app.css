@@ -734,6 +734,88 @@ a:focus-visible,
   outline-offset: 2px;
 }
 
+/* Milestone 5b: Bio Card, 4 Personality Trait Sliders & 3-Tier Pin Memory */
+.bio-textarea {
+  min-height: 52px;
+  resize: vertical;
+  line-height: 1.35;
+}
+.trait-slider {
+  accent-color: #fb7185;
+}
+.archetype-custom-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 9999px;
+  font-size: 10px;
+  font-weight: 600;
+  color: #fde68a;
+  background: rgba(245, 158, 11, 0.2);
+  border: 1px solid rgba(251, 191, 36, 0.4);
+}
+.mem-tier-select {
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 0.75rem;
+  padding: 0.5rem 0.45rem;
+  font-size: 0.75rem;
+  color: #fffbeb;
+  flex-shrink: 0;
+}
+.mem-tier-select option {
+  background: #1b1322;
+  color: #fffbeb;
+}
+.mem-tier-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 9999px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+}
+.mem-tier-summary {
+  font-size: 11px;
+  line-height: 1.3;
+  letter-spacing: 0.01em;
+}
+.mem-tier-core {
+  background: rgba(245, 158, 11, 0.22);
+  border-color: rgba(251, 191, 36, 0.45);
+  color: #fde68a;
+}
+.mem-tier-preference {
+  background: rgba(16, 185, 129, 0.2);
+  border-color: rgba(52, 211, 153, 0.42);
+  color: #a7f3d0;
+}
+.mem-tier-situational {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.16);
+  color: rgba(254, 243, 199, 0.78);
+}
+.mem-pin-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  opacity: 0.55;
+  flex-shrink: 0;
+}
+.mem-pin-btn.is-pinned {
+  opacity: 1;
+  background: rgba(16, 185, 129, 0.25);
+  border-color: rgba(52, 211, 153, 0.55);
+}
+
 /* Respect user reduced-motion preferences */
 @media (prefers-reduced-motion: reduce) {
   .ring-spin,

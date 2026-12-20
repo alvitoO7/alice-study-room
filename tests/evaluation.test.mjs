@@ -86,6 +86,7 @@ const PURE_LOGIC_MODULES = [
   path.join(rootDir, 'src', 'audio', 'audioBuffers.js'),
   path.join(rootDir, 'src', 'audio', 'abyssalLoFiAudio.js'),
   path.join(rootDir, 'src', 'audio', 'voiceAndLofiAudio.js'),
+  path.join(rootDir, 'src', 'affective', 'expressionMapper.js'),
   path.join(rootDir, 'src', 'affective', 'chatMoodEngine.js'),
 ];
 const { code: pureLogicBundle } = bundleModuleFiles(PURE_LOGIC_MODULES, {
@@ -297,6 +298,34 @@ function loadRealAppHelpers({
       moodToExpressionKey,
       translateAffectToDirectives,
       reconcileTurnAffect,
+      EXTREME_KEY_STEP_DOWN,
+      extremeKeyGate,
+      shouldApplyTurnImpulse,
+      EXPRESSIVE_STYLES,
+      EXPRESSIVE_STYLE_IDS,
+      resolveExpressiveStyle,
+      DEFAULT_ALICE_BIO_CARD,
+      DEFAULT_ALICE_BIO_CARD_MICRO,
+      isCanonAliceBioCard,
+      EMPTY_BIO_CARD,
+      normalizeBioCard,
+      buildCompactBioSummary,
+      normalizeTraitSliders,
+      detectArchetypeFromSliders,
+      derivePersonalityFromTraitSliders,
+      MEMORY_TIER_QUOTAS,
+      DEFAULT_MAX_MEMORIES,
+      PROMPT_MAX_MEMORIES,
+      PROMPT_CORE_PINNED_CAP,
+      countMemoriesByTier,
+      inferMemoryTier,
+      normalizeMemoryEntry,
+      pruneMemoriesByTier,
+      selectPromptMemories,
+      toggleMemoryPinById,
+      setMemoryTierById,
+      updateActiveCharacterTraitSliders,
+      updateActiveCharacterBioCard,
       composeOfflineReply,
       inferMood,
       normalizeExpressionCandidate,
@@ -2914,9 +2943,11 @@ const M5A_REQUIRED_MODULES = [
   'src/audio/lofiChannels.js',
   'src/audio/audioBuffers.js',
   'src/audio/abyssalLoFiAudio.js',
+  'src/affective/expressionMapper.js',
   'src/ui/secondaryModals.js',
   'src/ui/chatSheetLayout.js',
   'src/ui/toastAndOverlaysUI.js',
+  'src/ui/personaAndMemoryUI.js',
   'src/ui/characterStudioV2UI.js',
   'src/ui/faceAndVoiceStudioUI.js',
   'src/ui/roomAndStudioUI.js',
@@ -2926,12 +2957,12 @@ const M5A_REQUIRED_MODULES = [
   'src/ui/eventBindings.js',
 ];
 
-test('Milestone 5a (v2.10.0 / vc39): version sync, Milestones 1-8 docs & <1,090-line acyclic module headroom (always-on)', () => {
+test('Milestone 5b (v2.10.1-beta.3 / vc42): version sync, Milestones 1-8 docs & <1,090-line acyclic module headroom (always-on)', () => {
   // 1. Exact versioned artifact names & package.json / AndroidManifest.xml sync
   const pkg = JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8'));
-  assert.equal(pkg.version, '2.10.0');
-  assert.equal(path.basename(distHtmlPath), 'alice_study_room_v2.10.0.html');
-  assert.equal(path.basename(distApkPath), 'AliceStudyRoom-v2.10.0-vc39.apk');
+  assert.equal(pkg.version, '2.10.1-beta.3');
+  assert.equal(path.basename(distHtmlPath), 'alice_study_room_v2.10.1-beta.3.html');
+  assert.equal(path.basename(distApkPath), 'AliceStudyRoom-v2.10.1-beta.3-vc42.apk');
 
   // 2. Room, Top HUD, Drag Chat & Telemetry IDs present + public/index.html stays < 850 lines
   const htmlLines = publicHtml.split('\n').length;
@@ -4612,9 +4643,13 @@ test('Milestone 4c (v2.9.2-beta.1): HUD de-duplication, Quick Guide pill, zero F
     'slider-rain-vol': '0.70',
     'slider-mixer-voice-vol': '0.50',
     'slider-foley-vol': '0.75',
+    'trait-slider-warmth': '65',
+    'trait-slider-energy': '55',
+    'trait-slider-calmness': '55',
+    'trait-slider-sensitivity': '50',
   };
   const allRangeTags = [...publicHtml.matchAll(/<input\b[^>]*type="range"[^>]*>/g), ...modalSrc.matchAll(/<input\b[^>]*type="range"[^>]*>/g)];
-  assert.equal(allRangeTags.length, Object.keys(expectedDefaults).length, 'all 11 range sliders accounted for');
+  assert.equal(allRangeTags.length, Object.keys(expectedDefaults).length, 'all 15 range sliders accounted for');
   for (const [tag] of allRangeTags) {
     const id = tag.match(/id="([^"]+)"/)?.[1];
     const def = tag.match(/data-default="([^"]+)"/)?.[1];
@@ -6449,6 +6484,411 @@ test('Milestone 5a Final Beat 3 (v2.10.0-beta.3): Plutchik 480x480 wheel geometr
       assert.equal(satOverlap(obbs[i].pts, obbs[j].pts), false, `Plutchik elements ${obbs[i].id} and ${obbs[j].id} must have 0 OBB overlap`);
     }
   }
+});
+
+// =========================================================================
+// MILESTONE 5b (v2.10.1-beta / vc40): SOUL & CONTINUITY REGRESSION TESTS
+// =========================================================================
+
+test('Milestone 5b (v2.10.1-beta): Stage 1 & 2 Emotion Engine — 11 audit bug fixes (VAD lexicon, salience, delta-only reconcile, headroom impulse, 0.34 directives)', () => {
+  const { exports: ex } = loadRealAppHelpers();
+
+  // Bug 1-4 (vadLexicon): neutral topic words no longer inflate polarity; standalone hate/benci; heart emoji dedup; negation guards
+  const neutralExam = ex.analyzeUserAffect('What exam do we study tomorrow?');
+  assert.equal(neutralExam.intent, 'exam_prep', 'neutral exam question still classifies exam_prep intent');
+  assert.equal(neutralExam.matchCount, 0, 'neutral topic/question words (what/exam/study/tomorrow) do not pollute VAD polarity');
+
+  const hateVad = ex.analyzeUserAffect('I hate this bug');
+  assert.ok(hateVad.valence <= -0.45 && (hateVad.hints?.anger || 0) >= 0.30, 'standalone "hate" registers negative valence + anger hint');
+  const benciVad = ex.analyzeUserAffect('Aku benci banget sama tugas ini');
+  assert.ok(benciVad.valence <= -0.45 && (benciVad.hints?.anger || 0) >= 0.30, 'standalone "benci" registers negative valence + anger hint');
+
+  const negatedIntent = ex.classifyUserIntent('I am not scared and not excited at all');
+  assert.notEqual(negatedIntent, 'scare', 'negated "not scared" does not trigger scare intent');
+  assert.notEqual(negatedIntent, 'celebration', 'negated "not excited" does not trigger celebration intent');
+
+  const heartSingle = ex.analyzeUserAffect('❤️');
+  assert.equal(heartSingle.matchCount, 1, '❤️ with VS16 is counted once, not double-counted with ❤');
+
+  // Bug 5 (salience scoring): calm_counselor high trust=0.75 does not mask mild joy; energetic_sidekick at rest stays warm
+  const calmProf = ex.createCharacterProfile({ id: 'calm_1', name: 'Calm', archetype: 'calm_counselor' });
+  const calmAff = ex.createInitialAffectiveState(calmProf);
+  calmAff.ai_internal_mood.joy = 0.56;
+  calmAff.user_perception = { valence: 0.45, arousal: 0.25, control: 0.2, detected_gew_tag: 'joy', intent: 'general_chat' };
+  assert.equal(ex.moodToExpressionKey(calmAff, { profile: calmProf }), 'joy', 'calm_counselor salience surfaces joy instead of baseline admiration');
+
+  const sidekickProf = ex.createCharacterProfile({ id: 'side_1', name: 'Side', archetype: 'energetic_sidekick' });
+  const sideRestAff = ex.createInitialAffectiveState(sidekickProf);
+  assert.equal(ex.moodToExpressionKey(sideRestAff, { profile: sidekickProf }), 'warm', 'energetic_sidekick at rest stays warm instead of firing optimism dyad');
+
+  // Bug 6 (delta-only llmUserVad reconciliation): identical LLM VAD does not double-inflate sadness
+  const recAff = ex.createInitialAffectiveState(ex.getActiveCharacterProfile());
+  const sadVad = ex.analyzeUserAffect('I feel so sad and lonely tonight');
+  ex.updateAffectiveState(recAff, ex.getActiveCharacterProfile(), sadVad, sadVad.hints);
+  const sadBefore = recAff.ai_internal_mood.sadness;
+  ex.reconcileTurnAffect(recAff, ex.getActiveCharacterProfile(), {
+    valence: sadVad.valence, arousal: sadVad.arousal, control: sadVad.control, gew_tag: 'sadness',
+  }, null);
+  assert.equal(recAff.ai_internal_mood.sadness, sadBefore, 'reconcileTurnAffect with identical llmUserVad applies zero double-update');
+
+  // Bug 7 (headroom-scaled acute impulse + proportional opposite dampening above 0.45)
+  const impAff = ex.createInitialAffectiveState(ex.getActiveCharacterProfile());
+  impAff.ai_internal_mood.joy = 0.85;
+  ex.applyAcuteTurnImpulse(impAff, 'joy', 0.28);
+  assert.ok(impAff.ai_internal_mood.joy > 0.85 && impAff.ai_internal_mood.joy < 0.95, 'headroom-scaled impulse avoids 1.00 saturation ceiling');
+
+  const propMood = { joy: 0.55, sadness: 0.40, trust: 0.20, disgust: 0.10, fear: 0.10, anger: 0.10, surprise: 0.10, anticipation: 0.10 };
+  ex.applySymmetricOppositeDampening(propMood);
+  assert.ok(propMood.sadness < 0.40 && propMood.sadness > 0.25, 'opposite dampening starts proportionally above 0.45');
+
+  // Bug 8 (aligned 0.34 threshold + multi-axis dyad preservation in translateAffectToDirectives)
+  const dyadAff = ex.createInitialAffectiveState(ex.getActiveCharacterProfile());
+  dyadAff.ai_internal_mood.fear = 0.36;
+  dyadAff.ai_internal_mood.surprise = 0.36;
+  const dirs = ex.translateAffectToDirectives(dyadAff, ex.getActiveCharacterProfile(), { maxDirectives: 4 });
+  const joinedDirs = dirs.join(' ');
+  assert.ok(/caution|safety|unsettling/i.test(joinedDirs), '0.36 fear triggers directive at aligned 0.34 threshold');
+  assert.ok(/amazement|curious/i.test(joinedDirs), '0.36 surprise co-emits alongside fear for multi-axis dyad preservation');
+});
+
+test('Milestone 5b (v2.10.1-beta): 7 Phase-4 regression scenarios, inferMood negation guard & cohesive Indonesian offline parity', () => {
+  const { exports: ex } = loadRealAppHelpers();
+  const prof = ex.getActiveCharacterProfile();
+
+  // Bug 9: inferMood negation guard ("zero anger", "no fear", "tidak sedih")
+  assert.notEqual(ex.inferMood('I have zero anger about this', true), 'anger', 'inferMood guards negated "zero anger"');
+  assert.notEqual(ex.inferMood('no fear at all', true), 'fear', 'inferMood guards negated "no fear"');
+  assert.notEqual(ex.inferMood('aku tidak sedih kok', true), 'sadness', 'inferMood guards Indonesian negated "tidak sedih"');
+
+  // Scenario 1: Neutral study question -> thinking (not surprise from "what")
+  const s1Vad = ex.analyzeUserAffect('What exam do we study tomorrow?');
+  const s1Aff = ex.createInitialAffectiveState(prof);
+  ex.updateAffectiveState(s1Aff, prof, s1Vad, s1Vad.hints);
+  const s1Res = ex.parseChatReply(null, 'What exam do we study tomorrow?', true, { vad: s1Vad, affective: s1Aff });
+  assert.equal(s1Res.expression, 'thinking', `neutral exam question resolves to thinking (got ${s1Res.expression})`);
+
+  // Scenario 2: "I am so tired tonight" strictly resolves to 'cozy' while severe grief stays 'grief'
+  const s2Vad = ex.analyzeUserAffect('I am so tired tonight');
+  const s2Aff = ex.createInitialAffectiveState(prof);
+  ex.updateAffectiveState(s2Aff, prof, s2Vad, s2Vad.hints);
+  const s2Res = ex.parseChatReply(null, 'I am so tired tonight', true, { vad: s2Vad, affective: s2Aff });
+  assert.equal(s2Res.expression, 'cozy', `tired user must strictly resolve to cozy (got ${s2Res.expression})`);
+
+  const griefVad = ex.analyzeUserAffect('I am heartbroken and exhausted');
+  const griefAff = ex.createInitialAffectiveState(prof);
+  ex.updateAffectiveState(griefAff, prof, griefVad, griefVad.hints);
+  const griefRes = ex.parseChatReply(null, 'I am heartbroken and exhausted', true, { vad: griefVad, affective: griefAff });
+  assert.equal(griefRes.expression, 'grief', `severe grief >= 0.58 must not be swallowed by cozy (got ${griefRes.expression})`);
+
+  // Scenario 3: Indonesian sad/overwhelmed offline reply is 100% cohesive Indonesian (no English opener + ID follow-up mashup)
+  const idVad = ex.analyzeUserAffect('Aku lagi capek banget dan stres sama tugas kuliah malam ini');
+  assert.equal(idVad.isIndonesian, true, 'Indonesian message sets isIndonesian=true');
+  const idAff = ex.createInitialAffectiveState(prof);
+  ex.updateAffectiveState(idAff, prof, idVad, idVad.hints);
+  const idOut = ex.composeOfflineReply({
+    userText: 'Aku lagi capek banget dan stres sama tugas kuliah malam ini',
+    vad: idVad,
+    affective: idAff,
+    profile: prof,
+    memories: [{ id: 'm1', text: "User's name is Alvito", tier: 'core', pinned: true }],
+  });
+  assert.ok(!/\b(Want to pick|Grab a sip|Pause right there|I hear you)\b/.test(idOut.reply), `Indonesian offline reply must not mix English opener/follow-up (got: ${idOut.reply})`);
+
+  // Scenario 4: buildContextBridge activates user name on sad_support / overwhelmed bucket (Bug 10)
+  const enSadVad = ex.analyzeUserAffect('I feel so heartbroken and sad tonight');
+  const enSadOut = ex.composeOfflineReply({
+    userText: 'I feel so heartbroken and sad tonight',
+    vad: enSadVad,
+    affective: ex.createInitialAffectiveState(prof),
+    profile: prof,
+    memories: [{ id: 'm1', text: "User's name is Alvito", tier: 'core', pinned: true }],
+  });
+  assert.ok(enSadOut.reply.includes('Alvito'), `sad_support bucket bridge includes user name (got: ${enSadOut.reply})`);
+});
+
+test('Milestone 5b (v2.10.1-beta.2): Stage 3 expressionMapper (15 styles + 5-8 shortlist), 37-key parser escape hatch & compact <=180 tokens', () => {
+  const { exports: ex } = loadRealAppHelpers();
+  assert.ok(ex.EXPRESSIVE_STYLE_IDS.length >= 14 && ex.EXPRESSIVE_STYLE_IDS.length <= 16, `14-16 expressive styles (got ${ex.EXPRESSIVE_STYLE_IDS.length})`);
+
+  const prof = ex.getActiveCharacterProfile();
+  const aff = ex.createInitialAffectiveState(prof);
+  aff.ai_internal_mood.anger = 0.48;
+  const highWarmthProf = ex.createCharacterProfile({
+    ...prof,
+    traitSliders: { warmth: 82, energy: 55, calmness: 60, sensitivity: 45 },
+  });
+  const styled = ex.resolveExpressiveStyle({ affective: aff, profile: highWarmthProf });
+  assert.equal(styled.styleId, 'dry_exasperation', 'high warmth + mild anger selects dry_exasperation display rule');
+  assert.equal(styled.deliveryCues.length, 2, 'emits 2 VAD delivery cues');
+  assert.ok(styled.poseShortlist.length >= 5 && styled.poseShortlist.length <= 8, `poseShortlist length 5-8 (got ${styled.poseShortlist.length})`);
+  assert.ok(styled.poseShortlist.every((k) => Boolean(ex.EXPRESSION_MAP[k])), 'all shortlist keys exist in catalog');
+
+  // Full prompt includes Expressive Style, Flexible Agency, and 5-8 shortlist (not all 37 pipe-separated)
+  const fullPrompt = ex.buildFullSystemPrompt({ profile: highWarmthProf, affective: aff });
+  assert.ok(fullPrompt.includes('Expressive Style — Dry Exasperation'), 'full prompt injects Expressive Style');
+  assert.ok(fullPrompt.includes('CONVERSATIONAL AGENCY'), 'full prompt includes Flexible Conversational Agency');
+  const exprListMatch = fullPrompt.match(/one of \(([^)]+)\)/);
+  assert.ok(exprListMatch, 'full prompt declares expression shortlist');
+  const promptChoices = exprListMatch[1].split(' | ');
+  assert.ok(promptChoices.length >= 5 && promptChoices.length <= 8, `full prompt offers 5-8 shortlist choices (got ${promptChoices.length})`);
+
+  // Escape hatch: parseChatReply still accepts ALL 37 catalog keys even if outside shortlist
+  const escapeParsed = ex.parseChatReply('{"expression":"loathing","reply":"No way, hard pass!","new_memories":[]}', 'gross', false);
+  assert.equal(escapeParsed.expression, 'loathing', 'parseChatReply preserves 37-key escape hatch tolerance');
+
+  // Compact prompt stays <= 180 tokens even with locked Marlowe bioCardMicro + 10 memories + customNote
+  const compactPrompt = ex.buildCompactSystemPrompt({
+    profile: prof,
+    affective: aff,
+    memories: Array.from({ length: 10 }, (_, i) => ({ id: `m${i}`, text: `User studies organic chemistry chapter ${i}`, tier: i === 0 ? 'core' : 'situational', pinned: i === 0 })),
+    userText: 'chemistry exam tonight',
+    customNote: 'Keep replies witty and concise in casual English',
+  });
+  const tok = ex.estimateTokenCount(compactPrompt);
+  assert.ok(tok <= 180, `buildCompactSystemPrompt must stay <= 180 tokens (got ${tok})`);
+  assert.ok(compactPrompt.includes('Bio:') && compactPrompt.includes('Marlowe, BC'), 'Alice compact prompt includes Marlowe, BC bioCardMicro');
+  assert.ok(!/\b0\.\d+\b/.test(compactPrompt), 'compact prompt contains zero raw floats');
+});
+
+test('Milestone 5b (v2.10.1-beta.2): Locked Marlowe/Yogyakarta Alice Bio Card, legacy upgrade, custom isolation & 4 Trait Sliders math', () => {
+  const { exports: ex } = loadRealAppHelpers();
+
+  // Alice has exact locked Marlowe, BC / Yogyakarta canon Bio Card (zero truncation)
+  const alice = ex.getActiveCharacterProfile();
+  assert.equal(alice.id, 'alice');
+  assert.equal(alice.bioCard.backstory, "Indonesian undergrad from Yogyakarta studying abroad in Marlowe, BC—a rainy coastal Pacific Northwest college town near Vancouver (~14–15h behind WIB). Lives in Room 204 of St. Jude's House; close with her warm, fussy Mom, quiet Dad, and chaotic younger brother back home.");
+  assert.equal(alice.bioCard.studies_or_work, '3rd-year Counseling & Interpersonal Psychology major; part-time Research Assistant in the Affective Computing & Emotion Lab (VAD/Plutchik self-tracking).');
+  assert.equal(alice.bioCard.quirks_and_hobbies, 'Collects secondhand books, loves vinyl Rhodes/Lo-Fi cafés, suffers dramatically through Thursday stats software, forgets umbrellas, craves warm Jogja comfort food on cold rainy nights, and carries a crisp, affectionate teasing streak during study banter when calling out procrastination or skipped sleep.');
+  assert.equal(alice.bioCard.current_life_arc, 'Prepping her 4th-year thesis on how cozy third places and quiet daily rituals help international students manage burnout and homesickness.');
+  assert.equal(alice.bioCardMicro, ex.DEFAULT_ALICE_BIO_CARD_MICRO);
+  assert.equal(ex.isCanonAliceBioCard(alice.bioCard), true);
+
+  // Legacy v2.10.1-beta placeholders upgrade cleanly to locked canon; user-edited fields stay intact
+  const upgraded = ex.normalizeBioCard({
+    backstory: 'Indonesian undergraduate living in a cozy dorm room, balancing late-night lectures with warm lo-fi study sessions.',
+    studies_or_work: 'Custom user major edit',
+    quirks_and_hobbies: 'Brewing warm tea in her dark ceramic mug, rainy-night lo-fi playlists, dry playful teasing, and margin doodles.',
+    current_life_arc: 'Pacing through midterms and side projects one calm sprint at a time while keeping her desk cozy.',
+  }, true);
+  assert.ok(upgraded.backstory.includes('Marlowe, BC'), 'legacy Alice backstory upgrades to Marlowe canon');
+  assert.equal(upgraded.studies_or_work, 'Custom user major edit', 'real user Bio Card edit is preserved');
+  assert.ok(upgraded.quirks_and_hobbies.includes('Jogja'), 'legacy Alice quirks upgrades to locked canon');
+  assert.ok(upgraded.current_life_arc.includes('4th-year thesis'), 'legacy Alice life arc upgrades to locked canon');
+
+  // Custom companion initializes with EMPTY Bio Card & bioCardMicro (zero Alice bleed)
+  const custom = ex.createCharacterProfile({ id: 'char_hana', name: 'Hana', personaPrompt: 'calm architecture student' });
+  assert.equal(custom.bioCard.backstory, '', 'custom companion backstory is empty');
+  assert.equal(custom.bioCard.studies_or_work, '', 'custom companion studies_or_work is empty');
+  assert.equal(custom.bioCard.quirks_and_hobbies, '', 'custom companion quirks_and_hobbies is empty');
+  assert.equal(custom.bioCard.current_life_arc, '', 'custom companion current_life_arc is empty');
+  assert.equal(custom.bioCardMicro, '', 'custom companion bioCardMicro is empty');
+  assert.equal(ex.buildCompactBioSummary(custom.bioCard, 60), '', 'custom companion compact bio summary is empty');
+
+  const customFullPrompt = ex.buildFullSystemPrompt({ profile: custom });
+  assert.ok(!customFullPrompt.includes('CHARACTER BIO CARD:'), 'custom companion with empty bio omits CHARACTER BIO CARD block');
+  assert.ok(!/Yogyakarta|Marlowe|Affective Computing|St\. Jude/i.test(customFullPrompt), 'zero Alice canon bio bleed into custom full prompt');
+
+  const customCompactPrompt = ex.buildCompactSystemPrompt({ profile: custom });
+  assert.ok(!customCompactPrompt.includes('Bio:'), 'custom companion with empty bio omits Bio: line in compact prompt');
+  assert.ok(!/Yogyakarta|Marlowe|Affective Lab/i.test(customCompactPrompt), 'zero Alice canon bio bleed into custom compact prompt');
+
+  // 4 Trait Sliders -> baseline_personality & decay_rate math + Custom archetype detection
+  const lowCalm = ex.derivePersonalityFromTraitSliders({ warmth: 80, energy: 75, calmness: 20, sensitivity: 85 });
+  const highCalm = ex.derivePersonalityFromTraitSliders({ warmth: 80, energy: 75, calmness: 90, sensitivity: 20 });
+  assert.ok(highCalm.decay_rate < lowCalm.decay_rate, 'higher calmness yields steadier, slower-drifting decay_rate (matching calm_counselor vs energetic_sidekick)');
+  assert.ok(highCalm.baseline_personality.trust > 0.65, 'high warmth raises baseline trust');
+  assert.equal(ex.detectArchetypeFromSliders({ warmth: 80, energy: 25, calmness: 90, sensitivity: 20 }), 'custom', 'divergent sliders detect Custom archetype');
+  assert.equal(ex.detectArchetypeFromSliders(ex.PERSONALITY_ARCHETYPES.calm_counselor.traitSliders), 'calm_counselor', 'preset sliders match archetype');
+});
+
+test('Milestone 5b (v2.10.1-beta.2): Independent per-tier memory quotas (16/24/40=80), <=24 Cloud prompt cap (<=12 core/pinned), backup round-trip & guardrails', () => {
+  const { exports: ex } = loadRealAppHelpers();
+  assert.deepEqual({ ...ex.MEMORY_TIER_QUOTAS }, { core: 16, preference: 24, situational: 40 }, 'independent per-tier quotas are 16/24/40');
+  assert.equal(ex.DEFAULT_MAX_MEMORIES, 80, 'combined storage cap is 80');
+  assert.equal(ex.PROMPT_MAX_MEMORIES, 24, 'Cloud/full-mode prompt memory cap is 24');
+  assert.equal(ex.PROMPT_CORE_PINNED_CAP, 12, 'Cloud/full-mode core+pinned cap is 12');
+
+  // 1. Core/preference growth must NEVER evict situational notes
+  const mems = [];
+  for (let i = 0; i < 18; i++) mems.push({ id: `c_${i}`, text: `User's core fact ${i}`, tier: 'core', pinned: false, createdAt: 1000 + i });
+  for (let i = 0; i < 28; i++) mems.push({ id: `pref_${i}`, text: `User likes snack ${i}`, tier: 'preference', pinned: false, createdAt: 2000 + i });
+  for (let i = 0; i < 40; i++) mems.push({ id: `sit_${i}`, text: `Studied chapter ${i} today`, tier: 'situational', pinned: false, createdAt: 3000 + i });
+
+  const pruned = ex.pruneMemoriesByTier(mems, ex.MEMORY_TIER_QUOTAS);
+  const c1 = ex.countMemoriesByTier(pruned);
+  assert.equal(c1.core, 18, 'all core items preserved (never auto-evicted)');
+  assert.equal(c1.preference, 24, 'preference capped independently at 24');
+  assert.equal(c1.situational, 40, 'all 40 situational notes untouched by core/preference overflow');
+  assert.ok(!pruned.some((m) => m.id === 'pref_0') && pruned.some((m) => m.id === 'pref_4'), 'oldest unpinned preferences evicted first');
+  assert.ok(pruned.some((m) => m.id === 'sit_0'), 'oldest situational note sit_0 survives core/preference growth');
+
+  // 2. Situational overflow evicts oldest unpinned situational only, preserving pinned & other tiers
+  const sitOverflow = [
+    ...pruned.filter((m) => m.tier !== 'situational'),
+    { id: 'sit_pin_1', text: 'Pinned deadline note 1', tier: 'situational', pinned: true, createdAt: 500 },
+    { id: 'sit_pin_2', text: 'Pinned deadline note 2', tier: 'situational', pinned: true, createdAt: 501 },
+    ...Array.from({ length: 45 }, (_, i) => ({ id: `so_${i}`, text: `Daily note ${i}`, tier: 'situational', pinned: false, createdAt: 4000 + i })),
+  ];
+  const prunedSit = ex.pruneMemoriesByTier(sitOverflow, ex.MEMORY_TIER_QUOTAS);
+  const c2 = ex.countMemoriesByTier(prunedSit);
+  assert.equal(c2.situational, 40, 'situational capped independently at 40');
+  assert.ok(prunedSit.some((m) => m.id === 'sit_pin_1') && prunedSit.some((m) => m.id === 'sit_pin_2'), 'pinned situational items never auto-evicted');
+  assert.ok(!prunedSit.some((m) => m.id === 'so_0') && prunedSit.some((m) => m.id === 'so_44'), 'oldest unpinned situational notes evicted');
+  assert.equal(c2.preference, 24, 'preference quota untouched by situational overflow');
+
+  // 3. Full-mode buildMemoryPromptBlock caps injection at <= 24 (<= 12 core+pinned + >= 12 contextual)
+  const fullPool = [
+    ...Array.from({ length: 16 }, (_, i) => ({ id: `fc_${i}`, text: `Core fact ${i}`, tier: 'core', pinned: i < 4, createdAt: 1000 + i })),
+    ...Array.from({ length: 24 }, (_, i) => ({ id: `fp_${i}`, text: `User likes drink ${i}`, tier: 'preference', pinned: false, createdAt: 2000 + i })),
+    ...Array.from({ length: 40 }, (_, i) => ({ id: `fs_${i}`, text: `Reviewed chapter ${i}`, tier: 'situational', pinned: false, createdAt: 3000 + i })),
+  ];
+  ex.state.memories = fullPool;
+  const block = ex.buildMemoryPromptBlock(Date.now(), { userText: 'chapter 39 drink 23' });
+  const bulletLines = block.split('\n').filter((l) => l.startsWith('- '));
+  const prioBullets = bulletLines.filter((l) => l.startsWith('- [core] ') || l.startsWith('- [pinned] '));
+  assert.equal(bulletLines.length, 24, `full-mode buildMemoryPromptBlock injects exactly 24 when 80 stored (got ${bulletLines.length})`);
+  assert.equal(prioBullets.length, 12, `core+pinned bullets capped at 12 (got ${prioBullets.length})`);
+  assert.equal(bulletLines.length - prioBullets.length, 12, 'remaining 12 slots filled with relevant/recent preference & situational items');
+
+  // 4. Backup export/import round-trip preserves exact 16/24/40=80 quotas without dropping situational notes
+  const exportedJson = JSON.stringify(ex.buildBackupPayload());
+  const { exports: ex2 } = loadRealAppHelpers();
+  ex2.importBackupJson(exportedJson);
+  const rc = ex2.countMemoriesByTier(ex2.state.memories);
+  assert.deepEqual({ core: rc.core, preference: rc.preference, situational: rc.situational, total: rc.total }, { core: 16, preference: 24, situational: 40, total: 80 });
+
+  // 5. Legacy v2.10.0 backup migration infers core/preference/situational tiers and preserves pinned
+  ex.state.memories = [];
+  if (ex.state.characters?.alice?.memory) ex.state.characters.alice.memory.items = [];
+  const legacyBackup = JSON.stringify({
+    version: 2,
+    activeCharacterId: 'alice',
+    characters: {
+      alice: {
+        memory: {
+          enabled: true,
+          items: [
+            { id: 'leg_1', text: "User's name is Alvito", createdAt: 100 },
+            { id: 'leg_2', text: 'User likes iced matcha', createdAt: 200 },
+            { id: 'leg_3', text: 'Reviewed calculus notes tonight', createdAt: 300 },
+          ],
+        },
+      },
+    },
+  });
+  ex.importBackupJson(legacyBackup);
+  const byText = Object.fromEntries(ex.state.memories.map((m) => [m.text, m]));
+  assert.equal(byText["User's name is Alvito"]?.tier, 'core', 'legacy name memory promoted to core');
+  assert.equal(byText['User likes iced matcha']?.tier, 'preference', 'legacy likes memory promoted to preference');
+  assert.equal(byText['Reviewed calculus notes tonight']?.tier, 'situational', 'legacy situational note defaults to situational');
+  assert.equal(byText["User's name is Alvito"]?.pinned, false, 'legacy memories initialize pinned=false');
+
+  // 6. Static guardrail: zero raw .slice(-MAX_MEMORIES) or .slice(-maxMemories) across memory/persistence/backup modules
+  for (const rel of ['src/character/memoryAndResetUtils.js', 'src/character/statePersistence.js', 'src/character/sessionBackup.js']) {
+    const src = fs.readFileSync(path.join(rootDir, rel), 'utf8');
+    assert.ok(!/\.slice\(\s*-\s*(?:MAX_MEMORIES|maxMemories)\s*\)/.test(src), `${rel} must use pruneMemoriesByTier instead of raw .slice(-MAX_MEMORIES)`);
+  }
+
+  // 7. Line-count & precompiled CSS guardrails
+  const modalsLines = fs.readFileSync(path.join(rootDir, 'src', 'ui', 'modalsAndChatUI.js'), 'utf8').split('\n').length;
+  assert.ok(modalsLines <= 1091, `modalsAndChatUI.js must stay <= 1,091 lines (got ${modalsLines})`);
+  const personaUiSrc = fs.readFileSync(path.join(rootDir, 'src', 'ui', 'personaAndMemoryUI.js'), 'utf8');
+  const secModalsSrc = fs.readFileSync(path.join(rootDir, 'src', 'ui', 'secondaryModals.js'), 'utf8');
+  assert.ok(secModalsSrc.includes('id="memory-tier-counts"') && secModalsSrc.includes('0 / 80'), 'secondaryModals.js renders 0 / 80 and #memory-tier-counts');
+  for (const forbidden of ['accent-amber-400', 'accent-emerald-400', 'text-amber-300', 'border-amber-400/40', 'border-rose-400/40', 'bg-indigo-500/20', 'line-clamp-2', 'resize-y', 'min-h-[60px]']) {
+    assert.ok(!personaUiSrc.includes(forbidden) && !secModalsSrc.includes(forbidden) && !publicHtml.includes(forbidden), `must not use uncompiled Tailwind class: ${forbidden}`);
+  }
+});
+
+test('Milestone 5b (v2.10.1-beta.3): Multi-turn sequential grief recovery (+10s), echo-guard no-refill & extremeKeyGate step-down', () => {
+  const { exports: ex } = loadRealAppHelpers();
+
+  const runFourTurnSequence = (profile, label) => {
+    const t0 = 1_760_000_000;
+    const aff = ex.createInitialAffectiveState(profile, t0);
+    const turns = [
+      { text: 'I am heartbroken and exhausted', now: t0 },
+      { text: 'What exam do we study tomorrow?', now: t0 + 10 },
+      { text: 'I am so tired tonight', now: t0 + 20 },
+      { text: 'Good morning! Ready to study?', now: t0 + 30 },
+    ];
+    const results = [];
+    for (const turn of turns) {
+      const vad = ex.analyzeUserAffect(turn.text);
+      ex.updateAffectiveState(aff, profile, vad, vad.hints, turn.now);
+      const out = ex.composeOfflineReply({
+        userText: turn.text,
+        vad,
+        affective: aff,
+        profile,
+        memories: [],
+      });
+      ex.reconcileTurnAffect(aff, profile, null, out.expression, turn.now);
+      results.push({
+        expression: out.expression,
+        sadness: aff.ai_internal_mood.sadness,
+        lastExpression: aff.last_expression,
+      });
+    }
+    assert.equal(results[0].expression, 'grief', `${label} Turn 1 resolves to grief (got ${results[0].expression})`);
+    assert.equal(results[0].lastExpression, 'grief', `${label} Turn 1 persists last_expression='grief'`);
+    assert.notEqual(results[1].expression, 'grief', `${label} Turn 2 must break out of grief (got ${results[1].expression}, sadness=${results[1].sadness.toFixed(3)})`);
+    assert.equal(results[1].expression, 'thinking', `${label} Turn 2 resolves cleanly to thinking (got ${results[1].expression}, sadness=${results[1].sadness.toFixed(3)})`);
+    assert.equal(results[2].expression, 'cozy', `${label} Turn 3 resolves strictly to cozy (got ${results[2].expression}, sadness=${results[2].sadness.toFixed(3)})`);
+    assert.ok(['excited', 'happy', 'warm'].includes(results[3].expression), `${label} Turn 4 resolves to warm/happy/excited (got ${results[3].expression}, sadness=${results[3].sadness.toFixed(3)})`);
+    return results;
+  };
+
+  // 1. Single shared-state sequential 4-turn offline recovery on cozy_study_buddy (+10s apart, zero resets)
+  const buddyProf = { ...ex.getActiveCharacterProfile(), ...ex.PERSONALITY_ARCHETYPES.cozy_study_buddy };
+  const buddyRes = runFourTurnSequence(buddyProf, 'cozy_study_buddy');
+  assert.ok(buddyRes[1].sadness < 0.34, `cozy_study_buddy Turn 2 sadness < 0.34 (got ${buddyRes[1].sadness.toFixed(3)})`);
+  assert.ok(buddyRes[3].sadness < 0.20, `cozy_study_buddy Turn 4 sadness < 0.20 (got ${buddyRes[3].sadness.toFixed(3)})`);
+
+  // 2. Slower decay archetype (calm_counselor, decay_rate = 0.03) also recovers cleanly across all 4 turns
+  const calmProf = { ...ex.getActiveCharacterProfile(), ...ex.PERSONALITY_ARCHETYPES.calm_counselor };
+  runFourTurnSequence(calmProf, 'calm_counselor');
+
+  // 3. Echo-guard: residual negative state with neutral turn must NEVER self-refill via reconcileTurnAffect
+  const echoAff = ex.createInitialAffectiveState(buddyProf, 1_760_000_100);
+  echoAff.ai_internal_mood.sadness = 0.65;
+  echoAff.user_perception = { valence: 0, arousal: 0, control: 0, detected_gew_tag: 'neutral', intent: 'general_chat', source: 'local_vad' };
+  echoAff.last_turn_hints = {};
+  assert.equal(ex.shouldApplyTurnImpulse(echoAff, 'grief'), false, 'shouldApplyTurnImpulse blocks residual grief without matching trigger');
+  assert.equal(ex.shouldApplyTurnImpulse(echoAff, 'sadness'), false, 'shouldApplyTurnImpulse blocks residual sadness without matching trigger');
+  ex.reconcileTurnAffect(echoAff, buddyProf, null, 'grief', 1_760_000_105);
+  assert.ok(echoAff.ai_internal_mood.sadness <= 0.65, `reconcileTurnAffect echo guard prevents sadness refill (got ${echoAff.ai_internal_mood.sadness.toFixed(3)})`);
+
+  // 4. extremeKeyGate consecutive-turn step-down for all 4 extreme keys when lacking a fresh extreme trigger
+  assert.deepEqual({ ...ex.EXTREME_KEY_STEP_DOWN }, {
+    grief: 'sadness',
+    terror: 'apprehension',
+    rage: 'annoyance',
+    loathing: 'disappointment',
+  });
+  for (const [extremeKey, steppedKey] of Object.entries(ex.EXTREME_KEY_STEP_DOWN)) {
+    const gateAff = ex.createInitialAffectiveState(buddyProf);
+    gateAff.last_expression = extremeKey;
+    gateAff.last_turn_hints = {};
+    gateAff.user_perception.valence = 0;
+    assert.equal(ex.extremeKeyGate(extremeKey, gateAff), steppedKey, `extremeKeyGate steps ${extremeKey} -> ${steppedKey}`);
+  }
+  // Fresh extreme trigger still allows repeating the extreme key
+  const freshAff = ex.createInitialAffectiveState(buddyProf);
+  freshAff.last_expression = 'grief';
+  freshAff.last_turn_hints = { sadness: 0.70 };
+  freshAff.user_perception.valence = -0.75;
+  assert.equal(ex.extremeKeyGate('grief', freshAff), 'grief', 'fresh extreme trigger allows grief');
+
+  // 5. normalizeAffectiveState preserves valid last_expression, rejects invalid, and migrates legacy objects
+  const validNorm = ex.normalizeAffectiveState({ ai_internal_mood: {}, last_expression: 'grief', last_turn_hints: { sadness: 0.7, bogus: 9 } }, buddyProf);
+  assert.equal(validNorm.last_expression, 'grief', 'valid last_expression preserved');
+  assert.deepEqual({ ...validNorm.last_turn_hints }, { sadness: 0.7 }, 'valid hints sanitized and unknown keys dropped');
+  const invalidNorm = ex.normalizeAffectiveState({ ai_internal_mood: {}, last_expression: 'not_a_real_pose' }, buddyProf);
+  assert.equal(invalidNorm.last_expression, '', 'invalid last_expression rejected to empty string');
+  const legacyNorm = ex.normalizeAffectiveState({ ai_internal_mood: { joy: 0.5 } }, buddyProf);
+  assert.equal(legacyNorm.last_expression, '', 'legacy state without last_expression migrates to empty string');
+  assert.deepEqual({ ...legacyNorm.last_turn_hints }, {}, 'legacy state without last_turn_hints migrates to {}');
 });
 
 

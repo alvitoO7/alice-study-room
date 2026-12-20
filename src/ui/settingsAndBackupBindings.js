@@ -72,6 +72,7 @@ import {
   applyRestoredControlsUI,
 } from './modalsAndChatUI.js';
 import { bindPackAndAiEvents } from './packAndAiBindings.js';
+import { bindPersonaAndMemoryEvents } from './personaAndMemoryUI.js';
 
 export function triggerDataUrlDownload(dataUrl, filename) {
   try {
@@ -259,10 +260,14 @@ export function bindSettingsAndBackupEvents() {
   document.getElementById('memory-add-form')?.addEventListener('submit', (e) => {
     e.preventDefault();
     const inp = document.getElementById('memory-add-input');
+    const tierSel = document.getElementById('memory-add-tier');
     const val = (inp?.value || '').trim();
     if (!val) return;
-    const added = addMemories([val], { respectToggle: false });
+    const chosenTier = tierSel?.value || 'auto';
+    const item = chosenTier !== 'auto' ? { text: val, tier: chosenTier } : val;
+    const added = addMemories([item], { respectToggle: false });
     if (inp) inp.value = '';
+    if (tierSel) tierSel.value = 'auto';
     renderMemoryModal();
     updateMemoryBadgeUI();
     const charName = getActiveCharacterProfile()?.name || 'Alice';
@@ -273,6 +278,8 @@ export function bindSettingsAndBackupEvents() {
       showToast(`${charName} already remembers that!`);
     }
   });
+
+  bindPersonaAndMemoryEvents({ onMoodChanged: renderMoodInspectorUI });
 
   document.getElementById('btn-toggle-mood-inspector')?.addEventListener('click', (e) => {
     const panel = document.getElementById('mood-inspector-panel');

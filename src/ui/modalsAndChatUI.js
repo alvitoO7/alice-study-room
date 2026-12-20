@@ -15,7 +15,6 @@ import {
   MAX_MEMORIES,
   getActiveCharacterProfile,
   addMemories,
-  removeMemoryById,
   extractOfflineMemories,
   buildMemoryPromptBlock,
   saveSessionState,
@@ -73,6 +72,7 @@ import {
   shouldShowChatFormatBar,
 } from './chatSheetLayout.js';
 import { showToast } from './toastAndOverlaysUI.js';
+import { renderTraitSlidersUI, renderTieredMemoryList } from './personaAndMemoryUI.js';
 
 export function updateChatStatusUI() {
   const badge = document.getElementById('chat-mode-badge');
@@ -390,6 +390,8 @@ export async function sendChatMessage(text) {
     ? buildCompactSystemPrompt({
         profile,
         affective: state.affective,
+        vad: effectiveVad,
+        intent: localVad.intent,
         memories: state.memories,
         userText: trimmed,
         customNote,
@@ -397,6 +399,8 @@ export async function sendChatMessage(text) {
     : buildFullSystemPrompt({
         profile,
         affective: state.affective,
+        vad: effectiveVad,
+        intent: localVad.intent,
         clockInfo,
         schedItem,
         mode: state.mode,
@@ -907,10 +911,12 @@ export function renderMoodInspectorUI() {
   };
   const decayed = applyTimeDecay(snapshot, prof);
   const baseline = getBaselineForProfile(prof);
-  const archId = prof?.archetype && PERSONALITY_ARCHETYPES[prof.archetype]
-    ? prof.archetype
-    : 'cozy_study_buddy';
-  const arch = PERSONALITY_ARCHETYPES[archId];
+  const archId = prof?.archetype === 'custom'
+    ? 'custom'
+    : (prof?.archetype && PERSONALITY_ARCHETYPES[prof.archetype] ? prof.archetype : 'cozy_study_buddy');
+  const arch = archId === 'custom'
+    ? { emoji: '✨', shortLabel: 'Custom' }
+    : PERSONALITY_ARCHETYPES[archId];
   const domKey = moodToExpressionKey(decayed, { profile: prof });
   const domMeta = EXPRESSION_MAP[domKey] || EXPRESSION_MAP.warm;
 
@@ -972,12 +978,7 @@ export function renderMoodInspectorUI() {
     });
   }
 
-  document.querySelectorAll('.archetype-btn').forEach((btn) => {
-    const isAct = btn.dataset.archetype === archId;
-    btn.classList.toggle('active', isAct);
-    btn.classList.toggle('text-amber-100/75', !isAct);
-    btn.setAttribute('aria-pressed', String(isAct));
-  });
+  renderTraitSlidersUI();
 }
 
 export function renderMemoryModal() {
@@ -1009,44 +1010,9 @@ export function renderMemoryModal() {
   }
 
   renderMoodInspectorUI();
-
-  const listEl = document.getElementById('memory-list');
-  if (!listEl) return;
-  listEl.innerHTML = '';
-
-  if (state.memories.length === 0) {
-    const empty = document.createElement('div');
-    empty.className = 'p-3 rounded-2xl border border-white/10 bg-white/[0.03] text-amber-100/60 text-center leading-relaxed';
-    empty.textContent = `No saved memories yet. Chat with ${charName} about your name, studies, or favorites—or add one above!`;
-    listEl.appendChild(empty);
-    return;
-  }
-
-  // Show newest memories first
-  [...state.memories].reverse().forEach((mem) => {
-    const row = document.createElement('div');
-    row.className = 'p-2.5 rounded-2xl border border-white/10 bg-white/[0.05] flex items-start justify-between gap-2';
-
-    const textEl = document.createElement('div');
-    textEl.className = 'text-xs text-amber-50/95 leading-snug break-words flex-1';
-    textEl.textContent = mem.text;
-
-    const delBtn = document.createElement('button');
-    delBtn.type = 'button';
-    delBtn.setAttribute('aria-label', `Forget memory: ${mem.text}`);
-    delBtn.className = 'tap-btn shrink-0 w-6 h-6 rounded-full bg-white/10 hover:bg-rose-500/35 text-xs text-amber-100/80 flex items-center justify-center';
-    delBtn.textContent = '✕';
-    delBtn.addEventListener('click', () => {
-      removeMemoryById(mem.id);
-      renderMemoryModal();
-      updateMemoryBadgeUI();
-      audioEngine.playClick(540);
-      showToast('Forgot memory');
-    });
-
-    row.appendChild(textEl);
-    row.appendChild(delBtn);
-    listEl.appendChild(row);
+  renderTieredMemoryList(() => {
+    renderMemoryModal();
+    updateMemoryBadgeUI();
   });
 }
 
