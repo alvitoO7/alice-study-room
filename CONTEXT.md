@@ -98,8 +98,8 @@
 | **Milestone 4d** (`v2.9.3`) | Legacy-Phone `Lite` Fill-Rate Mode, Lite WebAudio DSP Bypass, Desktop `Auto` Tier Step-Down & Always-On `30 FPS` Idle Pacing (`feat/perf-lite-fillrate-pacing`) | ✅ Merged on `main`, tagged `v2.9.3` (`vc36`) |
 | **Milestone 5a** (`v2.10.0`) | Character Studio v2: Step 0 Split/Test Gate, `outfits[]` CRUD & Vision, Chroma-Key/Pose Restraint, Multi-File Pack Upload & Prompt Kit (`feat/character-studio-v2`) | ✅ Merged on `main`, tagged `v2.10.0` (`vc39`) |
 | **Milestone 5b** (`v2.10.1`) | Soul & Continuity: Expression-First Emotion Engine (11 Fixes + Multi-Turn Recovery), Bio Card, 4 Trait Sliders & 3-Tier Pinned Memory (`feat/soul-emotion-memory-bundle`) | ✅ Merged on `main`, tagged `v2.10.1` (`vc43`) |
-| **Milestone 5b.2** *(Micro)* | Full Character Bundle `.zip` Export / Import (`feat/character-bundle-zip`) | 🔜 Next Up *(Pre-Milestone Review Required)* |
-| **Milestone 5c** (`v2.10.2`) | Golden Hour / 5-Preset Time System, Character-Agnostic Schedule & `1×/2×/3×` Photo Mode (`feat/time-schedule-photo-mode`) | ⏳ Queued |
+| **Milestone 5b.2** (`v2.10.2` · *Micro*) | Full Character Bundle `.zip` Export / Import (`feat/character-bundle-zip`) | 🔜 Beat 0 Locked · Next Up |
+| **Milestone 5c** (`v2.10.3`) | Golden Hour / 5-Preset Time System, Character-Agnostic Schedule & `1×/2×/3×` Photo Mode (`feat/time-schedule-photo-mode`) | ⏳ Queued |
 | **Milestone 6** (`v2.11.0`) | Voice Library/TTS, Living Companion, Pomodoro & Guided Check-Ins (`feat/voice-living-pomodoro`) | ⏳ Queued |
 | **Milestone 7** (`v3.0.0`) | Room v2 (Door/Balcony), Multi-Spot Anchors & Affinity (`feat/room-v2-multispot-affinity`) | ⏳ Queued |
 | **Milestone 8** (`v3.1+`) | Offline PWA/WebLLM, Connected-Node Multi-Worlds & Android LiteRT-LM (`feat/offline-pwa-worlds-litert`) | ⏳ Queued |

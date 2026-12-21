@@ -161,14 +161,17 @@
 
 ---
 
-## Milestone 5b.2 *(Micro)* — `feat/character-bundle-zip` *(Queued · Pre-Milestone Review Required)*
+## Milestone 5b.2 (`v2.10.2` · *Micro*) — `feat/character-bundle-zip` *(Beat 0 Locked · Next Up)*
 
-- [ ] **[P2 - Packaging] Full Character Bundle `.zip` Export / Import:**
-  - Dedicated `src/character/characterBundleZip.js` extending the `.zip` pack format to bundle finalized `characterProfile` (`outfits[]`, `bioCard`, `traitSliders`), tiered/pinned memories, compressed base photo, custom voices, and generated portraits together while keeping text-only JSON backups lean.
+- [ ] **[P2 - Packaging] Full Character Bundle `.zip` Export / Import (`alice-character-bundle-v1`):**
+  - Dedicated `src/character/characterBundleZip.js` (reusing `portraitPackZip.js` `STORE`-mode ZIP/CRC32 & `zipInflateRaw.js`, keeping `modalsAndChatUI.js` untouched and all modules `< 1,090` lines) to export/import a portable companion `.zip` bundling `characterProfile` (`outfits[]`, `bioCard`, `bioCardMicro`, `traitSliders`, `appearancePrompt`), optional tiered/pinned `memories` (explicit export/import toggle, normalized via `16 / 24 / 40` `pruneMemoriesByTier()`), compressed base `reference.webp`, custom `voices/`, and generated `portraits/<outfitId>/<exprKey>.webp`, while keeping text-only JSON backups lean.
+  - *Safety & Compatibility Guardrails:* Never destructively overwrite built-in `alice` (import as a new custom slot or clean merge option); preserve full backward compatibility with `5a` Portrait Pack `.zip` files in the same import picker; deliver via `AndroidBridge.saveZipToDownloads()` on APK and `data:application/zip;base64,...` `<a download>` on Desktop `.html` (no multi-MB clipboard dumps).
+
+> **Locked Beat 0 Exit Criteria (`5b.2`):** (1) Dedicated `src/character/characterBundleZip.js` strictly acyclic & `< 1,090` lines (`modalsAndChatUI.js` `<= 1,057`, `public/index.html` `< 850`), fresh-clone `npm test` green, `npm run test:release` `100%` (`0` skipped), and 3-viewport WebGL CDP clean. (2) Full round-trip `.zip` bundle export/import preserves `outfits[]`, `bioCard`, `traitSliders`, optional tiered/pinned `memories` (`16/24/40`), base photo, voices, and portraits without breaking legacy `5a` Portrait Pack `.zip` imports or overwriting built-in `alice`. (3) Verified `v2.10.2-beta` (`vc44`) `.html` + signed `.apk`.
 
 ---
 
-## Milestone 5c (`v2.10.2`) — `feat/time-schedule-photo-mode` *(Queued · Pre-Milestone Review Required)*
+## Milestone 5c (`v2.10.3`) — `feat/time-schedule-photo-mode` *(Queued · Pre-Milestone Review Required)*
 
 - [ ] **[P2 - Lighting Terminology] Rename `"Weekend"` → `"Golden Hour"`**
   - Decouple lighting preset naming cleanly from the day of the week.
@@ -244,3 +247,4 @@
 - [ ] **[Major - Strategic / Post-v3]** Out-of-Room "Away Messenger" Phone UI (Campus / Café / Lecture Hall Selfie + Chat): parked at back of queue for deep strategic assessment alongside Milestone 8 Multi-Worlds—simulate a phone-messenger mode where Alice sends a situational selfie when away from her dorm, balancing zero-surprise image API costs (pre-baked vs. opt-in) and preserving the 3D study room as the core differentiator.
 - [ ] **[Major - Strategic / v4+ Vision]** Introductory Story Mode Prologue + Cozy Sandbox Study Mode Split (`Multi-Spot Room [M7] → Multi-Location [M8] → Story Mode [v4+]`): structured first-meeting narrative & relationship-shaping arc built once Lore, Affective Display Rules, Affinity, and Multi-Location nodes are mature, while keeping the current free-form desk setup as infinite-replay **Cozy Sandbox Mode**.
 - [ ] **[Minor - Candidate for 5c / 6]** Light Pushback & Temporary "Hands-Off" Posture on Ignored Advice: track repeated ignored suggestions per session (e.g., `ignoredNudgeCount`) so Alice responds with dry reformed-tease call-outs (`dry_exasperation` / `warm_teasing`), a brief non-punishing `grounded_candor` hands-off posture, and playful later callbacks instead of sycophantic compliance—strictly suppressed under `userFirstLockBuckets` (`sad_support` / `overwhelmed`) so genuine distress always gets 100% warmth.
+- [ ] **[Major - Candidate for 6]** Ultra-Lightweight Offline Full-TTS Add-On (`sanoTTS` / `sanotts-web` JS+WASM): investigate optional on-demand downloadable offline neural TTS (`~215 KB` `110k` nano voices to `3.44 MB` `888k` `heart` voice + IndexedDB-cached `espeak-ng` WASM phonemizer so the base `.html`/`.apk` stays lean) to complement Alice's pre-baked 13/37 emotional vocal cues in Milestone 6; evaluate English readiness vs. current Indonesian quality lag and verify `GPL-3.0` licensing / plugin isolation before adopting.
