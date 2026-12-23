@@ -86,6 +86,7 @@ const PURE_LOGIC_MODULES = [
   path.join(rootDir, 'src', 'audio', 'audioBuffers.js'),
   path.join(rootDir, 'src', 'audio', 'abyssalLoFiAudio.js'),
   path.join(rootDir, 'src', 'audio', 'voiceAndLofiAudio.js'),
+  path.join(rootDir, 'src', 'character', 'characterBundleZip.js'),
   path.join(rootDir, 'src', 'affective', 'expressionMapper.js'),
   path.join(rootDir, 'src', 'affective', 'chatMoodEngine.js'),
 ];
@@ -361,6 +362,13 @@ function loadRealAppHelpers({
       saveCustomVoiceClipToDB,
       loadCustomVoicePackFromDB,
       clearCustomVoicePackFromDB,
+      CHARACTER_BUNDLE_FORMAT,
+      isCharacterBundleEntries,
+      detectZipArchiveKind,
+      buildCharacterBundleZip,
+      parseCharacterBundleZip,
+      resolveCollisionSafeBundleIdentity,
+      importCharacterBundleFromZip,
       mapPlutchikToStandard,
       STD_TO_PLUTCHIK,
       CHARACTERS_STORAGE_KEY,
@@ -2923,6 +2931,7 @@ const M5A_REQUIRED_MODULES = [
   'src/character/memoryAndResetUtils.js',
   'src/character/portraitPackZip.js',
   'src/character/portraitPackBridge.js',
+  'src/character/characterBundleZip.js',
   'src/character/portraitLandmarks.js',
   'src/character/sessionBackup.js',
   'src/character/statePersistence.js',
@@ -2957,12 +2966,12 @@ const M5A_REQUIRED_MODULES = [
   'src/ui/eventBindings.js',
 ];
 
-test('Milestone 5b (v2.10.1 / vc43): version sync, Milestones 1-8 docs & <1,090-line acyclic module headroom (always-on)', () => {
+test('Micro-Milestone 5b.2 (v2.10.2-beta / vc44): version sync, Milestones 1-8 docs & <1,090-line acyclic module headroom (always-on)', () => {
   // 1. Exact versioned artifact names & package.json / AndroidManifest.xml sync
   const pkg = JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8'));
-  assert.equal(pkg.version, '2.10.1');
-  assert.equal(path.basename(distHtmlPath), 'alice_study_room_v2.10.1.html');
-  assert.equal(path.basename(distApkPath), 'AliceStudyRoom-v2.10.1-vc43.apk');
+  assert.equal(pkg.version, '2.10.2-beta');
+  assert.equal(path.basename(distHtmlPath), 'alice_study_room_v2.10.2-beta.html');
+  assert.equal(path.basename(distApkPath), 'AliceStudyRoom-v2.10.2-beta-vc44.apk');
 
   // 2. Room, Top HUD, Drag Chat & Telemetry IDs present + public/index.html stays < 850 lines
   const htmlLines = publicHtml.split('\n').length;
@@ -6889,6 +6898,195 @@ test('Milestone 5b (v2.10.1-beta.3): Multi-turn sequential grief recovery (+10s)
   const legacyNorm = ex.normalizeAffectiveState({ ai_internal_mood: { joy: 0.5 } }, buddyProf);
   assert.equal(legacyNorm.last_expression, '', 'legacy state without last_expression migrates to empty string');
   assert.deepEqual({ ...legacyNorm.last_turn_hints }, {}, 'legacy state without last_turn_hints migrates to {}');
+});
+
+test('Micro-Milestone 5b.2 (v2.10.2-beta): Full Character Bundle (.zip) round-trip, optional memories + 16/24/40 pruning, built-in Alice protection & 5a compat', async () => {
+  const { exports: ex } = loadRealAppHelpers();
+
+  const tinyWebp = 'data:image/webp;base64,UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=';
+  const tinyMp3 = 'data:audio/mpeg;base64,SUQzAwAAAAAAFlRJVDIAAAAMAAADdGVzdC12b2ljZQ==';
+
+  // 1. Build a rich custom companion profile with bioCard, bioCardMicro, traitSliders, outfits[], reference, portraits, voices
+  const customProfile = {
+    id: 'hana_studio',
+    name: 'Hana',
+    archetype: 'custom',
+    subtitle: 'Lo-Fi Architecture Student',
+    accentColor: '#f59e0b',
+    personaPrompt: 'calm architecture student who sketches rainy cafes',
+    appearancePrompt: 'short chestnut bob, round glasses, warm cardigan',
+    bioCard: {
+      backstory: 'Grew up in Bandung and moved to Kyoto for studio design.',
+      studies_or_work: '4th-year Architecture studio & café acoustics.',
+      quirks_and_hobbies: 'Carries fountain pens and drinks hojicha.',
+      current_life_arc: 'Designing a timber library pavilion for thesis.',
+    },
+    bioCardMicro: 'Hana, 20s architecture student sketching rainy cafés with hojicha.',
+    traitSliders: { warmth: 82, energy: 40, calmness: 76, sensitivity: 44 },
+    outfits: [
+      { id: 'signature', short: 'Signature', name: 'Oatmeal Cardigan', prompt: 'oatmeal knit cardigan', chromaKey: 'green', palette: ['#d6c7b2', '#8c6d53'], builtIn: false },
+      { id: 'sage', short: 'Sage Coat', name: 'Sage Trench Coat', prompt: 'sage green trench coat', chromaKey: 'magenta', palette: ['#5e8a6b', '#d9e3d8'], builtIn: false },
+    ],
+    customOutfitsInitialized: true,
+    photoName: 'hana_ref.webp',
+  };
+
+  const samplePortraits = [
+    { outfit: 'signature', exprKey: 'warm', dataUrl: tinyWebp, chromaHint: 'green', aspect: 1.0 },
+    { outfit: 'sage', exprKey: 'cozy', dataUrl: tinyWebp, chromaHint: 'magenta', aspect: 1.0 },
+  ];
+  const sampleVoices = [
+    { key: 'warm', name: 'hana_warm.mp3', dataUrl: tinyMp3, updatedAt: 1700000000000 },
+    { key: 'cozy', name: 'hana_cozy.mp3', dataUrl: tinyMp3, updatedAt: 1700000001000 },
+  ];
+  const sampleMemories = [
+    ...Array.from({ length: 16 }, (_, i) => ({ id: `c_${i}`, text: `User's core fact ${i}`, tier: 'core', pinned: i === 0, createdAt: 1000 + i })),
+    ...Array.from({ length: 28 }, (_, i) => ({ id: `p_${i}`, text: `User likes drink ${i}`, tier: 'preference', pinned: i === 0, createdAt: 2000 + i })),
+    ...Array.from({ length: 45 }, (_, i) => ({ id: `s_${i}`, text: `Studied chapter ${i}`, tier: 'situational', pinned: i === 0, createdAt: 3000 + i })),
+  ];
+
+  // 2. Export with includeMemories: false (default safe sharing) -> must omit memories.json
+  const noMemBundle = await ex.buildCharacterBundleZip({
+    characterId: 'hana_studio',
+    includeMemories: false,
+    profileOverride: customProfile,
+    memoriesOverride: sampleMemories,
+    referenceDataUrlOverride: tinyWebp,
+    portraitsOverride: samplePortraits,
+    voicesOverride: sampleVoices,
+  });
+  assert.equal(noMemBundle.manifest.format, 'alice-character-bundle-v1');
+  assert.equal(noMemBundle.manifest.includeMemories, false);
+  assert.equal(noMemBundle.manifest.memoryCount, 0);
+  assert.equal(noMemBundle.manifest.outfitCount, 2);
+  assert.equal(noMemBundle.manifest.portraitCount, 2);
+  assert.equal(noMemBundle.manifest.voiceCount, 2);
+  assert.equal(noMemBundle.manifest.hasReferencePhoto, true);
+  assert.equal(noMemBundle.filename, 'hana-bundle-v2.10.2.zip');
+  assert.equal(await ex.detectZipArchiveKind(noMemBundle.zipBytes), 'character-bundle');
+
+  const parsedNoMem = await ex.parseCharacterBundleZip(noMemBundle.zipBytes);
+  assert.equal(parsedNoMem.hasMemoriesFile, false, 'includeMemories=false omits memories.json');
+  assert.equal(parsedNoMem.memories.length, 0);
+  assert.equal(parsedNoMem.profile.bioCard.backstory, customProfile.bioCard.backstory);
+  assert.equal(parsedNoMem.profile.bioCardMicro, customProfile.bioCardMicro);
+  assert.deepEqual({ ...parsedNoMem.profile.traitSliders }, customProfile.traitSliders);
+  assert.equal(parsedNoMem.profile.outfits.length, 2);
+  assert.equal(parsedNoMem.portraits.length, 2);
+  assert.equal(parsedNoMem.voices.length, 2);
+  assert.ok(parsedNoMem.reference?.dataUrl?.startsWith('data:image/webp;base64,'));
+
+  // 3. Export with includeMemories: true -> enforces Core 16 / Pref 24 / Note 40 = 80 with pinned protection
+  const withMemBundle = await ex.buildCharacterBundleZip({
+    characterId: 'hana_studio',
+    includeMemories: true,
+    profileOverride: customProfile,
+    memoriesOverride: sampleMemories,
+    referenceDataUrlOverride: tinyWebp,
+    portraitsOverride: samplePortraits,
+    voicesOverride: sampleVoices,
+  });
+  assert.equal(withMemBundle.manifest.includeMemories, true);
+  assert.equal(withMemBundle.manifest.memoryCount, 80);
+
+  const importedHana = await ex.importCharacterBundleFromZip(withMemBundle.zipBytes, {
+    importMemories: true,
+    processCutout: false,
+    switchAfterImport: true,
+  });
+  assert.notEqual(importedHana.characterId, 'alice');
+  assert.equal(importedHana.characterName, 'Hana');
+  assert.equal(importedHana.outfitCount, 2);
+  assert.equal(importedHana.portraitCount, 2);
+  assert.equal(importedHana.voiceCount, 2);
+  assert.equal(importedHana.memoryCount, 80);
+  assert.equal(importedHana.hasReferencePhoto, true);
+
+  const hanaRec = ex.state.characters[importedHana.characterId];
+  assert.ok(hanaRec, 'imported companion persisted in state.characters');
+  assert.equal(hanaRec.profile.bioCard.backstory, customProfile.bioCard.backstory);
+  assert.equal(hanaRec.profile.bioCardMicro, customProfile.bioCardMicro);
+  assert.deepEqual({ ...hanaRec.profile.traitSliders }, customProfile.traitSliders);
+  const memCounts = ex.countMemoriesByTier(hanaRec.memory.items);
+  assert.deepEqual({ core: memCounts.core, preference: memCounts.preference, situational: memCounts.situational, total: memCounts.total }, { core: 16, preference: 24, situational: 40, total: 80 });
+  assert.ok(hanaRec.memory.items.some((m) => m.id === 's_0' && m.pinned), 'pinned situational memory protected on bundle import');
+
+  // 4. Built-in Alice collision protection: importing a bundle targeting id='alice' must NEVER overwrite built-in Alice
+  const aliceBeforeName = ex.state.characters.alice.profile.name;
+  const aliceBeforeBio = ex.state.characters.alice.profile.bioCard.backstory;
+  const aliceBundle = await ex.buildCharacterBundleZip({
+    characterId: 'alice',
+    includeMemories: false,
+    profileOverride: {
+      ...ex.state.characters.alice.profile,
+      id: 'alice',
+      name: 'Alice',
+      bioCard: {
+        backstory: 'Alternate imported Alice backstory that must NOT overwrite built-in Alice.',
+        studies_or_work: 'Alternate major',
+        quirks_and_hobbies: 'Alternate quirks',
+        current_life_arc: 'Alternate arc',
+      },
+    },
+    referenceDataUrlOverride: tinyWebp,
+    portraitsOverride: [{ outfit: 'red', exprKey: 'warm', dataUrl: tinyWebp, chromaHint: 'green', aspect: 1.0 }],
+    voicesOverride: [],
+  });
+  const importedAliceCopy = await ex.importCharacterBundleFromZip(aliceBundle.zipBytes, {
+    importMemories: true,
+    processCutout: false,
+    switchAfterImport: false,
+  });
+  assert.notEqual(importedAliceCopy.characterId, 'alice', 'built-in alice ID must never be overwritten');
+  assert.equal(importedAliceCopy.protectedBuiltInAlice, true);
+  assert.equal(importedAliceCopy.wasCollisionAvoided, true);
+  assert.equal(importedAliceCopy.characterName, 'Alice (Imported)');
+  assert.equal(ex.state.characters.alice.profile.name, aliceBeforeName, 'built-in Alice name untouched');
+  assert.equal(ex.state.characters.alice.profile.bioCard.backstory, aliceBeforeBio, 'built-in Alice canon Bio Card untouched');
+
+  // 5. Backward compatibility: legacy 5a Portrait Pack .zip detects as 'portrait-pack', NOT 'character-bundle'
+  const legacyPackZip = ex.encodeStoreZip([
+    {
+      name: 'manifest.json',
+      data: JSON.stringify({
+        format: 'alice-portrait-pack-v1',
+        characterName: 'LegacyPack',
+        defaultOutfit: 'orange',
+        portraits: [{ outfit: 'orange', exprKey: 'warm', path: 'portraits/orange/warm.webp' }],
+      }),
+    },
+    { name: 'portraits/orange/warm.webp', data: ex.base64ToBytes(tinyWebp.split(',')[1]) },
+  ]);
+  assert.equal(await ex.detectZipArchiveKind(legacyPackZip), 'portrait-pack', 'legacy 5a Portrait Pack .zip stays detected as portrait-pack');
+});
+
+test('Micro-Milestone 5b.2 (v2.10.2-beta): Character Bundle UI controls, file-only delivery, lean sessionBackup & <1,090-line guardrails', () => {
+  // 1. UI controls present in public/index.html & default Include Memories checkbox is OFF
+  assert.ok(publicHtml.includes('id="btn-export-character-bundle"'), 'public/index.html has #btn-export-character-bundle');
+  assert.ok(publicHtml.includes('id="btn-import-character-bundle"'), 'public/index.html has #btn-import-character-bundle');
+  assert.ok(publicHtml.includes('id="bundle-import-file-input"'), 'public/index.html has #bundle-import-file-input');
+  const chkLine = publicHtml.split('\n').find((l) => l.includes('id="bundle-include-memories-chk"')) || '';
+  assert.ok(chkLine.length > 0 && !/\bchecked\b/.test(chkLine), '#bundle-include-memories-chk exists and defaults to unchecked (OFF)');
+
+  // 2. Pack bindings route file-only delivery (AndroidBridge.saveZipToDownloads / data:application/zip) and never push bundles to clipboard
+  const bindingsSrc = fs.readFileSync(path.join(rootDir, 'src', 'ui', 'packAndAiBindings.js'), 'utf8');
+  assert.ok(bindingsSrc.includes('buildCharacterBundleZip') && bindingsSrc.includes('importCharacterBundleFromZip') && bindingsSrc.includes('detectZipArchiveKind'), 'packAndAiBindings wires characterBundleZip');
+  assert.ok(bindingsSrc.includes('AndroidBridge.saveZipToDownloads') && bindingsSrc.includes('data:application/zip;base64,'), 'bundle export uses AndroidBridge and data:application/zip download');
+
+  // 3. sessionBackup.js remains lean (does not import characterBundleZip or binary portrait/voice stores)
+  const backupSrc = fs.readFileSync(path.join(rootDir, 'src', 'character', 'sessionBackup.js'), 'utf8');
+  assert.ok(!backupSrc.includes('characterBundleZip') && !backupSrc.includes('loadCharacterPortraitsFromDB'), 'sessionBackup.js stays lean text-only JSON');
+
+  // 4. Module line-count guardrails
+  const countLines = (rel) => fs.readFileSync(path.join(rootDir, rel), 'utf8').trimEnd().split('\n').length;
+  const bundleLines = countLines('src/character/characterBundleZip.js');
+  const modalsLines = countLines('src/ui/modalsAndChatUI.js');
+  const persistLines = countLines('src/character/statePersistence.js');
+  const cssSrc = fs.readFileSync(path.join(rootDir, 'public', 'styles', 'app.css'), 'utf8');
+  assert.ok(bundleLines < 1090, `characterBundleZip.js < 1,090 lines (got ${bundleLines})`);
+  assert.ok(modalsLines <= 1057, `modalsAndChatUI.js untouched <= 1,057 lines (got ${modalsLines})`);
+  assert.ok(persistLines <= 960, `statePersistence.js <= 960 lines (got ${persistLines})`);
+  assert.ok(cssSrc.includes('.bundle-chk'), 'app.css defines .bundle-chk custom style');
 });
 
 

@@ -15,12 +15,20 @@ import {
   renderPackCardPngDataUrl,
   importPortraitPackFromSource,
 } from '../character/portraitPackBridge.js';
-import { importManualPosePackFiles } from '../character/portraitController.js';
+import {
+  importManualPosePackFiles,
+  switchActiveCharacterAndHydrate,
+} from '../character/portraitController.js';
 import {
   bytesToBase64,
   extractZipFromPngCard,
   ingestPackClipboardText,
 } from '../character/portraitPackZip.js';
+import {
+  buildCharacterBundleZip,
+  importCharacterBundleFromZip,
+  detectZipArchiveKind,
+} from '../character/characterBundleZip.js';
 import {
   isCanvasOnlyMode,
   AI_PROVIDER_META,
@@ -307,6 +315,16 @@ export function bindPackAndAiEvents({ triggerDataUrlDownload, copyTextWithFallba
     }
   });
 
+  const formatBundleImportToast = (res) => {
+    const parts = [
+      `${res.outfitCount} outfit${res.outfitCount === 1 ? '' : 's'}`,
+      `${res.portraitCount} pose${res.portraitCount === 1 ? '' : 's'}`,
+    ];
+    if (res.voiceCount > 0) parts.push(`${res.voiceCount} voice${res.voiceCount === 1 ? '' : 's'}`);
+    if (res.memoryCount > 0) parts.push(`${res.memoryCount} memor${res.memoryCount === 1 ? 'y' : 'ies'}`);
+    return `✅ Imported ${res.characterName}: ${parts.join(', ')}!`;
+  };
+
   packImportInput?.addEventListener('change', async (e) => {
     const files = Array.from(e.target?.files || []);
     if (files.length === 0) return;
@@ -332,10 +350,19 @@ export function bindPackAndAiEvents({ triggerDataUrlDownload, copyTextWithFallba
       let totalImported = 0;
       let totalUnmatched = 0;
       let importedBase = false;
+      let lastBundleRes = null;
       for (const buf of containerBuffers) {
-        const res = await importPortraitPackFromSource(buf);
-        totalImported += res.importedCount || 0;
-        if (res.importedBase) importedBase = true;
+        const kind = await detectZipArchiveKind(buf).catch(() => 'portrait-pack');
+        if (kind === 'character-bundle') {
+          lastBundleRes = await importCharacterBundleFromZip(buf, {
+            importMemories: true,
+            onSwitchCharacter: switchActiveCharacterAndHydrate,
+          });
+        } else {
+          const res = await importPortraitPackFromSource(buf);
+          totalImported += res.importedCount || 0;
+          if (res.importedBase) importedBase = true;
+        }
       }
       if (looseImages.length > 0) {
         const res = await importManualPosePackFiles(looseImages, { outfitKey: state.outfit });
@@ -345,17 +372,100 @@ export function bindPackAndAiEvents({ triggerDataUrlDownload, copyTextWithFallba
 
       renderAllExpressionUIs();
       audioEngine.playChime();
-      const charName = getActiveCharacterProfile()?.name || 'Companion';
-      const outfitShort = resolveOutfitMeta(getActiveCharacterProfile(), state.outfit)?.short || state.outfit;
-      const unmNote = totalUnmatched > 0 ? ` (${totalUnmatched} unmatched)` : '';
-      const baseNote = totalImported === 0 && importedBase ? 'reference photo' : `${totalImported} pose(s)`;
-      showToast(`✅ Imported ${baseNote} for ${charName} (${outfitShort})${unmNote}!`);
+      if (lastBundleRes && totalImported === 0 && !importedBase) {
+        showToast(formatBundleImportToast(lastBundleRes));
+      } else {
+        const charName = getActiveCharacterProfile()?.name || 'Companion';
+        const outfitShort = resolveOutfitMeta(getActiveCharacterProfile(), state.outfit)?.short || state.outfit;
+        const unmNote = totalUnmatched > 0 ? ` (${totalUnmatched} unmatched)` : '';
+        const baseNote = totalImported === 0 && importedBase ? 'reference photo' : `${totalImported} pose(s)`;
+        showToast(`✅ Imported ${baseNote} for ${charName} (${outfitShort})${unmNote}!`);
+      }
     } catch (err) {
       showToast(`Pack import failed: ${err?.message || 'Invalid .zip, Card, or Pose Images'}`);
     } finally {
       if (importPackBtn) {
         importPackBtn.disabled = false;
         if (prevLabel) importPackBtn.textContent = prevLabel;
+      }
+    }
+  });
+
+  // Full Character Bundle (.zip) Export / Import (File-only; never uses 380k clipboard bridge)
+  const exportBundleBtn = document.getElementById('btn-export-character-bundle');
+  const importBundleBtn = document.getElementById('btn-import-character-bundle');
+  const bundleImportInput = document.getElementById('bundle-import-file-input');
+  const bundleIncludeMemChk = document.getElementById('bundle-include-memories-chk');
+
+  exportBundleBtn?.addEventListener('click', async () => {
+    if (exportBundleBtn.disabled) return;
+    const prevLabel = exportBundleBtn.textContent;
+    exportBundleBtn.disabled = true;
+    exportBundleBtn.textContent = '⏳ Exporting...';
+    showToast('⏳ Packing Full Character Bundle (.zip)...');
+    await new Promise((r) => setTimeout(r, 0));
+    try {
+      audioEngine.playClick(740);
+      const includeMemories = Boolean(bundleIncludeMemChk?.checked);
+      const { zipBytes, filename, manifest } = await buildCharacterBundleZip({ includeMemories });
+      if (window.AndroidBridge && typeof window.AndroidBridge.saveZipToDownloads === 'function') {
+        window.AndroidBridge.saveZipToDownloads(bytesToBase64(zipBytes), filename);
+        showToast(`🎒 Saving ${filename} to Downloads/AliceStudyRoom...`);
+      } else {
+        const ok = safeTriggerDataDownload(`data:application/zip;base64,${bytesToBase64(zipBytes)}`, filename);
+        if (ok) {
+          const memTag = manifest.includeMemories ? `, ${manifest.memoryCount} memories` : '';
+          showToast(`🎒 Exported ${filename} (${manifest.outfitCount} outfits, ${manifest.portraitCount} poses, ${manifest.voiceCount} voices${memTag})`);
+        }
+      }
+      audioEngine.playChime();
+    } catch (err) {
+      showToast(`Bundle export failed: ${err?.message || 'Could not export character bundle'}`);
+    } finally {
+      exportBundleBtn.disabled = false;
+      exportBundleBtn.textContent = prevLabel;
+    }
+  });
+
+  importBundleBtn?.addEventListener('click', () => {
+    audioEngine.playClick(680);
+    if (bundleImportInput) {
+      bundleImportInput.value = '';
+      bundleImportInput.click();
+    }
+  });
+
+  bundleImportInput?.addEventListener('change', async (e) => {
+    const file = e.target?.files?.[0];
+    if (!file) return;
+    const prevLabel = importBundleBtn?.textContent;
+    if (importBundleBtn) {
+      importBundleBtn.disabled = true;
+      importBundleBtn.textContent = '⏳ Importing...';
+    }
+    try {
+      const buf = new Uint8Array(await file.arrayBuffer());
+      const kind = await detectZipArchiveKind(buf);
+      if (kind === 'character-bundle') {
+        const res = await importCharacterBundleFromZip(buf, {
+          importMemories: true,
+          onSwitchCharacter: switchActiveCharacterAndHydrate,
+        });
+        renderAllExpressionUIs();
+        audioEngine.playChime();
+        showToast(formatBundleImportToast(res));
+      } else {
+        const res = await importPortraitPackFromSource(buf);
+        renderAllExpressionUIs();
+        audioEngine.playChime();
+        showToast(`✅ Imported ${res.importedCount} portrait pose(s) for ${getActiveCharacterProfile()?.name || 'Companion'}!`);
+      }
+    } catch (err) {
+      showToast(`Bundle import failed: ${err?.message || 'Invalid Character Bundle .zip'}`);
+    } finally {
+      if (importBundleBtn) {
+        importBundleBtn.disabled = false;
+        if (prevLabel) importBundleBtn.textContent = prevLabel;
       }
     }
   });

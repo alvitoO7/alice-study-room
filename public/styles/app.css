@@ -816,6 +816,15 @@ a:focus-visible,
   border-color: rgba(52, 211, 153, 0.55);
 }
 
+/* Micro-Milestone 5b.2: Character Bundle checkbox accent */
+.bundle-chk {
+  width: 15px;
+  height: 15px;
+  accent-color: #34d399;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
 /* Respect user reduced-motion preferences */
 @media (prefers-reduced-motion: reduce) {
   .ring-spin,
