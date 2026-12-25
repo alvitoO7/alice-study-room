@@ -171,18 +171,24 @@
 
 ---
 
-## Milestone 5c (`v2.10.3`) — `feat/time-schedule-photo-mode` *(Queued · Pre-Milestone Review Required)*
+## Milestone 5c (`v2.10.3`) — `feat/time-schedule-photo-mode` *(Beat 0/1 Locked · Ready for Implementation)*
 
-- [ ] **[P2 - Lighting Terminology] Rename `"Weekend"` → `"Golden Hour"`**
-  - Decouple lighting preset naming cleanly from the day of the week.
-- [ ] **[P1 - Robust Time System] 4–5 Lighting Presets + Auto Real Clock vs. Lock Time**
-  - Support **Morning / Afternoon / Golden Hour / Evening / Night** lighting presets with **Auto Real Clock** vs. **Lock Time**.
-  - *Guardrail:* Reuse the existing single static shadow map and re-bake once (`~4 ms`) only when the active time preset transitions (do **not** allocate 5 shadow maps in VRAM).
-- [ ] **[P1 - Character-Agnostic Schedule] Character-Agnostic Weekly Schedule**
-  - Drive the Weekly Schedule dynamically from the active `characterProfile`, its `outfits[]` schema, and `bioCard` instead of Alice-specific hardcoded schedule entries.
-- [ ] **[P2 - Photo Mode] Rename Selfie → Photo Mode With `1× / 2× / 3×` Quality Tiers & Framing Controls**
-  - Upgrade Selfie capture to **Photo Mode** with selectable `1× / 2× / 3×` resolution/quality tiers and expanded camera framing controls.
-  - *Guardrail:* Cap Photo Mode's `3×` multiplier to `2×` max on `Lite` / Low-RAM phones to prevent Android WebView OOM crashes.
+- [ ] **[P0 - Step 0 Hygiene & Dev Proxy] Extract `scheduleResolver.js` & `photoModeUI.js` + Refresh `server.mjs` `ALLOWED_MODELS`:**
+  - Extract `src/character/scheduleResolver.js` and `src/ui/photoModeUI.js` so `src/ui/modalsAndChatUI.js` (`1,057`) & `src/scene/studyRoomArchitecture.js` (`1,053`) remain untouched, `src/audio/abyssalLoFiAudio.js` (`1,063`) stays `<= 10`-line delta (routing 5-preset audio lookups through `src/audio/lofiChannels.js`), `src/ui/roomAndStudioUI.js` drops `< 860` lines, and all ES modules stay strictly acyclic & `< 1,090` lines (zero duplicate top-level identifiers per Lesson `4.19`).
+  - Refresh `ALLOWED_MODELS` in `server.mjs` to include `gemini-4-*` models so local dev proxy (`npm start`) stops rejecting Gemini 4 calls with HTTP `400`.
+- [ ] **[P2 - Lighting Terminology] Rename `"Weekend"` → `"Golden Hour"`:**
+  - Decouple lighting preset naming cleanly from the day of the week (`golden_hour` canonical key with lossless `'weekend'` → `'golden_hour'` migration across `localStorage`, `SharedPreferences`, JSON backups, Character Bundles, and `lofiChannels.js`).
+- [ ] **[P1 - Robust Time System] 5 Lighting Presets + Auto Real Clock vs. Lock Time:**
+  - Support **Morning / Afternoon / Golden Hour / Evening / Night** lighting presets with **Auto Real Clock** vs. **Lock Time** (cleanly unified with `#sheet-room` without duplicate conflicting toggles).
+  - *Guardrails:* Replace `vec3 uModeWeights` in `src/shaders/windowSkyShader.js` with CPU-blended sky/city/sun/moon/star palette uniforms (preserving `uLiteMode` 2-octave `Lite` fill-rate). Reuse the existing single static shadow map and re-bake once (`~4 ms`) only when the active time preset transitions (never per frame, never 5 shadow maps). Keep the 60s Auto Real Clock check **idle-safe** — only trigger a preset transition and `markActiveInteraction()` when the resolved preset actually changes (never waking `30 FPS` idle pacing on no-op minute ticks). Put any custom CSS not in `public/vendor/tailwind.css` into `public/styles/app.css`.
+- [ ] **[P1 - Character-Agnostic Schedule] Character-Agnostic Weekly Schedule:**
+  - Drive the Weekly Schedule, 3D Wall Calendar, and chat context dynamically from the active `characterProfile`, its `outfits[]` schema, and `bioCard` via `src/character/scheduleResolver.js` (preserving canon Alice's curated schedule for `id === 'alice'` with zero Alice sweater/campus bleed on custom companions).
+  - *Guardrail:* Lift the hidden `getActiveCharacterId() === 'alice'` gate in `src/main.js` (`~L199`) so automatic schedule ticking runs for custom companions too.
+- [ ] **[P2 - Photo Mode] Rename Selfie → Photo Mode With `1× / 2× / 3×` Quality Tiers & Framing Controls:**
+  - Upgrade Selfie capture to **Photo Mode** (`src/ui/photoModeUI.js` + `capture916SelfieFromComposer()` in `src/engine/postProcessing.js`) with explicit bounded output tiers **`1× = 720×1280` / `2× = 1080×1920` / `3× = 1440×2560`** (QHD+) and framing controls (zoom / vertical pan / reset).
+  - *Guardrails:* Keep `AndroidBridge.saveSelfiePng` untouched (keeping `3×` capped at `1440×2560` so Base64 PNG strings stay safe across Android JNI). Cap Photo Mode's `3×` tier to **`2×` max** on `Lite` / Low-RAM phones to prevent Android WebView OOM crashes, explicitly release `out.width = out.height = 0` after encoding, and keep `r.setSize(w, h, false)` inside `try/finally`.
+
+> **Locked Beat 0/1 Exit Criteria (`5c`):** (1) `scheduleResolver.js` & `photoModeUI.js` extracted, `modalsAndChatUI.js` (`1,057`) & `studyRoomArchitecture.js` (`1,053`) untouched, all ES modules acyclic & `< 1,090` lines, `server.mjs` `ALLOWED_MODELS` supports `gemini-4-*`, fresh-clone `npm test` green & `npm run test:release` `100%` (`0` skipped) + 3-viewport CDP clean. (2) `"Weekend"` renamed to `"Golden Hour"` with lossless `'weekend'` → `'golden_hour'` migration; all 5 presets (**Morning / Afternoon / Golden Hour / Evening / Night**) render distinctly via CPU-blended sky uniforms, single static shadow-map re-bake on transition only, 5-preset audio adaptation, and idle-safe 60s **Auto Real Clock vs. Lock Time** (zero idle wake on no-op minute ticks). (3) Character-Agnostic Weekly Schedule runs automatically for custom companions (`src/main.js` `=== 'alice'` gate lifted) with dynamic `outfits[]`/`bioCard` resolution and zero Alice bleed while preserving canon Alice's schedule. (4) Photo Mode (`1× 720×1280` / `2× 1080×1920` / `3× 1440×2560`) + framing controls work cleanly with `AndroidBridge.saveSelfiePng` untouched, strict `2×` cap on `Lite`/Low-RAM, Canvas2D cleanup, and zero DPR/rotation regressions.
 
 ---
 
@@ -249,4 +255,3 @@
 - [ ] **[Minor - Candidate for 5c / 6]** Light Pushback & Temporary "Hands-Off" Posture on Ignored Advice: track repeated ignored suggestions per session (e.g., `ignoredNudgeCount`) so Alice responds with dry reformed-tease call-outs (`dry_exasperation` / `warm_teasing`), a brief non-punishing `grounded_candor` hands-off posture, and playful later callbacks instead of sycophantic compliance—strictly suppressed under `userFirstLockBuckets` (`sad_support` / `overwhelmed`) so genuine distress always gets 100% warmth.
 - [ ] **[Major - Candidate for 6]** Ultra-Lightweight Offline Full-TTS Add-On (`sanoTTS` / `sanotts-web` JS+WASM): investigate optional on-demand downloadable offline neural TTS (`~215 KB` `110k` nano voices to `3.44 MB` `888k` `heart` voice + IndexedDB-cached `espeak-ng` WASM phonemizer so the base `.html`/`.apk` stays lean) to complement Alice's pre-baked 13/37 emotional vocal cues in Milestone 6; evaluate English readiness vs. current Indonesian quality lag and verify `GPL-3.0` licensing / plugin isolation before adopting.
 - [ ] **[Major - Candidate for 6 / 8]** On-Device Android Native-Bridge TTS (`NeuTTS Mini 1`): evaluate Neuphonic's `81 MB` Q8_0 GGUF on-device TTS via native Android bridge + portable `.mtv` cloned voice files (directly compatible with `characterBundleZip` bundles) under the indie-friendly NeuTTS Open License 1.1; English/CJK/EU ready (no Indonesian yet) — auto-gate OFF in `Lite` mode to protect legacy-phone RAM/CPU.
-- [ ] **[Minor - Candidate for 5c / Hotfix]** Refresh stale `ALLOWED_MODELS` allowlist in `server.mjs`: still missing `gemini-4-*` models, causing HTTP `400` rejections in local dev proxy mode (`npm start`) as flagged in `e651c94` & `cab2fd0`.
