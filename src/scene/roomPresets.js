@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 export const MODE_PRESETS = {
-  evening: {
+  night: {
     weights: new THREE.Vector3(1, 0, 0),
     rain: 1.0,
     bgHex: 0x100c14,
@@ -27,7 +27,7 @@ export const MODE_PRESETS = {
     defaultLamp: true,
     defaultFairy: true,
   },
-  morning: {
+  daylight: {
     weights: new THREE.Vector3(0, 1, 0),
     rain: 0.0,
     bgHex: 0xa4cceb,
@@ -53,7 +53,7 @@ export const MODE_PRESETS = {
     defaultLamp: false,
     defaultFairy: false,
   },
-  weekend: {
+  golden_hour: {
     weights: new THREE.Vector3(0, 0, 1),
     rain: 0.0,
     bgHex: 0x3b262d,
@@ -76,6 +76,33 @@ export const MODE_PRESETS = {
     exposure: 1.06,
     bloom: 0.25,
     vignette: 0.10,
+    defaultLamp: false,
+    defaultFairy: true,
+  },
+  blue_hour: {
+    // Blended uModeWeights ~(0.62, 0.28, 0.10) — zero new GLSL shader branches in windowSkyShader.js
+    weights: new THREE.Vector3(0.62, 0.28, 0.10),
+    rain: 0.0,
+    bgHex: 0x1a213d,
+    fogHex: 0x222b4d,
+    fogDensity: 0.042,
+    ambHex: 0x6c7eb8,
+    ambInt: 0.66,
+    hemiSky: 0x8ea6ea,
+    hemiGround: 0x3b2f45,
+    hemiInt: 0.68,
+    sunHex: 0x9ab4ff,
+    sunInt: 0.92,
+    winHex: 0x7292ef,
+    winInt: 1.06,
+    laptopInt: 0.36,
+    shaftHex: 0x8faeff,
+    shaftOp: 0.052,
+    dustOp: 0.26,
+    dustHex: 0xd4e2ff,
+    exposure: 1.06,
+    bloom: 0.26,
+    vignette: 0.11,
     defaultLamp: true,
     defaultFairy: true,
   },

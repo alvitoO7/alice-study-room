@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import {
   EXPRESSIONS, PLUTCHIK_EXPRESSIONS, ALL_EXPRESSIONS, EXPRESSION_MAP,
-  MODE_META, PERSONALITY_ARCHETYPES, createCharacterProfile, createUniqueCharacterId,
+  MODE_META, normalizeAtmosphereMode, PERSONALITY_ARCHETYPES, createCharacterProfile, createUniqueCharacterId,
   resolveValidOutfitKey, upsertCharacterOutfit, deleteCharacterOutfit,
 } from './aliceCatalog.js';
 import {
@@ -72,8 +72,8 @@ export const MAX_MEMORY_LEN = 140;
 export function createDefaultSessionSlice(profile = null) {
   const defaultOutfit = resolveValidOutfitKey(profile, (!profile || profile.id === 'alice') ? 'red' : 'signature');
   return {
-    version: 2, savedAt: null, mode: 'evening', outfit: defaultOutfit, expression: 'warm',
-    expandedEmotions: true, wheelFilter: 'primary', cameraPreset: 'desk',
+    version: 2, savedAt: null, mode: 'night', outfit: defaultOutfit, expression: 'warm',
+    expandedEmotions: true, wheelFilter: 'primary', cameraPreset: 'desk', photoQualityTier: 2,
     lampOn: true, fairyOn: true, userToggledLamp: false, userToggledFairy: false,
     rainMode: 'auto', graphicsQuality: 'auto', lastManualQuality: 'balanced',
     bypassHDR: false, lowRamMode: false, capFps30: false, idleThrottle30: false,
@@ -111,13 +111,14 @@ export const state = {
   characterProfile: initialAliceRecord.profile,
   affective: initialAliceRecord.affective,
 
-  mode: 'evening',               // 'evening' | 'morning' | 'weekend'
-  outfit: 'red',                 // 'red' | 'cream' | 'denim' | 'green'
+  mode: 'night',                 // 'daylight' | 'golden_hour' | 'blue_hour' | 'night'
+  outfit: 'red',                 // 'red' | 'cream' | 'denim' | 'green' (or custom outfits[])
   expression: 'warm',            // Any of all 37 expressions (5 Signature Desk Poses + 32 Plutchik)
   expandedEmotions: true,        // Unified v2.7.0: all 37 expressions always active
   wheelFilter: 'primary',        // 'signature' | 'primary' | 'mild' | 'intense' | 'dyad' | 'all'
   cameraPreset: 'desk',          // 'desk' | 'closeup' | 'overview' | 'selfie'
-  preSelfieCameraPreset: 'desk', // Restored cleanly when exiting selfie mode
+  preSelfieCameraPreset: 'desk', // Restored cleanly when exiting Photo Mode
+  photoQualityTier: 2,           // 1 (720x1280) | 2 (1080x1920 HD) | 3 (1440x2560 QHD+)
   activeSheet: null,             // null | 'chat' | 'face' | 'room'
   studioTab: 'face',             // 'face' | 'voice'
   settingsTab: 'av',             // 'av' | 'ai' | 'memory'
@@ -289,12 +290,13 @@ export function buildSessionPayload() {
   return {
     version: 2,
     savedAt: new Date().toISOString(),
-    mode: state.mode,
+    mode: normalizeAtmosphereMode(state.mode, 'night'),
     outfit: state.outfit,
     expression: state.expression,
     expandedEmotions: true,
     wheelFilter: state.wheelFilter,
     cameraPreset: state.cameraPreset === 'selfie' ? (state.preSelfieCameraPreset || 'desk') : state.cameraPreset,
+    photoQualityTier: [1, 2, 3].includes(Number(state.photoQualityTier)) ? Number(state.photoQualityTier) : 2,
     lampOn: Boolean(state.lampOn),
     fairyOn: Boolean(state.fairyOn),
     userToggledLamp: Boolean(state.userToggledLamp),
@@ -518,9 +520,9 @@ export function applySessionData(sess) {
 
   if (migrated.savedAt) state.lastVisitAt = migrated.savedAt;
   else state.lastVisitAt = null;
-  if (MODE_META[migrated.mode]) state.mode = migrated.mode;
-  else state.mode = 'evening';
+  state.mode = normalizeAtmosphereMode(migrated.mode, 'night');
   state.outfit = resolveValidOutfitKey(state.characterProfile, migrated.outfit);
+  state.photoQualityTier = [1, 2, 3].includes(Number(migrated.photoQualityTier)) ? Number(migrated.photoQualityTier) : 2;
 
   // Unified v2.7.0: all 37 expressions are always enabled
   state.expandedEmotions = true;

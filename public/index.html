@@ -614,18 +614,24 @@
     </div>
 
     <div class="flex-1 overflow-y-auto custom-scroll p-4 space-y-3.5 text-xs">
-      <!-- Atmosphere 3-Way Switch -->
+      <!-- Atmosphere 4-Preset Time Loop + Unified Auto Real Clock / Lock Time -->
       <div>
-        <span class="text-xs font-semibold uppercase tracking-wider text-amber-100/70 block mb-1.5">Atmosphere</span>
-        <div class="grid grid-cols-3 gap-1.5" role="group" aria-label="Room atmosphere">
-          <button type="button" data-mode="evening" class="mode-btn tap-btn active py-2.5 px-2 rounded-xl border border-white/12 flex flex-col items-center gap-0.5 text-xs font-medium">
-            <span class="text-sm" aria-hidden="true">🌙</span><span>Evening</span>
+        <div class="flex items-center justify-between gap-2 mb-1.5">
+          <span class="text-xs font-semibold uppercase tracking-wider text-amber-100/70">Atmosphere &amp; Time</span>
+          <button id="btn-room-clock-mode" type="button" aria-pressed="true" class="clock-mode-pill tap-btn active px-2.5 py-1 rounded-full border border-white/15 text-xs font-semibold">🕒 Auto Real Clock</button>
+        </div>
+        <div class="grid grid-cols-4 gap-1.5" role="group" aria-label="Room atmosphere">
+          <button type="button" data-mode="daylight" class="mode-btn tap-btn py-2 px-1 rounded-xl border border-white/12 flex flex-col items-center gap-0.5 text-xs font-medium text-amber-100/80">
+            <span class="text-sm" aria-hidden="true">☀️</span><span>Daylight</span>
           </button>
-          <button type="button" data-mode="morning" class="mode-btn tap-btn py-2.5 px-2 rounded-xl border border-white/12 flex flex-col items-center gap-0.5 text-xs font-medium text-amber-100/80">
-            <span class="text-sm" aria-hidden="true">☀️</span><span>Morning</span>
+          <button type="button" data-mode="golden_hour" class="mode-btn tap-btn py-2 px-1 rounded-xl border border-white/12 flex flex-col items-center gap-0.5 text-xs font-medium text-amber-100/80">
+            <span class="text-sm" aria-hidden="true">🌅</span><span>Golden</span>
           </button>
-          <button type="button" data-mode="weekend" class="mode-btn tap-btn py-2.5 px-2 rounded-xl border border-white/12 flex flex-col items-center gap-0.5 text-xs font-medium text-amber-100/80">
-            <span class="text-sm" aria-hidden="true">🌤️</span><span>Weekend</span>
+          <button type="button" data-mode="blue_hour" class="mode-btn tap-btn py-2 px-1 rounded-xl border border-white/12 flex flex-col items-center gap-0.5 text-xs font-medium text-amber-100/80">
+            <span class="text-sm" aria-hidden="true">🌆</span><span>Blue Hr</span>
+          </button>
+          <button type="button" data-mode="night" class="mode-btn tap-btn active py-2 px-1 rounded-xl border border-white/12 flex flex-col items-center gap-0.5 text-xs font-medium">
+            <span class="text-sm" aria-hidden="true">🌙</span><span>Night</span>
           </button>
         </div>
       </div>
@@ -660,7 +666,7 @@
       </div>
 
       <button id="btn-open-schedule" type="button" class="tap-btn w-full py-2.5 px-4 rounded-2xl bg-white/[0.08] border border-amber-200/20 flex items-center justify-between gap-2 text-xs font-semibold text-amber-50">
-        <span>📓 Alice's 3-Part Weekly Schedule</span>
+        <span id="room-schedule-label">📓 Alice's Weekly Schedule</span>
         <span id="room-schedule-status" class="text-xs font-mono text-emerald-200 shrink-0">Auto · 🕒</span>
       </button>
     </div>
@@ -685,36 +691,56 @@
       </button>
       <button type="button" data-nav="selfie" class="nav-btn tap-btn py-2 px-1 rounded-xl border border-rose-300/30 bg-rose-500/18 flex flex-col items-center justify-center gap-0.5 text-xs font-semibold text-rose-100">
         <span class="text-base leading-none" aria-hidden="true">📸</span>
-        <span>Selfie</span>
+        <span>Photo</span>
       </button>
     </div>
   </nav>
 
   <!-- ======================================================================= -->
-  <!-- 9:16 MOBILE SELFIE VIEWFINDER OVERLAY                                   -->
+  <!-- 9:16 PHOTO MODE VIEWFINDER OVERLAY                                      -->
   <!-- ======================================================================= -->
-  <div id="selfie-overlay" role="region" aria-label="9:16 Selfie camera viewfinder">
+  <div id="selfie-overlay" role="region" aria-label="9:16 Photo Mode camera viewfinder">
     <div id="selfie-frame">
       <div class="vf-corner top-3.5 left-3.5 border-t-2 border-l-2 rounded-tl-md" aria-hidden="true"></div>
       <div class="vf-corner top-3.5 right-3.5 border-t-2 border-r-2 rounded-tr-md" aria-hidden="true"></div>
       <div class="vf-corner bottom-3.5 left-3.5 border-b-2 border-l-2 rounded-bl-md" aria-hidden="true"></div>
       <div class="vf-corner bottom-3.5 right-3.5 border-b-2 border-r-2 rounded-br-md" aria-hidden="true"></div>
 
-      <div class="absolute top-3.5 left-1/2 -translate-x-1/2 flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/55 backdrop-blur-md border border-white/15 text-xs font-semibold text-white">
-        <span class="w-2 h-2 rounded-full bg-rose-500 animate-pulse" aria-hidden="true"></span>
-        <span>9:16 SELFIE CAM</span>
+      <div class="photo-mode-top-bar pointer-events-auto">
+        <div class="flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/55 backdrop-blur-md border border-white/15 text-xs font-semibold text-white">
+          <span class="w-2 h-2 rounded-full bg-rose-500 animate-pulse" aria-hidden="true"></span>
+          <span>9:16 PHOTO MODE</span>
+        </div>
+        <div id="photo-tier-bar" role="group" aria-label="Photo resolution tier" class="photo-pill-group">
+          <button type="button" data-photo-tier="1" aria-pressed="false" class="photo-tier-btn tap-btn">1×</button>
+          <button type="button" data-photo-tier="2" aria-pressed="true" class="photo-tier-btn tap-btn active">2×</button>
+          <button type="button" data-photo-tier="3" aria-pressed="false" class="photo-tier-btn tap-btn">3×</button>
+          <span id="photo-tier-note" class="photo-tier-note">1080×1920 HD</span>
+        </div>
       </div>
 
-      <div class="absolute bottom-3.5 left-2.5 right-2.5 flex flex-col items-center gap-2 pointer-events-auto">
+      <div class="photo-mode-bottom-bar pointer-events-auto">
+        <div id="photo-framing-bar" role="group" aria-label="Photo Mode framing controls" class="photo-framing-strip no-scrollbar">
+          <button type="button" data-photo-frame="selfie" aria-pressed="true" class="photo-frame-btn tap-btn active">Portrait</button>
+          <button type="button" data-photo-frame="desk" aria-pressed="false" class="photo-frame-btn tap-btn">Desk</button>
+          <button type="button" data-photo-frame="overview" aria-pressed="false" class="photo-frame-btn tap-btn">Wide</button>
+          <span class="photo-bar-sep" aria-hidden="true"></span>
+          <button id="btn-photo-zoom-in" type="button" aria-label="Zoom in" title="Zoom in" class="photo-nudge-btn tap-btn">＋</button>
+          <button id="btn-photo-zoom-out" type="button" aria-label="Zoom out" title="Zoom out" class="photo-nudge-btn tap-btn">－</button>
+          <button id="btn-photo-pan-left" type="button" aria-label="Orbit left" title="Orbit left" class="photo-nudge-btn tap-btn">◀</button>
+          <button id="btn-photo-pan-right" type="button" aria-label="Orbit right" title="Orbit right" class="photo-nudge-btn tap-btn">▶</button>
+          <button id="btn-photo-reset-frame" type="button" aria-label="Reset framing" title="Reset framing" class="photo-nudge-btn tap-btn">↺</button>
+        </div>
+
         <div id="selfie-outfit-bar" role="group" aria-label="Quick outfit switcher" class="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/50 backdrop-blur-md border border-white/15"></div>
 
         <div id="selfie-expr-bar" class="flex items-center gap-1 overflow-x-auto no-scrollbar max-w-full px-1"></div>
 
         <div class="w-full flex items-center justify-between px-3 pt-1">
-          <button id="btn-exit-selfie" type="button" aria-label="Exit selfie mode" class="glass-pill tap-btn px-4 py-2.5 rounded-full text-xs font-semibold text-white">
+          <button id="btn-exit-selfie" type="button" aria-label="Exit Photo Mode" class="glass-pill tap-btn px-4 py-2.5 rounded-full text-xs font-semibold text-white">
             ✕ Exit
           </button>
-          <button id="btn-snap-selfie" type="button" aria-label="Take 9:16 selfie photo" class="tap-btn w-16 h-16 rounded-full bg-white border-4 border-rose-300/90 shadow-[0_0_24px_rgba(255,255,255,0.45)] flex items-center justify-center" title="Take 9:16 Photo">
+          <button id="btn-snap-selfie" type="button" aria-label="Take 9:16 photo" class="tap-btn w-16 h-16 rounded-full bg-white border-4 border-rose-300/90 shadow-[0_0_24px_rgba(255,255,255,0.45)] flex items-center justify-center" title="Take 9:16 Photo">
             <div class="w-12 h-12 rounded-full border-2 border-neutral-800/20 bg-gradient-to-br from-white to-rose-50" aria-hidden="true"></div>
           </button>
           <button id="btn-selfie-clean-frame" type="button" aria-label="Hide UI for clean screenshot" class="glass-pill tap-btn px-3 py-2.5 rounded-full text-xs font-semibold text-amber-50">✨ Clean Frame</button>

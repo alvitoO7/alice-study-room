@@ -3,9 +3,12 @@
 // ============================================================================
 import * as THREE from 'three';
 import {
+  resolveCharacterOutfits,
   resolveOutfitMeta,
   MODE_META,
-  SCHEDULE_DATA,
+  normalizeAtmosphereMode,
+  resolveAtmosphereModeForDate,
+  resolveCharacterSchedule,
   getCurrentScheduleSlot,
   getScheduleItemForDate,
   formatClockDisplay,
@@ -15,7 +18,6 @@ import {
   state,
   appHooks,
   markActiveInteraction,
-  getActiveCharacterId,
   getActiveCharacterProfile,
   saveSessionState,
   saveAffectiveState,
@@ -44,7 +46,6 @@ import {
   setLowRamMode,
   setGraphicsQuality,
   setTelemetryHudVisible,
-  capture916SelfieDataUrl,
 } from '../scene/studyRoomV2.js';
 import { mountSecondaryModals } from './secondaryModals.js';
 import {
@@ -56,6 +57,8 @@ import {
   update3DOverlays,
   armModalGhostClickGuard,
   isModalGhostClickBlocked,
+  openStudyPropPreviewModal,
+  closeStudyPropPreviewModal,
 } from './toastAndOverlaysUI.js';
 import {
   renderPlutchikWheelSVG,
@@ -248,6 +251,7 @@ export function updateEngineControlsUI() {
   const idleTrack = document.getElementById('idle-fps-track');
   if (idleBtn) idleBtn.setAttribute('aria-checked', String(idleOn));
   if (idleTrack) idleTrack.classList.toggle('on', idleOn);
+  appHooks.updatePhotoModeControlsUI?.();
 }
 
 export function setLofiChannelSelection(channelId = 'auto', { announce = true } = {}) {
@@ -371,7 +375,7 @@ export function toggleLamp() {
   updateLampVisuals();
   updateAliceRelighting();
   showToast(state.lampOn ? '💡 Desk lamp ON' : '🌑 Desk lamp OFF');
-  if (state.mode === 'evening') {
+  if (['night', 'blue_hour'].includes(normalizeAtmosphereMode(state.mode))) {
     const prof = getActiveCharacterProfile();
     if (!state.lampOn && !state.fairyOn) {
       applyRoomAffectiveEvent(state.affective, prof, 'lights_off_night');
@@ -408,7 +412,7 @@ export function toggleFairy() {
     selectExpression(m, { generateIfMissing: false, silent: true });
     showSpeechBubble("Aww, I love how cozy the room looks with the fairy lights twinkling!", m);
     if (state.voiceEnabled) audioEngine.playEmotionVoice(m);
-  } else if (!state.lampOn && state.mode === 'evening') {
+  } else if (!state.lampOn && ['night', 'blue_hour'].includes(normalizeAtmosphereMode(state.mode))) {
     applyRoomAffectiveEvent(state.affective, prof, 'lights_off_night');
     saveAffectiveState();
     const m = 'fear';
@@ -567,21 +571,23 @@ export function applyAtmosphereMode(mode, options = false) {
   const opts = typeof options === 'boolean' ? { silent: options, resetLights: false } : (options || {});
   const silent = Boolean(opts.silent);
   const resetLights = Boolean(opts.resetLights);
+  const normMode = normalizeAtmosphereMode(mode, 'night');
+  const meta = MODE_META[normMode] || MODE_META.night;
 
-  state.mode = mode;
+  state.mode = normMode;
   const modeIcon = document.getElementById('top-mode-icon');
   const topSub = document.getElementById('top-subtitle');
-  if (modeIcon) modeIcon.textContent = MODE_META[mode].icon;
-  if (topSub) topSub.textContent = MODE_META[mode].shortSub;
+  if (modeIcon) modeIcon.textContent = meta.icon;
+  if (topSub) topSub.textContent = meta.shortSub;
   appHooks.updateChatStatusUI?.();
 
   document.querySelectorAll('.mode-btn').forEach((b) => {
-    const active = b.dataset.mode === mode;
+    const active = b.dataset.mode === normMode;
     b.classList.toggle('active', active);
     b.classList.toggle('text-amber-100/80', !active);
   });
 
-  const { defaultLamp, defaultFairy } = applySceneAtmosphereLighting(mode, { allowAudioUnlock: !silent });
+  const { defaultLamp, defaultFairy } = applySceneAtmosphereLighting(normMode, { allowAudioUnlock: !silent });
 
   if (resetLights || !state.userToggledLamp) state.lampOn = defaultLamp;
   if (resetLights || !state.userToggledFairy) state.fairyOn = defaultFairy;
@@ -591,11 +597,11 @@ export function applyAtmosphereMode(mode, options = false) {
   updateAliceRelighting();
 
   if (!silent) {
-    const mood = mapExprForMode(mode === 'morning' ? 'happy' : 'warm');
+    const mood = mapExprForMode(normMode === 'daylight' ? 'happy' : 'warm');
     if (state.voiceEnabled) audioEngine.playEmotionVoice(mood);
     else audioEngine.playChime();
     triggerAliceBounce();
-    showSpeechBubble(MODE_META[mode].greeting, mood);
+    showSpeechBubble(meta.greeting, mood);
     saveSessionState();
   }
 }
@@ -633,6 +639,7 @@ export function setActiveSheet(sheetName) {
     } else if (next === 'room') {
       updateEngineControlsUI();
       syncAudioMixerUI();
+      updateClockUI();
       appHooks.applySheetLayoutUI?.('room');
     }
   }
@@ -640,72 +647,6 @@ export function setActiveSheet(sheetName) {
   if (state.cameraPreset !== 'selfie') {
     transitionCamera(state.cameraPreset, false);
   }
-}
-
-export function enterSelfieMode() {
-  markActiveInteraction();
-  if (state.cameraPreset !== 'selfie') state.preSelfieCameraPreset = state.cameraPreset;
-  setActiveSheet(null);
-  hideSpeechBubble();
-  transitionCamera('selfie', false);
-  audioEngine.playChime();
-
-  document.getElementById('selfie-overlay')?.classList.add('visible');
-  document.getElementById('quick-expr-strip')?.classList.add('strip-hidden');
-  ['top-hud', 'bottom-nav'].forEach((id) => {
-    const el = document.getElementById(id);
-    if (el) {
-      el.style.opacity = '0';
-      el.style.visibility = 'hidden';
-    }
-  });
-
-  selectExpression(mapExprForMode('happy'), { generateIfMissing: false, silent: true });
-  renderAllExpressionUIs();
-}
-
-export function exitSelfieMode() {
-  markActiveInteraction();
-  document.getElementById('selfie-overlay')?.classList.remove('visible');
-  document.getElementById('quick-expr-strip')?.classList.remove('strip-hidden');
-  ['top-hud', 'bottom-nav'].forEach((id) => {
-    const el = document.getElementById(id);
-    if (el) {
-      el.style.opacity = '1';
-      el.style.visibility = 'visible';
-    }
-  });
-  transitionCamera(state.preSelfieCameraPreset || 'desk', false);
-}
-
-export function capture916Selfie() {
-  mountSecondaryModals();
-  audioEngine.playShutter();
-  const flash = document.getElementById('shutter-flash');
-  if (flash) {
-    flash.style.opacity = '0.92';
-    setTimeout(() => { flash.style.opacity = '0'; }, 85);
-  }
-
-  const pngUrl = capture916SelfieDataUrl();
-  if (!pngUrl) return;
-  const ts = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
-  const prevImg = document.getElementById('selfie-preview-img');
-  if (prevImg) prevImg.src = pngUrl;
-  const dl = document.getElementById('btn-download-selfie');
-  if (dl) {
-    dl.href = pngUrl;
-    dl.download = `alice-selfie-9x16-${state.expression}-${ts}.png`;
-  }
-  const statusEl = document.getElementById('selfie-save-status');
-  if (statusEl) {
-    statusEl.textContent = '';
-    statusEl.classList.add('hidden');
-  }
-
-  const modal = document.getElementById('selfie-preview-modal');
-  modal?.classList.remove('hidden');
-  modal?.classList.add('flex');
 }
 
 // =========================================================================
@@ -755,19 +696,36 @@ export function closeSettingsModal() {
   modal.classList.remove('flex');
 }
 
-// Live Clock, 3D Wall Calendar & Weekly Schedule Modal
+// Live Clock, 3D Wall Calendar & Character-Agnostic Weekly Schedule Modal
 export function updateClockUI(now = new Date()) {
   const fmt = formatClockDisplay(now);
+  const prof = getActiveCharacterProfile();
+  const charName = prof?.name || 'Alice';
   updateWallClockHands(now);
   updateWallCalendarTexture(now);
 
   const roomStatus = document.getElementById('room-schedule-status');
   if (roomStatus) {
-    roomStatus.textContent = state.autoSchedule ? `Auto · ${fmt.compact}` : `Manual · ${fmt.compact}`;
+    roomStatus.textContent = state.autoSchedule ? `Auto · ${fmt.compact}` : `Lock · ${fmt.compact}`;
     roomStatus.className = state.autoSchedule
       ? 'text-xs font-mono text-emerald-200 shrink-0'
       : 'text-xs font-mono text-amber-200/75 shrink-0';
   }
+
+  const roomSchedLabel = document.getElementById('room-schedule-label');
+  if (roomSchedLabel) {
+    roomSchedLabel.textContent = `📓 ${charName}'s Weekly Schedule`;
+  }
+
+  const clockModeBtn = document.getElementById('btn-room-clock-mode');
+  if (clockModeBtn) {
+    clockModeBtn.textContent = state.autoSchedule ? '🕒 Auto Real Clock' : '🔒 Lock Time';
+    clockModeBtn.setAttribute('aria-pressed', String(state.autoSchedule));
+    clockModeBtn.classList.toggle('active', state.autoSchedule);
+  }
+
+  const schedTitle = document.getElementById('schedule-modal-title');
+  if (schedTitle) schedTitle.textContent = `📓 ${charName}'s Weekly Schedule`;
 
   const schedMeta = document.getElementById('schedule-clock-meta');
   if (schedMeta) schedMeta.textContent = `🕒 ${fmt.dateText} • ${fmt.time12}`;
@@ -780,30 +738,48 @@ export function updateClockUI(now = new Date()) {
 
 export function applyScheduleItem(item, { announce = false, resetLights = false } = {}) {
   if (!item) return;
-  const isAlice = getActiveCharacterId() === 'alice';
-  if (isAlice) {
-    state.outfit = item.outfit;
-    updateOutfitUI(item.outfit);
+  const prof = getActiveCharacterProfile();
+  const availableOutfits = resolveCharacterOutfits(prof);
+  const matchedOutfit = availableOutfits.find((o) => o.id === item.outfit);
+  if (matchedOutfit) {
+    state.outfit = matchedOutfit.id;
+    updateOutfitUI(matchedOutfit.id);
   }
   applyAtmosphereMode(item.mode, { silent: true, resetLights });
   selectExpression(mapExprForMode(item.expr), { generateIfMissing: false, silent: true });
   updateClockUI();
   saveSessionState();
   if (announce) {
-    const activeKey = isAlice ? item.outfit : state.outfit;
-    const outfitLabel = resolveOutfitMeta(getActiveCharacterProfile(), activeKey)?.short || activeKey;
+    const activeKey = matchedOutfit ? matchedOutfit.id : state.outfit;
+    const outfitLabel = resolveOutfitMeta(prof, activeKey)?.short || activeKey;
     showToast(`🕒 ${item.day} — ${outfitLabel}`);
   }
 }
 
 export function syncAutoSchedule(now = new Date(), { force = false, announce = false } = {}) {
-  const item = getScheduleItemForDate(now);
+  const prof = getActiveCharacterProfile();
+  const item = getScheduleItemForDate(now, prof);
+  const clockMode = resolveAtmosphereModeForDate(now);
   updateClockUI(now);
-  if (!force && !state.autoSchedule) return { applied: false, item };
-  if (!force && state.lastAutoSlotId === item.slotId) return { applied: false, item };
-  state.lastAutoSlotId = item.slotId;
-  applyScheduleItem(item, { announce, resetLights: force });
-  return { applied: true, item };
+  if (!force && !state.autoSchedule) return { applied: false, modeChanged: false, item };
+  const slotChanged = state.lastAutoSlotId !== item.slotId;
+  const modeChanged = normalizeAtmosphereMode(state.mode, 'night') !== clockMode;
+  // Idle-safe no-op guard: never call applyAtmosphereMode() or markActiveInteraction() if nothing changed!
+  if (!force && !slotChanged && !modeChanged) {
+    return { applied: false, modeChanged: false, item };
+  }
+  if (force || slotChanged) {
+    state.lastAutoSlotId = item.slotId;
+    applyScheduleItem({ ...item, mode: clockMode }, { announce, resetLights: force });
+    return { applied: true, modeChanged, item };
+  }
+  applyAtmosphereMode(clockMode, { silent: true, resetLights: false });
+  saveSessionState();
+  if (announce) {
+    const title = MODE_META[clockMode]?.title || clockMode;
+    showToast(`🕒 ${title}`);
+  }
+  return { applied: true, modeChanged: true, item };
 }
 
 export function openScheduleModal(tab = getCurrentScheduleSlot().tab, { guardMs = 450 } = {}) {
@@ -826,6 +802,8 @@ export function closeScheduleModal() {
 }
 
 export function renderScheduleTab(tab) {
+  const prof = getActiveCharacterProfile();
+  const scheduleByTab = resolveCharacterSchedule(prof);
   const nowSlot = getCurrentScheduleSlot();
   updateClockUI();
   document.querySelectorAll('.sched-tab').forEach((b) => {
@@ -837,7 +815,7 @@ export function renderScheduleTab(tab) {
   const wrap = document.getElementById('schedule-content');
   if (!wrap) return;
   wrap.innerHTML = '';
-  (SCHEDULE_DATA[tab] || []).forEach((item) => {
+  (scheduleByTab[tab] || []).forEach((item) => {
     const isCurrent = nowSlot.tab === tab && nowSlot.dayIdx === item.dayIdx;
     const displayDay = isCurrent ? `${item.day} (Now)` : item.day;
     const btn = document.createElement('button');
@@ -859,7 +837,7 @@ export function renderScheduleTab(tab) {
         e?.stopPropagation?.();
         return;
       }
-      state.lastAutoSlotId = getScheduleItemForDate().slotId;
+      state.lastAutoSlotId = getScheduleItemForDate(new Date(), prof).slotId;
       applyScheduleItem(item, { announce: false, resetLights: false });
       closeScheduleModal();
       showToast(`✨ Applied ${item.day}`);
@@ -868,91 +846,5 @@ export function renderScheduleTab(tab) {
   });
 }
 
-export function openStudyPropPreviewModal(propId = 'laptop', { guardMs = 450 } = {}) {
-  mountSecondaryModals();
-  armModalGhostClickGuard(guardMs);
-  const modal = document.getElementById('study-prop-modal');
-  const titleEl = document.getElementById('study-prop-title');
-  const subEl = document.getElementById('study-prop-subtitle');
-  const bodyEl = document.getElementById('study-prop-body');
-  if (!modal || !bodyEl) return;
-
-  const isNotebook = propId === 'notebook';
-  const prof = getActiveCharacterProfile();
-  const name = prof?.name || 'Alice';
-  const now = new Date();
-  const fmt = formatClockDisplay(now);
-  const item = getScheduleItemForDate(now);
-
-  if (titleEl) titleEl.textContent = isNotebook ? '📓 Schedule & Study Log' : '💻 Study Desk Preview';
-  if (subEl) {
-    subEl.textContent = isNotebook
-      ? `${fmt.dateText} • ${fmt.time12}`
-      : `Focus companion hook for ${name}`;
-  }
-
-  bodyEl.innerHTML = isNotebook
-    ? `
-      <div class="rounded-2xl border border-amber-300/25 bg-white/[0.04] p-3 space-y-1.5">
-        <div class="font-semibold text-amber-50">Current Study Slot: ${item.day}</div>
-        <div class="text-rose-200/90 font-medium">${item.vibe}</div>
-        <p class="text-amber-100/75 leading-snug">${item.desc}</p>
-      </div>
-      <div class="rounded-2xl border border-white/10 bg-black/20 p-3 space-y-1">
-        <div class="font-semibold text-amber-50">Saved Memories &amp; Study Notes</div>
-        <div class="text-amber-100/70">${state.memories.length} saved long-term memories for ${name}. Full VAD Mood Log &amp; Check-Ins arrive in Milestone 6.</div>
-      </div>
-      <div class="grid grid-cols-2 gap-2 pt-1">
-        <button id="btn-prop-open-schedule" type="button" class="tap-btn py-2 px-3 rounded-xl bg-rose-500/30 border border-rose-300/45 font-semibold text-white">📓 Weekly Schedule</button>
-        <button id="btn-prop-open-memory" type="button" class="tap-btn py-2 px-3 rounded-xl bg-white/[0.08] border border-white/15 font-semibold text-amber-50">🧠 Memory &amp; Notes</button>
-      </div>
-    `
-    : `
-      <div class="rounded-2xl border border-rose-300/25 bg-rose-500/[0.06] p-3 space-y-1.5">
-        <div class="font-semibold text-amber-50">🍅 Pomodoro &amp; Study Notes (Milestone 6 Ready)</div>
-        <p class="text-amber-100/80 leading-snug">Double-tapping the 3D laptop is wired as your quick Study Desk launcher for offline Pomodoro sprints, break reminders, and live desk notes with ${name}.</p>
-      </div>
-      <div class="grid grid-cols-2 gap-2 pt-1">
-        <button id="btn-prop-start-study-chat" type="button" class="tap-btn py-2 px-3 rounded-xl bg-rose-500/30 border border-rose-300/45 font-semibold text-white">💬 Study in Chat</button>
-        <button id="btn-prop-open-schedule" type="button" class="tap-btn py-2 px-3 rounded-xl bg-white/[0.08] border border-white/15 font-semibold text-amber-50">📓 Weekly Schedule</button>
-      </div>
-    `;
-
-  bodyEl.querySelector('#btn-prop-open-schedule')?.addEventListener('click', (e) => {
-    if (isModalGhostClickBlocked()) {
-      e.preventDefault();
-      return;
-    }
-    closeStudyPropPreviewModal();
-    openScheduleModal(getCurrentScheduleSlot().tab);
-  });
-  bodyEl.querySelector('#btn-prop-open-memory')?.addEventListener('click', (e) => {
-    if (isModalGhostClickBlocked()) {
-      e.preventDefault();
-      return;
-    }
-    closeStudyPropPreviewModal();
-    openSettingsModal('memory');
-  });
-  bodyEl.querySelector('#btn-prop-start-study-chat')?.addEventListener('click', (e) => {
-    if (isModalGhostClickBlocked()) {
-      e.preventDefault();
-      return;
-    }
-    closeStudyPropPreviewModal();
-    if (state.activeSheet !== 'chat') setActiveSheet('chat');
-    document.getElementById('chat-input')?.focus?.();
-  });
-
-  modal.classList.remove('hidden');
-  modal.classList.add('flex');
-}
-
-export function closeStudyPropPreviewModal() {
-  state.uiCooldownUntil = performance.now() + 350;
-  const modal = document.getElementById('study-prop-modal');
-  if (!modal) return;
-  modal.classList.add('hidden');
-  modal.classList.remove('flex');
-}
+export { openStudyPropPreviewModal, closeStudyPropPreviewModal };
 

@@ -9,7 +9,7 @@
 // ============================================================================
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { formatClockDisplay, getScheduleItemForDate } from '../character/aliceCatalog.js';
+import { formatClockDisplay, getScheduleItemForDate, normalizeAtmosphereMode } from '../character/aliceCatalog.js';
 import {
   state,
   appHooks,
@@ -226,7 +226,7 @@ function _applyLiteFillRateOverrides(isLite) {
 
 function _applySmoothedAtmosphere(t, blendDt) {
   if (!scene || !arch || !aliceUniforms || !composer) return;
-  const m = MODE_PRESETS[targetAtm.mode] || MODE_PRESETS.evening;
+  const m = MODE_PRESETS[normalizeAtmosphereMode(targetAtm.mode)] || MODE_PRESETS.night;
   const rate = blendDt >= 1.0 ? 100 : 4.2;
   const rainGoal = _resolveTargetRain(m);
   const isLite = Boolean(state.lowRamMode || survival?.qualityTier === 2);
@@ -314,13 +314,13 @@ function _applySmoothedAtmosphere(t, blendDt) {
 }
 
 export function syncLightAndAtmosphereTargets(immediate = false) {
-  targetAtm.mode = state.mode || 'evening';
+  targetAtm.mode = normalizeAtmosphereMode(state.mode, 'night');
   targetAtm.lampTarget = state.lampOn ? 1.0 : 0.0;
   targetAtm.fairyTarget = state.fairyOn ? 1.0 : 0.0;
   targetAtm.radioTarget = state.audioPlaying ? 1.0 : 0.0;
 
   if (immediate) {
-    const m = MODE_PRESETS[targetAtm.mode] || MODE_PRESETS.evening;
+    const m = MODE_PRESETS[targetAtm.mode] || MODE_PRESETS.night;
     applyImmediateAtmospherePreset(liveAtm, targetAtm, m, _resolveTargetRain(m));
     _applySmoothedAtmosphere(0, 1.0);
   }
@@ -556,7 +556,7 @@ export function getProtectedPortraitTextures() {
 }
 
 export function updateAliceRelighting() {
-  targetAtm.mode = state.mode || 'evening';
+  targetAtm.mode = normalizeAtmosphereMode(state.mode, 'night');
   targetAtm.lampTarget = state.lampOn ? 1.0 : 0.0;
   targetAtm.fairyTarget = state.fairyOn ? 1.0 : 0.0;
   targetAtm.radioTarget = state.audioPlaying ? 1.0 : 0.0;
@@ -605,10 +605,12 @@ export function setRadioLightVisuals(playing) {
 }
 
 export function applySceneAtmosphereLighting(mode, { allowAudioUnlock = false } = {}) {
-  const m = MODE_PRESETS[mode] || MODE_PRESETS.evening;
-  targetAtm.mode = mode || 'evening';
-  audioEngine.setAtmosphere(targetAtm.mode, { syncRain: true, allowUnlock: allowAudioUnlock });
-  _bakeStaticShadows();
+  const nextMode = normalizeAtmosphereMode(mode, 'night');
+  const prevMode = normalizeAtmosphereMode(targetAtm.mode, 'night');
+  const m = MODE_PRESETS[nextMode] || MODE_PRESETS.night;
+  targetAtm.mode = nextMode;
+  audioEngine.setAtmosphere(nextMode, { syncRain: true, allowUnlock: allowAudioUnlock });
+  if (prevMode !== nextMode) _bakeStaticShadows();
   return { defaultLamp: m.defaultLamp, defaultFairy: m.defaultFairy };
 }
 
@@ -787,17 +789,13 @@ export function resizeStudyRoom(dpr = survival?.currentDpr, { renderImmediately 
   return false;
 }
 
-export function capture916SelfieDataUrl() {
+export function capture916SelfieDataUrl(opts = {}) {
   if (!renderer || !composer || !scene || !camera) return '';
   return capture916SelfieFromComposer({
-    renderer,
-    composer,
-    scene,
-    camera,
-    syncDirectOutput: _syncDirectOutputShaders,
-    lowRamMode: Boolean(state.lowRamMode),
-    width: window.innerWidth,
-    height: window.innerHeight,
+    renderer, composer, scene, camera, syncDirectOutput: _syncDirectOutputShaders,
+    lowRamMode: Boolean(state.lowRamMode), graphicsQuality: state.graphicsQuality || 'auto',
+    isMobile: Boolean(survival?.isMobile), qualityTier: opts.qualityTier ?? state.photoQualityTier ?? 2,
+    width: window.innerWidth, height: window.innerHeight,
   });
 }
 

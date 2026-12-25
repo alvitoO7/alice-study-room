@@ -1,4 +1,4 @@
-import { MODE_META, formatClockDisplay, getScheduleItemForDate } from '../character/aliceCatalog.js';
+import { MODE_META, formatClockDisplay, getScheduleItemForDate, normalizeAtmosphereMode } from '../character/aliceCatalog.js';
 import { moodToExpressionKey } from './affectiveEngine.js';
 
 // =========================================================================
@@ -385,7 +385,8 @@ function buildContextBridge({ userText, vad, intent, bucket, memories, roomState
   // Room & clock flavor (kept brief — at most 1 room sentence)
   if (roomState) {
     const hrs = Number.isFinite(roomState.hour) ? roomState.hour : (new Date()).getHours();
-    if (!roomState.lampOn && !roomState.fairyOn && roomState.mode === 'evening') {
+    const normMode = normalizeAtmosphereMode(roomState.mode, 'night');
+    if (!roomState.lampOn && !roomState.fairyOn && (normMode === 'night' || normMode === 'blue_hour')) {
       parts.push(isIndonesian
         ? 'Ruangannya lagi gelap banget nih, nyalain lampu meja kapan aja ya kalau mau suasana lebih hangat.'
         : 'The room is pitch-dark right now, so flip the lamp on anytime if you want warmer vibes.');
@@ -398,7 +399,7 @@ function buildContextBridge({ userText, vad, intent, bucket, memories, roomState
         ? `Udah jam ${clockInfo?.time12 || 'malam banget'}—beneran jam begadang belajar nih.`
         : `It's already ${clockInfo?.time12 || 'late'}—definitely late-night study hours.`);
     } else if (scheduleItem?.day && (intent === 'greeting' || intent === 'study_stuck' || intent === 'exam_prep')) {
-      const modeTitle = MODE_META[roomState.mode]?.title || scheduleItem.day;
+      const modeTitle = MODE_META[normMode]?.title || scheduleItem.day;
       parts.push(isIndonesian
         ? `Sekarang kita lagi di suasana ${modeTitle} (${clockInfo?.time12 || ''}).`
         : `Right now we're in ${modeTitle} mode (${clockInfo?.time12 || ''}).`);

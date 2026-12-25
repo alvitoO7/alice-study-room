@@ -8,6 +8,12 @@ const DEFAULT_PUBLIC_DIR = path.join(__dirname, 'public');
 const DEFAULT_SRC_DIR = path.join(__dirname, 'src');
 
 export const ALLOWED_MODELS = new Set([
+  'gemini-4-hydrogen',
+  'gemini-4-carbon',
+  'gemini-4-neon',
+  'gemini-3.8-flash',
+  'gemini-3.5-flash-lite',
+  'gemini-3.1-flash-lite-image',
   'gemini-3-flash-preview',
   'gemini-3.1-flash-image',
   'gemini-3.1-flash-image-preview',

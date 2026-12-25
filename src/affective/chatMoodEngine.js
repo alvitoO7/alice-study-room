@@ -4,6 +4,7 @@ import {
   EXPRESSION_MAP,
   resolveOutfitMeta,
   MODE_META,
+  normalizeAtmosphereMode,
   mapPlutchikToStandard,
   buildCompactBioSummary,
   DEFAULT_ALICE_BIO_CARD_MICRO,
@@ -410,7 +411,8 @@ export function buildFullSystemPrompt({
     ? `\nCurrent local date & time: ${clockInfo.fullDateTime}${schedItem ? ` (Scheduled: ${schedItem.day} — ${schedItem.vibe})` : ''}.`
     : '';
   const outfitName = resolveOutfitMeta(profile, outfit)?.name || outfit;
-  const roomLine = `\nCurrent room state: Atmosphere=${MODE_META[mode]?.title || mode}, Outfit=${outfitName}, Desk Lamp=${lampOn ? 'ON' : 'OFF'}, Fairy Lights=${fairyOn ? 'ON' : 'OFF'}, Lo-Fi Radio=${audioPlaying ? 'PLAYING' : 'OFF'}.`;
+  const normMode = normalizeAtmosphereMode(mode, 'night');
+  const roomLine = `\nCurrent room state: Atmosphere=${MODE_META[normMode]?.title || normMode}, Outfit=${outfitName}, Desk Lamp=${lampOn ? 'ON' : 'OFF'}, Fairy Lights=${fairyOn ? 'ON' : 'OFF'}, Lo-Fi Radio=${audioPlaying ? 'PLAYING' : 'OFF'}.`;
   const memorySection = memoryBlock ? `\n${memoryBlock}\n` : '';
   const customSection = customNote ? `\nUSER CUSTOM INSTRUCTIONS: ${customNote}\n` : '';
   const memoryRule = memoryEnabled

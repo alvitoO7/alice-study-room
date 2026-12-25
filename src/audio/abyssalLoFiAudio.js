@@ -15,6 +15,7 @@ import {
   ABYSSAL_CHORD_PROGRESSIONS,
   LOFI_CHANNELS,
   normalizeLofiChannel,
+  resolveAudioModeProfile,
 } from './lofiChannels.js';
 import {
   buildSyntheticReverbImpulse,
@@ -112,7 +113,7 @@ export class AbyssalLoFiAudioEngine {
     this.playing = false;           // Lo-Fi Radio music active
     this.rainPlaying = false;       // Decoupled Rain / nature wash active
     this.pausedForVisibility = false;
-    this.mode = 'evening';
+    this.mode = 'night';
     this.rainMode = 'auto';         // 'auto' | 'on' | 'off'
 
     // Subtle v2.7 affective-state modulation state (valence/arousal/Plutchik -> Rhodes warmth & pacing)
@@ -467,11 +468,9 @@ export class AbyssalLoFiAudioEngine {
     if (this.rainMode === 'on') {
       return { freq: 1120, gain: 0.105, droplets: true, active: true };
     }
-    // 'auto' follows room atmosphere: raining on Evening even if Lo-Fi Music is OFF;
-    // soft room breeze / morning birds only layer subtly while Music is playing (~64% gain for desktop clarity).
-    if (this.mode === 'evening') return { freq: 1080, gain: 0.102, droplets: true, active: true };
-    if (this.mode === 'morning') return { freq: 660, gain: 0.036, droplets: false, active: this.playing };
-    return { freq: 760, gain: 0.048, droplets: false, active: this.playing };
+    // 'auto' follows room atmosphere profile across all 4 lighting presets
+    const p = resolveAudioModeProfile(this.mode);
+    return { freq: p.rainFreq, gain: p.rainGain, droplets: p.droplets, active: p.rainAutoActive || this.playing };
   }
 
   shouldRainAudioPlay() {
@@ -494,7 +493,7 @@ export class AbyssalLoFiAudioEngine {
   }
 
   setAtmosphere(mode, { syncRain = false, allowUnlock = false } = {}) {
-    this.mode = mode || 'evening';
+    this.mode = resolveAudioModeProfile(mode).mode;
     if (syncRain) {
       this.syncRainAudio({ allowUnlock });
     } else {
@@ -553,7 +552,7 @@ export class AbyssalLoFiAudioEngine {
       _smoothParam(this.rainGain.gain, rain.gain, now, 0.45);
     }
     if (this.playing && this.vinylGain) {
-      const baseVinyl = this.mode === 'evening' ? 0.042 : 0.018;
+      const baseVinyl = resolveAudioModeProfile(this.mode).vinylSync;
       _smoothParam(this.vinylGain.gain, baseVinyl * this.affectiveProfile.vinylScale * (chan.vinylMult || 1), now, 0.5);
     }
   }
@@ -578,8 +577,8 @@ export class AbyssalLoFiAudioEngine {
   _playBar() {
     if (!this.playing || this.pausedForVisibility || !this.ctx || this.ctx.state !== 'running') return;
     const chan = this._getActiveChannelSpec();
-    const progKey = chan.progressionKey || this.mode;
-    const prog = ABYSSAL_CHORD_PROGRESSIONS[progKey] || ABYSSAL_CHORD_PROGRESSIONS.evening;
+    const progKey = chan.progressionKey || resolveAudioModeProfile(this.mode).progressionKey;
+    const prog = ABYSSAL_CHORD_PROGRESSIONS[progKey] || ABYSSAL_CHORD_PROGRESSIONS.night;
     const chord = prog[this.chordIdx % prog.length];
     this.chordIdx++;
     const t0 = this.ctx.currentTime + 0.06;
@@ -706,7 +705,7 @@ export class AbyssalLoFiAudioEngine {
         const curRain = this._resolveRainTarget();
         if (curRain.droplets) {
           this._playRaindropTap();
-        } else if (this.mode === 'morning' && this.rainMode !== 'off' && Math.random() > 0.55) {
+        } else if (resolveAudioModeProfile(this.mode).birds && this.rainMode !== 'off' && Math.random() > 0.55) {
           this._playMorningBirdWhisper();
         }
       }
@@ -822,7 +821,7 @@ export class AbyssalLoFiAudioEngine {
     vBp.Q.value = 0.75;
     this.vinylGain = ctx.createGain();
     const isMob = typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
-    this.vinylGain.gain.value = (this.mode === 'evening' ? 0.022 : 0.010) * (isMob ? 0.5 : 1.0) * this.affectiveProfile.vinylScale;
+    this.vinylGain.gain.value = resolveAudioModeProfile(this.mode).vinylStart * (isMob ? 0.5 : 1.0) * this.affectiveProfile.vinylScale;
     this.vinylSource.connect(vBp);
     vBp.connect(this.vinylGain);
     this.vinylGain.connect(this.musicPanner);
@@ -850,9 +849,10 @@ export class AbyssalLoFiAudioEngine {
     oscWarm.frequency.value = freq * 2.0;
     if (oscWarm.detune) oscWarm.detune.value = -drift * 0.7;
 
+    const modeProfile = resolveAudioModeProfile(this.mode);
     const oscTine = ctx.createOscillator();
     oscTine.type = 'sine';
-    oscTine.frequency.value = freq * (this.mode === 'morning' ? 4.0 : 3.0);
+    oscTine.frequency.value = freq * modeProfile.tineMult;
 
     const bodyGain = ctx.createGain();
     bodyGain.gain.setValueAtTime?.(0.0001, startTime);
@@ -873,7 +873,7 @@ export class AbyssalLoFiAudioEngine {
     const chan = this._getActiveChannelSpec();
     const lp = ctx.createBiquadFilter();
     lp.type = 'lowpass';
-    const startCutoff = (this.mode === 'morning' ? 2800 : 1850) * this.affectiveProfile.lpScale * (chan.lpMult || 1);
+    const startCutoff = modeProfile.lpCutoff * this.affectiveProfile.lpScale * (chan.lpMult || 1);
     lp.frequency.setValueAtTime?.(startCutoff, startTime);
     lp.frequency.exponentialRampToValueAtTime?.(Math.max(480, 720 * this.affectiveProfile.lpScale * (chan.lpMult || 1)), startTime + duration);
 

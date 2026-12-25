@@ -1,6 +1,10 @@
 import './ui/secondaryModals.js';
 import { mountSecondaryModals } from './ui/secondaryModals.js';
-import { MODE_META } from './character/aliceCatalog.js';
+import {
+  MODE_META,
+  normalizeAtmosphereMode,
+  setActiveScheduleProfileGetter,
+} from './character/aliceCatalog.js';
 import {
   state,
   appHooks,
@@ -29,6 +33,7 @@ import {
   applyPortraitTextureToBillboard,
   getProtectedPortraitTextures,
   syncAffectiveToSceneAndAudio,
+  updateWallCalendarTexture,
   startAnimationLoop,
 } from './scene/studyRoomV2.js';
 import {
@@ -38,6 +43,7 @@ import {
   setActiveSheet,
   openSettingsModal,
   closeSettingsModal,
+  openScheduleModal,
   setPortraitLoading,
   updateMoodBadgeUI,
   updateExpressionSelectionUI,
@@ -55,6 +61,7 @@ import {
   updateClockUI,
   syncAutoSchedule,
 } from './ui/roomAndStudioUI.js';
+import { updatePhotoModeControlsUI } from './ui/photoModeUI.js';
 import {
   updateChatStatusUI,
   chatMessagesEl,
@@ -71,8 +78,11 @@ import {
 } from './ui/modalsAndChatUI.js';
 import { bindEvents, armAutoMusicOnFirstGesture } from './ui/eventBindings.js';
 
+setActiveScheduleProfileGetter(getActiveCharacterProfile);
+
 function refreshUIAfterCharacterOrBackupChange({ announceGreeting = false } = {}) {
   const prof = getActiveCharacterProfile();
+  const normMode = normalizeAtmosphereMode(state.mode, 'night');
   if (chatMessagesEl) {
     chatMessagesEl.innerHTML = '';
     if (state.chatLog.length > 0) {
@@ -81,7 +91,7 @@ function refreshUIAfterCharacterOrBackupChange({ announceGreeting = false } = {}
       });
     } else {
       const greeting = prof.id === 'alice'
-        ? MODE_META[state.mode].greeting
+        ? (MODE_META[normMode]?.greeting || MODE_META.night.greeting)
         : `Hi! I'm ${prof.name}. I've got my own memory, mood state, and desk slot ready whenever you want to chat!`;
       appendChatMessage('model', greeting, state.expression);
       if (announceGreeting) showSpeechBubble(greeting, state.expression, 6500);
@@ -95,10 +105,11 @@ function refreshUIAfterCharacterOrBackupChange({ announceGreeting = false } = {}
   syncAudioMixerUI();
   syncAffectiveToSceneAndAudio(state.affective);
   updateClockUI();
+  updateWallCalendarTexture(new Date(), true);
   updateOutfitUI(state.outfit);
   updateReferenceUI();
   updateCharacterIdentityUI();
-  applyAtmosphereMode(state.mode, { silent: true, resetLights: false });
+  applyAtmosphereMode(normMode, { silent: true, resetLights: false });
   transitionCamera(state.cameraPreset, false);
   rebuildAliceGeometry();
   selectExpression(state.expression, { generateIfMissing: false, silent: true });
@@ -114,6 +125,7 @@ Object.assign(appHooks, {
   getProtectedPortraitTextures,
   onAffectiveStateChanged: (aff) => syncAffectiveToSceneAndAudio(aff),
   updateEngineControlsUI,
+  updatePhotoModeControlsUI,
   update3DOverlays,
   setPortraitLoading,
   updateMoodBadgeUI,
@@ -129,6 +141,7 @@ Object.assign(appHooks, {
   setActiveSheet,
   openSettingsModal,
   closeSettingsModal,
+  openScheduleModal,
   prepareAiSettingsDraft,
   renderAiSettingsModal,
   renderMemoryManagerModal: renderMemoryModal,
@@ -196,7 +209,7 @@ export async function bootApp() {
     updateReferenceUI();
     updateCharacterIdentityUI();
     updateClockUI();
-    if (state.autoSchedule && getActiveCharacterId() === 'alice') {
+    if (state.autoSchedule) {
       syncAutoSchedule(new Date(), { force: !hadSavedSession, announce: false });
     }
     updateOutfitUI(state.outfit);
@@ -207,17 +220,17 @@ export async function bootApp() {
     renderMoodInspectorUI();
     renderAllExpressionUIs();
 
-    // Keep top HUD clock fresh and automatically transition across weekly schedule boundaries
+    // Idle-safe 60s Auto Real Clock check: resolves silently and only wakes/applies on discrete transitions
     setInterval(() => {
-      updateClockUI();
       if (!document.hidden) {
         syncAutoSchedule(new Date(), { force: false, announce: true });
       }
-    }, 15000);
+    }, 60000);
 
     const prof = getActiveCharacterProfile();
+    const normBootMode = normalizeAtmosphereMode(state.mode, 'night');
     let bubbleGreeting = prof.id === 'alice'
-      ? MODE_META[state.mode].greeting
+      ? (MODE_META[normBootMode]?.greeting || MODE_META.night.greeting)
       : `Hey! I'm ${prof.name}, settled in at the study desk. Ready to chat or study whenever you are!`;
 
     if (hadSavedSession && state.chatLog.length > 0) {

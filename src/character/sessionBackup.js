@@ -5,6 +5,8 @@
 import {
   OUTFIT_META,
   MODE_META,
+  LEGACY_MODE_ALIASES,
+  normalizeAtmosphereMode,
   createCharacterProfile,
   resolveCharacterOutfits,
   resolveValidOutfitKey,
@@ -70,6 +72,8 @@ export function migrateSessionPayloadWithDefaults(rawSess = {}, defaults = {}) {
       face: normalizeSheetLayout(s.sheetLayouts?.face),
       room: normalizeSheetLayout(s.sheetLayouts?.room),
     },
+    mode: normalizeAtmosphereMode(s.mode, defaults.mode || 'night'),
+    photoQualityTier: [1, 2, 3].includes(Number(s.photoQualityTier)) ? Number(s.photoQualityTier) : (defaults.photoQualityTier || 2),
     musicEnabled: typeof s.musicEnabled === 'boolean' ? s.musicEnabled : defaults.musicEnabled,
     musicVolume: Number.isFinite(Number(s.musicVolume)) ? Math.min(1.0, Math.max(0.0, Number(s.musicVolume))) : defaults.musicVolume,
     rainVolume: Number.isFinite(Number(s.rainVolume)) ? Math.min(1.0, Math.max(0.0, Number(s.rainVolume))) : defaults.rainVolume,
@@ -399,7 +403,7 @@ export function importBackupJsonIntoContext(rawText, ctx) {
 
     if (parsed.session && typeof parsed.session === 'object') {
       rawSession = parsed.session;
-    } else if (Array.isArray(parsed.chatLog) || MODE_META[parsed.mode] || OUTFIT_META[parsed.outfit]) {
+    } else if (Array.isArray(parsed.chatLog) || MODE_META[parsed.mode] || LEGACY_MODE_ALIASES[parsed.mode] || OUTFIT_META[parsed.outfit]) {
       rawSession = parsed;
     }
   }

@@ -3,6 +3,8 @@
 // ============================================================================
 import {
   EXPRESSION_MAP,
+  ATMOSPHERE_MODE_ORDER,
+  normalizeAtmosphereMode,
   getScheduleItemForDate,
 } from '../character/aliceCatalog.js';
 import {
@@ -67,9 +69,6 @@ import {
   handleInteractableTap,
   applyAtmosphereMode,
   setActiveSheet,
-  enterSelfieMode,
-  exitSelfieMode,
-  capture916Selfie,
   setPortraitLoading,
   renderAllExpressionUIs,
   scheduleExpressionUIRender,
@@ -89,6 +88,12 @@ import {
   closeStudyPropPreviewModal,
   armModalGhostClickGuard,
 } from './roomAndStudioUI.js';
+import {
+  enterSelfieMode,
+  exitSelfieMode,
+  capture916Selfie,
+  bindPhotoModeControls,
+} from './photoModeUI.js';
 import {
   chatInput,
   scrollChatToBottom,
@@ -278,9 +283,11 @@ export function bindEvents() {
 
   // Top Bar Controls (#btn-top-identity wired to Quick Guide inside bindQuickGuideAndPropModals)
   document.getElementById('btn-top-mode')?.addEventListener('click', () => {
-    const order = ['evening', 'morning', 'weekend'];
-    const next = order[(order.indexOf(state.mode) + 1) % order.length];
+    const cur = normalizeAtmosphereMode(state.mode, 'night');
+    const next = ATMOSPHERE_MODE_ORDER[(ATMOSPHERE_MODE_ORDER.indexOf(cur) + 1) % ATMOSPHERE_MODE_ORDER.length];
+    state.autoSchedule = false;
     state.lastAutoSlotId = getScheduleItemForDate().slotId;
+    updateClockUI();
     applyAtmosphereMode(next);
   });
   document.getElementById('btn-top-audio')?.addEventListener('click', () => toggleAmbientAudio());
@@ -534,9 +541,22 @@ export function bindEvents() {
 
   // Room Controls Sheet
   document.querySelectorAll('.mode-btn').forEach((b) => b.addEventListener('click', () => {
+    state.autoSchedule = false;
     state.lastAutoSlotId = getScheduleItemForDate().slotId;
+    updateClockUI();
     applyAtmosphereMode(b.dataset.mode);
   }));
+  document.getElementById('btn-room-clock-mode')?.addEventListener('click', () => {
+    state.autoSchedule = !state.autoSchedule;
+    audioEngine.playClick(state.autoSchedule ? 760 : 540);
+    updateClockUI();
+    saveSessionState();
+    if (state.autoSchedule) {
+      syncAutoSchedule(new Date(), { force: true, announce: true });
+    } else {
+      showToast('🔒 Lock Time active (auto-clock paused)');
+    }
+  });
   document.getElementById('room-toggle-lamp')?.addEventListener('click', toggleLamp);
   document.getElementById('room-toggle-fairy')?.addEventListener('click', toggleFairy);
   document.getElementById('room-action-mug')?.addEventListener('click', triggerMugAction);
@@ -554,7 +574,8 @@ export function bindEvents() {
     openScheduleModal();
   });
 
-  // Selfie Mode & Preview Modal
+  // Photo Mode & Preview Modal
+  bindPhotoModeControls();
   document.getElementById('btn-exit-selfie')?.addEventListener('click', exitSelfieMode);
   document.getElementById('btn-snap-selfie')?.addEventListener('click', capture916Selfie);
   const closePreview = () => {

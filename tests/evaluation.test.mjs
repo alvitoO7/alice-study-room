@@ -68,6 +68,7 @@ const PURE_LOGIC_MODULES = [
   path.join(rootDir, 'src', 'engine', 'portraitCacheManager.js'),
   path.join(rootDir, 'src', 'engine', 'watchdog.js'),
   path.join(rootDir, 'src', 'character', 'outfitProfiles.js'),
+  path.join(rootDir, 'src', 'character', 'scheduleResolver.js'),
   path.join(rootDir, 'src', 'character', 'aliceCatalog.js'),
   path.join(rootDir, 'src', 'ui', 'chatSheetLayout.js'),
   path.join(rootDir, 'src', 'scene', 'keyboardOrbit.js'),
@@ -256,6 +257,12 @@ function loadRealAppHelpers({
       createUniqueCharacterId,
       sanitizeExpressionPromptForCustomRef,
       SCHEDULE_DATA,
+      ATMOSPHERE_MODE_ORDER,
+      normalizeAtmosphereMode,
+      resolveAtmosphereModeForDate,
+      resolveCharacterSchedule,
+      setActiveScheduleProfileGetter,
+      resolveAudioModeProfile,
       getCurrentScheduleSlot,
       getScheduleItemForDate,
       formatClockDisplay,
@@ -1076,7 +1083,7 @@ test('Session persistence and long-term memory system (save, restore, dedup, off
   app2Wrap.nativePrefsMap.set('alice_study_memories_v1', nativePrefsMap.get('alice_study_memories_v1'));
   assert.equal(app2Wrap.exports.restorePersistedState(), true);
 
-  assert.equal(app2Wrap.exports.state.mode, 'morning');
+  assert.equal(app2Wrap.exports.state.mode, 'daylight');
   assert.equal(app2Wrap.exports.state.outfit, 'denim');
   assert.equal(app2Wrap.exports.state.expandedEmotions, true);
   assert.equal(app2Wrap.exports.state.expression, 'joy');
@@ -1412,22 +1419,22 @@ test('Physical 3D Wall Clock & Calendar, date/time speech, automated weekly sche
   assert.ok(calSpeech.includes('Monday, November 16, 2026'), 'calendar speech mentions full date');
   assert.ok(calSpeech.includes('Monday Morning'), 'calendar speech mentions scheduled day');
 
-  // Automated weekly schedule item lookup across all 3 schedule parts
+  // Automated weekly schedule item lookup across all 3 schedule parts + 4-preset real clock
   const monItem = app.getScheduleItemForDate(monMorning);
   assert.equal(monItem.tab, 'morning');
-  assert.equal(monItem.mode, 'morning');
+  assert.equal(monItem.mode, 'daylight');
   assert.equal(monItem.outfit, 'red');
   assert.equal(monItem.slotId, 'morning:1');
 
   const wedEvening = app.getScheduleItemForDate(new Date(2026, 10, 18, 21, 30)); // Wed 21:30
   assert.equal(wedEvening.tab, 'evening');
-  assert.equal(wedEvening.mode, 'evening');
+  assert.equal(wedEvening.mode, 'night');
   assert.equal(wedEvening.outfit, 'green');
   assert.equal(wedEvening.slotId, 'evening:3');
 
-  const satNoon = app.getScheduleItemForDate(new Date(2026, 10, 21, 12, 0)); // Sat 12:00
+  const satNoon = app.getScheduleItemForDate(new Date(2026, 10, 21, 12, 0)); // Sat 12:00 (daylight decoupled from weekend)
   assert.equal(satNoon.tab, 'weekend');
-  assert.equal(satNoon.mode, 'weekend');
+  assert.equal(satNoon.mode, 'daylight');
   assert.equal(satNoon.outfit, 'cream');
   assert.equal(satNoon.slotId, 'weekend:6');
 
@@ -1682,7 +1689,7 @@ test('Memory/Session JSON Export & Import backup and Native Gemini Canvas-only H
   assert.equal(res.totalMemories, 2);
   assert.equal(res.chatMessages, 2);
   assert.equal(res.restoredSession, true);
-  assert.equal(dst.exports.state.mode, 'morning');
+  assert.equal(dst.exports.state.mode, 'daylight');
   assert.equal(dst.exports.state.outfit, 'denim');
   assert.equal(dst.exports.state.voiceEnabled, false);
   assert.equal(dst.exports.state.voiceVolume, 0.65);
@@ -2927,6 +2934,7 @@ test('AbyssalLoFiAudioEngine uses cozy 0.7-1.0s dorm reverb, 5-8% voice wet, dec
 
 const M5A_REQUIRED_MODULES = [
   'src/character/outfitProfiles.js',
+  'src/character/scheduleResolver.js',
   'src/character/chromaCutoutUtils.js',
   'src/character/zipInflateRaw.js',
   'src/character/memoryAndResetUtils.js',
@@ -2957,6 +2965,7 @@ const M5A_REQUIRED_MODULES = [
   'src/ui/secondaryModals.js',
   'src/ui/chatSheetLayout.js',
   'src/ui/toastAndOverlaysUI.js',
+  'src/ui/photoModeUI.js',
   'src/ui/personaAndMemoryUI.js',
   'src/ui/characterStudioV2UI.js',
   'src/ui/faceAndVoiceStudioUI.js',
@@ -2967,12 +2976,12 @@ const M5A_REQUIRED_MODULES = [
   'src/ui/eventBindings.js',
 ];
 
-test('Micro-Milestone 5b.2 (v2.10.2 / vc46): version sync, Milestones 1-8 docs & <1,090-line acyclic module headroom (always-on)', () => {
+test('Milestone 5c (v2.10.3-beta / vc47): version sync, Milestones 1-8 docs & <1,090-line acyclic module headroom (always-on)', () => {
   // 1. Exact versioned artifact names & package.json / AndroidManifest.xml sync
   const pkg = JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8'));
-  assert.equal(pkg.version, '2.10.2');
-  assert.equal(path.basename(distHtmlPath), 'alice_study_room_v2.10.2.html');
-  assert.equal(path.basename(distApkPath), 'AliceStudyRoom-v2.10.2-vc46.apk');
+  assert.equal(pkg.version, '2.10.3-beta');
+  assert.equal(path.basename(distHtmlPath), 'alice_study_room_v2.10.3-beta.html');
+  assert.equal(path.basename(distApkPath), 'AliceStudyRoom-v2.10.3-beta-vc47.apk');
 
   // 2. Room, Top HUD, Drag Chat & Telemetry IDs present + public/index.html stays < 850 lines
   const htmlLines = publicHtml.split('\n').length;
@@ -3221,13 +3230,15 @@ test('Stabilization Pass v2.8.0-beta.3: desktop Canvas stability, calendar ghost
       }),
     },
     getCurrentScheduleSlot: () => ({ tab: 'evening', dayIdx: 1 }),
+    getActiveCharacterProfile: () => ({ id: 'alice', name: 'Alice' }),
     updateClockUI: () => {},
     applyScheduleItem: (item) => { appliedDay = item.day; },
     getScheduleItemForDate: () => ({ slotId: 'evening:1' }),
     showToast: () => {},
   };
+  const schedResolverSrc = stripModuleSyntax(fs.readFileSync(path.join(rootDir, 'src', 'character', 'scheduleResolver.js'), 'utf8'));
   vm.runInNewContext(
-    `${catalogSrc}\n${guardSliceSrc}\nglobalThis.openScheduleModal = openScheduleModal;\nglobalThis.isModalGhostClickBlocked = isModalGhostClickBlocked;\nglobalThis.createdButtons = undefined;`,
+    `${schedResolverSrc}\n${catalogSrc}\n${guardSliceSrc}\nglobalThis.openScheduleModal = openScheduleModal;\nglobalThis.isModalGhostClickBlocked = isModalGhostClickBlocked;\nglobalThis.createdButtons = undefined;`,
     uiSandbox,
   );
   uiSandbox.openScheduleModal('evening');
@@ -7161,6 +7172,244 @@ test('Micro-Milestone 5b.2 (v2.10.2-beta.2): Extracted <script type="module"> fr
     try { fs.unlinkSync(tmpFile); } catch (_) {}
   }
 });
+
+test('Milestone 5c (v2.10.3-beta): 4-preset symmetrical time loop, lossless legacy mode migration, zero new GLSL branches & 4-preset audio profile', () => {
+  const { exports: app } = loadRealAppHelpers();
+
+  // 1. 4 locked presets & symmetrical clock windows (sunrise+sunset golden_hour, pre-sunrise+post-sunset blue_hour)
+  assert.deepEqual([...app.ATMOSPHERE_MODE_ORDER], ['daylight', 'golden_hour', 'blue_hour', 'night']);
+  assert.equal(app.resolveAtmosphereModeForDate(new Date(2026, 10, 16, 4, 29)), 'night');
+  assert.equal(app.resolveAtmosphereModeForDate(new Date(2026, 10, 16, 4, 30)), 'blue_hour');
+  assert.equal(app.resolveAtmosphereModeForDate(new Date(2026, 10, 16, 5, 29)), 'blue_hour');
+  assert.equal(app.resolveAtmosphereModeForDate(new Date(2026, 10, 16, 5, 30)), 'golden_hour');
+  assert.equal(app.resolveAtmosphereModeForDate(new Date(2026, 10, 16, 7, 29)), 'golden_hour');
+  assert.equal(app.resolveAtmosphereModeForDate(new Date(2026, 10, 16, 7, 30)), 'daylight');
+  assert.equal(app.resolveAtmosphereModeForDate(new Date(2026, 10, 16, 16, 29)), 'daylight');
+  assert.equal(app.resolveAtmosphereModeForDate(new Date(2026, 10, 16, 16, 30)), 'golden_hour');
+  assert.equal(app.resolveAtmosphereModeForDate(new Date(2026, 10, 16, 18, 29)), 'golden_hour');
+  assert.equal(app.resolveAtmosphereModeForDate(new Date(2026, 10, 16, 18, 30)), 'blue_hour');
+  assert.equal(app.resolveAtmosphereModeForDate(new Date(2026, 10, 16, 19, 29)), 'blue_hour');
+  assert.equal(app.resolveAtmosphereModeForDate(new Date(2026, 10, 16, 19, 30)), 'night');
+
+  // 2. Lossless legacy migration
+  assert.equal(app.normalizeAtmosphereMode('morning'), 'daylight');
+  assert.equal(app.normalizeAtmosphereMode('weekend'), 'golden_hour');
+  assert.equal(app.normalizeAtmosphereMode('evening'), 'night');
+  assert.equal(app.normalizeAtmosphereMode('blue_hour'), 'blue_hour');
+  assert.equal(app.normalizeAtmosphereMode('unknown_val', 'night'), 'night');
+
+  // 3. roomPresets.js defines all 4 presets with blended blue_hour weights & zero new GLSL branches in windowSkyShader.js
+  const presetsSrc = fs.readFileSync(path.join(rootDir, 'src', 'scene', 'roomPresets.js'), 'utf8');
+  const skySrc = fs.readFileSync(path.join(rootDir, 'src', 'shaders', 'windowSkyShader.js'), 'utf8');
+  for (const key of ['daylight:', 'golden_hour:', 'blue_hour:', 'night:']) {
+    assert.ok(presetsSrc.includes(key), `roomPresets.js must define ${key}`);
+  }
+  assert.ok(presetsSrc.includes('new THREE.Vector3(0.62, 0.28, 0.10)'), 'blue_hour blends uModeWeights ~(0.62, 0.28, 0.10)');
+  assert.ok(!skySrc.includes('blue_hour') && skySrc.includes('uModeWeights'), 'windowSkyShader.js adds zero new GLSL shader branches');
+
+  // 4. 4-preset audio adaptation via resolveAudioModeProfile & <=10-line delta on abyssalLoFiAudio.js
+  const nightAudio = app.resolveAudioModeProfile('night');
+  const blueAudio = app.resolveAudioModeProfile('blue_hour');
+  const goldAudio = app.resolveAudioModeProfile('golden_hour');
+  const dayAudio = app.resolveAudioModeProfile('daylight');
+  assert.equal(nightAudio.rainAutoActive, true);
+  assert.equal(dayAudio.birds, true);
+  assert.equal(dayAudio.tineMult, 4.0);
+  assert.equal(blueAudio.progressionKey, 'blue_hour');
+  assert.equal(goldAudio.progressionKey, 'golden_hour');
+  assert.equal(app.resolveAudioModeProfile('morning').mode, 'daylight');
+  assert.equal(app.resolveAudioModeProfile('weekend').mode, 'golden_hour');
+  assert.equal(app.resolveAudioModeProfile('evening').mode, 'night');
+
+  const audioSrc = fs.readFileSync(path.join(rootDir, 'src', 'audio', 'abyssalLoFiAudio.js'), 'utf8');
+  assert.ok(!audioSrc.includes("this.mode === 'evening'") && !audioSrc.includes("this.mode === 'morning'"), 'abyssalLoFiAudio.js routes all mode checks through resolveAudioModeProfile');
+  const audioLines = audioSrc.trimEnd().split('\n').length;
+  assert.ok(audioLines <= 1073, `abyssalLoFiAudio.js must stay <= 1,073 lines (got ${audioLines})`);
+});
+
+test('Milestone 5c (v2.10.3-beta): Idle-safe 60s Auto Real Clock vs. Lock Time & discrete shadow re-bake', () => {
+  const roomUiSrc = fs.readFileSync(path.join(rootDir, 'src', 'ui', 'roomAndStudioUI.js'), 'utf8');
+  const mainSrc = fs.readFileSync(path.join(rootDir, 'src', 'main.js'), 'utf8');
+  const studyV2Src = fs.readFileSync(path.join(rootDir, 'src', 'scene', 'studyRoomV2.js'), 'utf8');
+  const evSrc = fs.readFileSync(path.join(rootDir, 'src', 'ui', 'eventBindings.js'), 'utf8');
+
+  // 1. 60s Auto Real Clock interval in src/main.js
+  assert.ok(mainSrc.includes('60000'), 'src/main.js runs Auto Real Clock check on 60s interval');
+
+  // 2. Execute real syncAutoSchedule in isolated VM to verify no-op ticks NEVER call applyAtmosphereMode/markActiveInteraction
+  const fnStart = roomUiSrc.indexOf('export function syncAutoSchedule(');
+  const fnEnd = roomUiSrc.indexOf('\nexport function openScheduleModal(');
+  assert.ok(fnStart >= 0 && fnEnd > fnStart, 'syncAutoSchedule exists');
+  const syncFnSrc = stripModuleSyntax(roomUiSrc.slice(fnStart, fnEnd));
+
+  let applyAtmCalls = 0;
+  let applySchedCalls = 0;
+  let markActiveCalls = 0;
+  const { exports: app } = loadRealAppHelpers();
+  const sandbox = {
+    state: { mode: 'daylight', autoSchedule: true, lastAutoSlotId: 'morning:1' },
+    MODE_META: { daylight: { title: 'Daylight Focus' }, golden_hour: { title: 'Golden Hour' } },
+    getActiveCharacterProfile: () => ({ id: 'alice', name: 'Alice' }),
+    getScheduleItemForDate: app.getScheduleItemForDate,
+    resolveAtmosphereModeForDate: app.resolveAtmosphereModeForDate,
+    normalizeAtmosphereMode: app.normalizeAtmosphereMode,
+    updateClockUI: () => {},
+    saveSessionState: () => {},
+    showToast: () => {},
+    applyAtmosphereMode: (m) => { applyAtmCalls++; markActiveCalls++; sandbox.state.mode = m; },
+    applyScheduleItem: (it) => { applySchedCalls++; markActiveCalls++; sandbox.state.mode = it.mode; },
+  };
+  vm.runInNewContext(`${syncFnSrc}\nglobalThis.syncAutoSchedule = syncAutoSchedule;`, sandbox);
+
+  // No-op minute tick within same slot & same daylight window (Mon 10:01) -> ZERO wakeups!
+  const noOp = sandbox.syncAutoSchedule(new Date(2026, 10, 16, 10, 1), { force: false, announce: true });
+  assert.equal(noOp.applied, false);
+  assert.equal(applyAtmCalls, 0, 'no-op minute tick must NOT call applyAtmosphereMode');
+  assert.equal(markActiveCalls, 0, 'no-op minute tick must NOT wake 30 FPS idle pacing');
+
+  // Discrete preset boundary (Mon 16:30 daylight -> golden_hour within same morning:1 slot) -> applies once!
+  const boundary = sandbox.syncAutoSchedule(new Date(2026, 10, 16, 16, 30), { force: false, announce: true });
+  assert.equal(boundary.applied, true);
+  assert.equal(boundary.modeChanged, true);
+  assert.equal(applyAtmCalls, 1, 'discrete preset transition applies atmosphere once');
+  assert.equal(sandbox.state.mode, 'golden_hour');
+
+  // Lock Time (autoSchedule = false) ignores subsequent transitions
+  sandbox.state.autoSchedule = false;
+  const locked = sandbox.syncAutoSchedule(new Date(2026, 10, 16, 20, 0), { force: false, announce: true });
+  assert.equal(locked.applied, false, 'Lock Time prevents auto clock from overriding mode');
+  assert.equal(sandbox.state.mode, 'golden_hour');
+
+  // 3. #btn-top-mode cycles ATMOSPHERE_MODE_ORDER & sets state.autoSchedule = false (Lock Time)
+  assert.ok(evSrc.includes('ATMOSPHERE_MODE_ORDER') && evSrc.includes('state.autoSchedule = false;'), '#btn-top-mode cycles 4 presets and locks time');
+  assert.ok(studyV2Src.includes('if (prevMode !== nextMode) _bakeStaticShadows();'), 'static shadow map re-bakes only on discrete preset transitions');
+});
+
+test('Milestone 5c (v2.10.3-beta): Character-Agnostic Weekly Schedule (both alice-only gates lifted, zero Alice bleed)', () => {
+  const { exports: app } = loadRealAppHelpers();
+  const mainSrc = fs.readFileSync(path.join(rootDir, 'src', 'main.js'), 'utf8');
+  const roomUiSrc = fs.readFileSync(path.join(rootDir, 'src', 'ui', 'roomAndStudioUI.js'), 'utf8');
+
+  // 1. Both hidden alice-only schedule gates lifted
+  assert.ok(!mainSrc.includes("state.autoSchedule && getActiveCharacterId() === 'alice'"), 'src/main.js alice-only autoSchedule gate lifted');
+  const applySchedStart = roomUiSrc.indexOf('export function applyScheduleItem(');
+  const applySchedEnd = roomUiSrc.indexOf('\nexport function syncAutoSchedule(');
+  const applySchedBody = roomUiSrc.slice(applySchedStart, applySchedEnd);
+  assert.ok(!applySchedBody.includes("=== 'alice'"), 'roomAndStudioUI.js applyScheduleItem no longer gates outfits to alice only');
+  assert.ok(applySchedBody.includes('resolveCharacterOutfits(prof)'), 'applyScheduleItem resolves active companion outfits[]');
+
+  // 2. Custom companion schedule resolves from own outfits[] and bioCard with zero Alice bleed
+  const customProf = {
+    id: 'custom_kai',
+    name: 'Kai',
+    customOutfitsInitialized: true,
+    outfits: [
+      { id: 'hoodie', short: 'Navy Hoodie', name: 'Navy Hoodie', prompt: 'navy hoodie', chromaKey: 'green', palette: ['#1e3a8a', '#60a5fa'] },
+      { id: 'linen', short: 'Linen Shirt', name: 'Linen Shirt', prompt: 'white linen shirt', chromaKey: 'green', palette: ['#f8fafc', '#94a3b8'] },
+    ],
+    bioCard: {
+      backstory: 'Architecture student from Bandung.',
+      studies_or_work: 'Urban design studio',
+      quirks_and_hobbies: 'sketching cafés and pour-over coffee',
+      current_life_arc: 'finishing a transit pavilion model',
+    },
+  };
+  const customSched = app.resolveCharacterSchedule(customProf);
+  const allCustomRows = [...customSched.evening, ...customSched.morning, ...customSched.weekend];
+  assert.ok(allCustomRows.length === 14, 'custom companion has full 14-slot 3-tab schedule');
+  for (const row of allCustomRows) {
+    assert.ok(['hoodie', 'linen'].includes(row.outfit), `custom slot uses only custom outfits (got ${row.outfit})`);
+    const combined = `${row.vibe} ${row.desc}`;
+    assert.ok(!/Red Turtleneck|Cream Cardigan|Denim Jacket|Green Sweater|Marlowe|Yogyakarta|\bAlice\b/i.test(combined), `no Alice canon bleed in custom schedule: ${combined}`);
+  }
+  const monCustom = app.getScheduleItemForDate(new Date(2026, 10, 16, 10, 0), customProf);
+  assert.equal(monCustom.mode, 'daylight');
+  assert.ok(monCustom.desc.includes('Urban design studio'), 'custom schedule reflects companion bioCard studies_or_work');
+
+  // 3. Canon Alice schedule remains preserved for id === 'alice'
+  const aliceItem = app.getScheduleItemForDate(new Date(2026, 10, 16, 10, 0), { id: 'alice', name: 'Alice' });
+  assert.equal(aliceItem.outfit, 'red');
+  assert.ok(aliceItem.vibe.includes('Red Turtleneck'), 'Alice retains canon curated schedule');
+});
+
+test('Milestone 5c (v2.10.3-beta): Photo Mode 1x/2x/3x bounded tiers, Lite 2x cap, canvas cleanup, server.mjs allowlist & module guardrails', () => {
+  // 1. Capture dimensions 1x (720x1280), 2x (1080x1920), 3x (1440x2560), Lite/Low-RAM 2x cap & out.width=out.height=0 cleanup
+  const postProcRaw = fs.readFileSync(path.join(rootDir, 'src', 'engine', 'postProcessing.js'), 'utf8');
+  const fnStart = postProcRaw.indexOf('export function capture916SelfieFromComposer(');
+  assert.ok(fnStart >= 0, 'capture916SelfieFromComposer exists');
+  const fnSrc = stripModuleSyntax(postProcRaw.slice(fnStart));
+
+  const runTierTest = (opts) => {
+    let drawnW = 0;
+    let drawnH = 0;
+    let finalOut = null;
+    const sandbox = {
+      window: { innerWidth: 390, innerHeight: 844 },
+      document: {
+        createElement: () => {
+          const c = {
+            width: 0,
+            height: 0,
+            getContext: () => ({
+              drawImage(_src, _sx, _sy, _sw, _sh, _dx, _dy, dw, dh) { drawnW = dw; drawnH = dh; },
+              createRadialGradient: () => ({ addColorStop() {} }),
+              fillRect() {},
+            }),
+            toDataURL: () => 'data:image/png;base64,TEST',
+          };
+          finalOut = c;
+          return c;
+        },
+      },
+    };
+    vm.runInNewContext(`${fnSrc}\nglobalThis.capture916SelfieFromComposer = capture916SelfieFromComposer;`, sandbox);
+    const r = {
+      domElement: { width: 780, height: 1688 },
+      _dpr: 1.5,
+      getPixelRatio() { return this._dpr; },
+      setPixelRatio(v) { this._dpr = v; },
+      setSize(_w, _h, updateStyle) { assert.equal(updateStyle, false, 'r.setSize must pass updateStyle=false'); },
+    };
+    const comp = { setSize() {}, render() {} };
+    const url = sandbox.capture916SelfieFromComposer({ renderer: r, composer: comp, scene: {}, camera: {}, ...opts });
+    return { url, drawnW, drawnH, finalOut };
+  };
+
+  const t1 = runTierTest({ qualityTier: 1 });
+  assert.deepEqual([t1.drawnW, t1.drawnH], [720, 1280], '1x tier outputs 720x1280');
+  assert.deepEqual([t1.finalOut.width, t1.finalOut.height], [0, 0], '1x releases out canvas in finally');
+
+  const t2 = runTierTest({ qualityTier: 2 });
+  assert.deepEqual([t2.drawnW, t2.drawnH], [1080, 1920], '2x tier outputs 1080x1920 HD');
+
+  const t3 = runTierTest({ qualityTier: 3, lowRamMode: false, graphicsQuality: 'ultra' });
+  assert.deepEqual([t3.drawnW, t3.drawnH], [1440, 2560], '3x tier outputs 1440x2560 QHD+');
+
+  const t3Lite = runTierTest({ qualityTier: 3, lowRamMode: true });
+  assert.deepEqual([t3Lite.drawnW, t3Lite.drawnH], [1080, 1920], 'lowRamMode caps 3x to 2x (1080x1920)');
+
+  const t3LitePreset = runTierTest({ qualityTier: 3, graphicsQuality: 'lite' });
+  assert.deepEqual([t3LitePreset.drawnW, t3LitePreset.drawnH], [1080, 1920], 'Lite graphicsQuality caps 3x to 2x (1080x1920)');
+
+  // 2. AndroidBridge.saveSelfiePng untouched & Photo Mode UI copy present
+  const mainActSrc = fs.readFileSync(path.join(rootDir, 'android', 'java', 'com', 'alicestudyroom', 'app', 'MainActivity.java'), 'utf8');
+  assert.ok(mainActSrc.includes('public void saveSelfiePng(String base64Png, String filename)'), 'AndroidBridge.saveSelfiePng remains untouched');
+  assert.ok(publicHtml.includes('9:16 PHOTO MODE') && publicHtml.includes('id="photo-tier-bar"') && publicHtml.includes('id="photo-framing-bar"'), 'Photo Mode UI & framing controls exist in index.html');
+
+  // 3. server.mjs ALLOWED_MODELS accepts current Gemini 4 & 3.x defaults
+  const serverSrc = fs.readFileSync(path.join(rootDir, 'server.mjs'), 'utf8');
+  for (const m of ['gemini-4-hydrogen', 'gemini-4-carbon', 'gemini-4-neon', 'gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite-image']) {
+    assert.ok(serverSrc.includes(`'${m}'`), `server.mjs ALLOWED_MODELS must include ${m}`);
+  }
+
+  // 4. Hard Milestone 5c module line-count guardrails
+  const countLines = (rel) => fs.readFileSync(path.join(rootDir, rel), 'utf8').trimEnd().split('\n').length;
+  assert.ok(countLines('src/ui/modalsAndChatUI.js') <= 1057, 'modalsAndChatUI.js untouched <= 1,057 lines');
+  assert.ok(countLines('src/scene/studyRoomArchitecture.js') <= 1053, 'studyRoomArchitecture.js untouched <= 1,053 lines');
+  assert.ok(countLines('src/ui/roomAndStudioUI.js') < 860, `roomAndStudioUI.js dropped < 860 lines (got ${countLines('src/ui/roomAndStudioUI.js')})`);
+  assert.ok(countLines('public/index.html') < 820, `public/index.html < 820 lines (got ${countLines('public/index.html')})`);
+});
+
 
 
 

@@ -23,6 +23,18 @@ import {
   applyVisionDescribeToProfile,
   matchPortraitFilenameToKey,
 } from './outfitProfiles.js';
+import {
+  ATMOSPHERE_MODE_ORDER,
+  LEGACY_MODE_ALIASES,
+  normalizeAtmosphereMode,
+  normalizeScheduleSlotId,
+  resolveAtmosphereModeForDate,
+  ALICE_CANON_SCHEDULE_DATA,
+  setActiveScheduleProfileGetter,
+  resolveCharacterSchedule,
+  getCurrentScheduleSlot,
+  getCharacterScheduleItemForDate,
+} from './scheduleResolver.js';
 
 export {
   MAX_CHARACTER_OUTFITS,
@@ -464,70 +476,51 @@ export function sanitizeExpressionPromptForCustomRef(rawPrompt = '') {
 // OUTFIT_META & per-character outfit helpers live in ./outfitProfiles.js
 
 export const MODE_META = {
-  evening: {
-    icon: '🌙',
-    title: 'Evening Decompress',
-    shortSub: 'Evening • Guide & Companions',
-    chatStatus: 'Evening Decompress • Online',
-    greeting: "Hey! Evening decompress vibes at my desk. Tap around the room, switch my moods below, or upload a Face Reference photo in Character to lock my exact look!",
-  },
-  morning: {
+  daylight: {
     icon: '☀️',
-    title: 'Weekday Morning',
-    shortSub: 'Morning • Guide & Companions',
-    chatStatus: 'Weekday Morning • Energized',
-    greeting: "Good morning! ☀️ Bright daylight and steady pacing today—let's tackle just one realistic step at a time!",
+    title: 'Daylight Focus',
+    shortSub: 'Daylight • Guide & Companions',
+    chatStatus: 'Daylight Focus • Energized',
+    greeting: "Good day! ☀️ Crisp daylight and steady pacing at the desk—let's tackle just one realistic step at a time!",
   },
-  weekend: {
-    icon: '🌤️',
-    title: 'Weekend Leisure',
-    shortSub: 'Weekend • Guide & Companions',
-    chatStatus: 'Weekend Leisure • Relaxed',
-    greeting: "Happy weekend! 🌤️ Golden afternoon light, zero alarms, and cozy downtime. Want to relax or snap a 9:16 selfie?",
+  golden_hour: {
+    icon: '🌅',
+    title: 'Golden Hour',
+    shortSub: 'Golden Hour • Guide & Companions',
+    chatStatus: 'Golden Hour • Warm Glow',
+    greeting: "Golden hour light across the desk! 🌅 Warm amber glow, fairy lights on, and unhurried focus—want to chat or snap a 9:16 photo?",
+  },
+  blue_hour: {
+    icon: '🌆',
+    title: 'Blue Hour Twilight',
+    shortSub: 'Blue Hour • Guide & Companions',
+    chatStatus: 'Blue Hour • Twilight',
+    greeting: "Cobalt twilight outside the window! 🌆 Desk lamp and fairy lights are glowing—let's settle in calmly.",
+  },
+  night: {
+    icon: '🌙',
+    title: 'Cozy Night',
+    shortSub: 'Night • Guide & Companions',
+    chatStatus: 'Cozy Night • Online',
+    greeting: "Hey! Cozy late-night vibes at the desk. Tap around the room, switch moods below, or customize your companion in Character!",
   },
 };
 
-export const SCHEDULE_DATA = {
-  evening: [
-    { day: 'Monday Evening', dayIdx: 1, vibe: 'Bedroom Desk • Red Turtleneck', desc: 'Day one conquered—closing notes early and unwinding calmly.', outfit: 'red', expr: 'thinking', mode: 'evening' },
-    { day: 'Tuesday Evening', dayIdx: 2, vibe: 'Dorm Study Nook • Cream Cardigan', desc: 'Cupping a warm ceramic mug under fairy lights after study.', outfit: 'cream', expr: 'cozy', mode: 'evening' },
-    { day: 'Wednesday Evening', dayIdx: 3, vibe: 'Cozy Desk Break • Green Sweater', desc: 'Mid-week breather! Small treats and soft lo-fi music.', outfit: 'green', expr: 'happy', mode: 'evening' },
-    { day: 'Thursday Evening', dayIdx: 4, vibe: 'Study Wrap-Up • Red Turtleneck', desc: 'Wrapping up the heavy academic push before the weekend.', outfit: 'red', expr: 'warm', mode: 'evening' },
-    { day: 'Friday Evening', dayIdx: 5, vibe: 'Weekend Kickoff • Cream Cardigan', desc: 'Unplugging from campus stress and celebrating Friday night.', outfit: 'cream', expr: 'excited', mode: 'evening' },
-    { day: 'Saturday Evening', dayIdx: 6, vibe: 'Night Downtime • Denim Jacket', desc: 'Casual evening outing or relaxing without any deadlines.', outfit: 'denim', expr: 'happy', mode: 'evening' },
-    { day: 'Sunday Evening', dayIdx: 0, vibe: 'Mental Reset • Cream Cardigan', desc: 'Herbal tea, tidy notebook, and clean-slate prep for Monday.', outfit: 'cream', expr: 'cozy', mode: 'evening' },
-  ],
-  morning: [
-    { day: 'Monday Morning', dayIdx: 1, vibe: 'Lecture Prep • Red Turtleneck', desc: 'Kickoff coffee, peace sign energy, and setting calm goals.', outfit: 'red', expr: 'happy', mode: 'morning' },
-    { day: 'Tuesday Morning', dayIdx: 2, vibe: 'Campus Courtyard • Denim Jacket', desc: 'Steady day-two momentum between sunlit morning lectures.', outfit: 'denim', expr: 'warm', mode: 'morning' },
-    { day: 'Wednesday Morning', dayIdx: 3, vibe: 'Library Atrium • Green Sweater', desc: 'Mid-week focus with crisp highlighted notes.', outfit: 'green', expr: 'thinking', mode: 'morning' },
-    { day: 'Thursday Morning', dayIdx: 4, vibe: 'Seminar Room • Green Sweater', desc: 'Final heavy coursework push—one calm block at a time.', outfit: 'green', expr: 'warm', mode: 'morning' },
-    { day: 'Friday Morning', dayIdx: 5, vibe: 'TGIF Walk • Denim Jacket', desc: 'Finishing strong and smiling into the weekend!', outfit: 'denim', expr: 'excited', mode: 'morning' },
-  ],
-  weekend: [
-    { day: 'Saturday Morning', dayIdx: 6, vibe: 'Slow Living • Cream Cardigan', desc: 'Sunlit leisure reading, hobbies, and unhurried morning coffee.', outfit: 'cream', expr: 'happy', mode: 'weekend' },
-    { day: 'Sunday Morning', dayIdx: 0, vibe: 'Window Nook • Cream Cardigan', desc: 'Pressure-free recharge, warm tea, and zero alarms.', outfit: 'cream', expr: 'cozy', mode: 'weekend' },
-  ],
+export const SCHEDULE_DATA = ALICE_CANON_SCHEDULE_DATA;
+
+export {
+  ATMOSPHERE_MODE_ORDER,
+  LEGACY_MODE_ALIASES,
+  normalizeAtmosphereMode,
+  normalizeScheduleSlotId,
+  resolveAtmosphereModeForDate,
+  setActiveScheduleProfileGetter,
+  resolveCharacterSchedule,
+  getCurrentScheduleSlot,
 };
 
-export function getCurrentScheduleSlot(now = new Date()) {
-  const dayIdx = now.getDay(); // 0=Sun..6=Sat
-  const hour = now.getHours();
-  const tab = (hour >= 17 || hour < 5)
-    ? 'evening'
-    : (dayIdx === 0 || dayIdx === 6 ? 'weekend' : 'morning');
-  return { tab, dayIdx };
-}
-
-export function getScheduleItemForDate(now = new Date()) {
-  const slot = getCurrentScheduleSlot(now);
-  const list = SCHEDULE_DATA[slot.tab] || [];
-  const item = list.find((it) => it.dayIdx === slot.dayIdx) || list[0] || SCHEDULE_DATA.evening[0];
-  return {
-    ...item,
-    tab: slot.tab,
-    slotId: `${slot.tab}:${item.dayIdx}`,
-  };
+export function getScheduleItemForDate(now = new Date(), profile = null) {
+  return getCharacterScheduleItemForDate(now, profile);
 }
 
 export function formatClockDisplay(now = new Date()) {
