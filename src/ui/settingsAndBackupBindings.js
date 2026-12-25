@@ -3,6 +3,7 @@
 // ============================================================================
 import {
   MODE_META,
+  normalizeAtmosphereMode,
   PERSONALITY_ARCHETYPES,
   getScheduleItemForDate,
 } from '../character/aliceCatalog.js';
@@ -539,7 +540,7 @@ export function bindSettingsAndBackupEvents() {
         if (chatMessagesEl) chatMessagesEl.innerHTML = '';
         const prof = getActiveCharacterProfile();
         const greeting = prof.id === 'alice'
-          ? MODE_META[state.mode].greeting
+          ? (MODE_META[normalizeAtmosphereMode(state.mode, 'night')]?.greeting || MODE_META.night.greeting)
           : `Fresh chat ready! Hi again, I'm ${prof.name}.`;
         appendChatMessage('model', greeting, mapExprForMode('warm'));
         scrollChatToBottom();
@@ -588,7 +589,7 @@ export function bindSettingsAndBackupEvents() {
     if (state.autoSchedule) {
       syncAutoSchedule(new Date(), { force: true, announce: true });
     } else {
-      showToast('🕒 Auto-schedule paused (manual mode)');
+      showToast('🔒 Lock Time active (auto-clock paused)');
     }
   });
   document.getElementById('btn-sync-schedule-now')?.addEventListener('click', () => {

@@ -27,7 +27,7 @@ export function createInitialAtmosphereState() {
       dustOp: 0.16,
     },
     targetAtm: {
-      mode: 'evening',
+      mode: 'night',
       lampTarget: 1.0,
       fairyTarget: 1.0,
       radioTarget: 0.0,

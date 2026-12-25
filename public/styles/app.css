@@ -825,6 +825,134 @@ a:focus-visible,
   cursor: pointer;
 }
 
+/* Milestone 5c: Auto Real Clock / Lock Time pill & Photo Mode 1x/2x/3x + Framing controls */
+.clock-mode-pill {
+  background: rgba(251, 191, 36, 0.14);
+  border-color: rgba(251, 191, 36, 0.38);
+  color: #fde68a;
+  white-space: nowrap;
+}
+.clock-mode-pill.active {
+  background: rgba(16, 185, 129, 0.22);
+  border-color: rgba(52, 211, 153, 0.50);
+  color: #a7f3d0;
+}
+
+.photo-mode-top-bar {
+  position: absolute;
+  top: 12px;
+  left: 10px;
+  right: 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+.photo-pill-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 6px;
+  border-radius: 9999px;
+  background: rgba(0, 0, 0, 0.56);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+.photo-tier-btn {
+  padding: 2px 8px;
+  border-radius: 9999px;
+  font-size: 11px;
+  font-weight: 700;
+  color: rgba(254, 243, 199, 0.85);
+  border: 1px solid transparent;
+  background: transparent;
+}
+.photo-tier-btn.active {
+  background: rgba(244, 63, 94, 0.42);
+  border-color: rgba(253, 164, 175, 0.65);
+  color: #ffffff;
+}
+.photo-tier-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.photo-tier-note {
+  font-size: 10px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: rgba(253, 230, 138, 0.85);
+  padding: 0 4px 0 2px;
+  white-space: nowrap;
+}
+
+.photo-mode-bottom-bar {
+  position: absolute;
+  bottom: 12px;
+  left: 8px;
+  right: 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+.photo-framing-strip {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  overflow-x: auto;
+  padding: 3px 6px;
+  border-radius: 9999px;
+  background: rgba(0, 0, 0, 0.54);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+}
+.photo-frame-btn {
+  padding: 3px 8px;
+  border-radius: 9999px;
+  font-size: 11px;
+  font-weight: 600;
+  color: rgba(254, 243, 199, 0.82);
+  border: 1px solid transparent;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.photo-frame-btn.active {
+  background: rgba(251, 191, 36, 0.28);
+  border-color: rgba(252, 211, 77, 0.55);
+  color: #fffbeb;
+}
+.photo-bar-sep {
+  width: 1px;
+  height: 14px;
+  background: rgba(255, 255, 255, 0.2);
+  flex-shrink: 0;
+  margin: 0 2px;
+}
+.photo-nudge-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 9999px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #fffbeb;
+  background: rgba(255, 255, 255, 0.10);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+body.landscape-mobile .photo-mode-top-bar {
+  top: 6px;
+  gap: 3px;
+}
+body.landscape-mobile .photo-mode-bottom-bar {
+  bottom: 6px;
+  gap: 3px;
+}
+
 /* Respect user reduced-motion preferences */
 @media (prefers-reduced-motion: reduce) {
   .ring-spin,

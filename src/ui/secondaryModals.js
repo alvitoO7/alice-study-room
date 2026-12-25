@@ -7,15 +7,15 @@
 
 export function buildSecondaryModalsMarkup() {
   return `
-  <!-- SELFIE PREVIEW MODAL (Tap Download OR Long-Press to Save to Photos!) -->
+  <!-- PHOTO MODE PREVIEW MODAL (Tap Download OR Long-Press to Save to Photos!) -->
   <div id="selfie-preview-modal" role="dialog" aria-modal="true" aria-labelledby="selfie-preview-title" class="fixed inset-0 z-[60] hidden items-center justify-center p-4 bg-black/80 backdrop-blur-md">
     <div class="glass-surface rounded-3xl p-4 w-full max-w-xs flex flex-col items-center gap-3 border border-amber-200/20">
       <div class="w-full flex items-center justify-between">
-        <span id="selfie-preview-title" class="text-xs font-semibold text-amber-50">📸 9:16 Selfie Captured</span>
-        <button id="btn-close-selfie-preview" type="button" aria-label="Close selfie preview" class="tap-btn w-7 h-7 rounded-full bg-white/10 text-xs text-white flex items-center justify-center">✕</button>
+        <span id="selfie-preview-title" class="text-xs font-semibold text-amber-50">📸 9:16 Photo Captured</span>
+        <button id="btn-close-selfie-preview" type="button" aria-label="Close photo preview" class="tap-btn w-7 h-7 rounded-full bg-white/10 text-xs text-white flex items-center justify-center">✕</button>
       </div>
       <div class="w-full max-h-[60dvh] rounded-2xl overflow-hidden border border-white/20 bg-black flex items-center justify-center">
-        <img id="selfie-preview-img" src="" alt="Alice 9:16 Selfie" class="w-full h-auto max-h-[60dvh] object-contain select-auto" style="-webkit-touch-callout: default;" />
+        <img id="selfie-preview-img" src="" alt="9:16 Photo Mode Capture" class="w-full h-auto max-h-[60dvh] object-contain select-auto" style="-webkit-touch-callout: default;" />
       </div>
       <p class="text-xs text-amber-100/75 text-center leading-snug">
         Tap <strong>Download PNG</strong> below, or <strong>long-press the photo</strong> to save straight to your Camera Roll.
@@ -24,17 +24,17 @@ export function buildSecondaryModalsMarkup() {
       <div class="w-full grid grid-cols-3 gap-1.5">
         <button id="btn-retake-selfie" type="button" class="tap-btn py-2.5 rounded-xl bg-white/10 text-xs font-semibold text-amber-50">Retake</button>
         <button id="btn-preview-clean-frame" type="button" class="tap-btn py-2.5 rounded-xl bg-white/10 text-xs font-semibold text-amber-100">✨ Clean Frame</button>
-        <a id="btn-download-selfie" href="#" download="alice-selfie-9x16.png" class="tap-btn py-2.5 rounded-xl bg-gradient-to-r from-rose-600 to-rose-500 text-xs font-semibold text-white text-center">Download PNG</a>
+        <a id="btn-download-selfie" href="#" download="companion-photo-9x16.png" class="tap-btn py-2.5 rounded-xl bg-gradient-to-r from-rose-600 to-rose-500 text-xs font-semibold text-white text-center">Download PNG</a>
       </div>
     </div>
   </div>
 
-  <!-- 3-PART WEEKLY SCHEDULE MODAL -->
+  <!-- CHARACTER-AGNOSTIC WEEKLY SCHEDULE MODAL -->
   <div id="schedule-modal" role="dialog" aria-modal="true" aria-labelledby="schedule-modal-title" class="fixed inset-0 z-[55] hidden items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
     <div class="glass-surface rounded-3xl w-full max-w-md max-h-[82dvh] flex flex-col overflow-hidden border border-amber-200/20">
       <div class="px-4 py-3.5 border-b border-white/10 flex items-center justify-between">
         <div>
-          <h2 id="schedule-modal-title" class="text-sm font-semibold text-amber-50 flex items-center gap-1.5">📓 Alice's 3-Part Schedule</h2>
+          <h2 id="schedule-modal-title" class="text-sm font-semibold text-amber-50 flex items-center gap-1.5">📓 Alice's Weekly Schedule</h2>
           <p id="schedule-clock-meta" class="text-xs text-amber-100/65 mt-0.5">Live clock • Tap any day to apply its vibe</p>
         </div>
         <button id="btn-close-schedule" type="button" aria-label="Close weekly schedule" class="tap-btn w-8 h-8 rounded-full bg-white/10 text-xs text-white flex items-center justify-center">✕</button>
@@ -44,8 +44,8 @@ export function buildSecondaryModalsMarkup() {
         <div class="flex items-center gap-1.5">
           <button id="btn-toggle-autoschedule" type="button" role="switch" aria-checked="true" class="tap-btn flex-1 min-w-0 px-3 py-2 rounded-2xl border border-white/15 bg-white/[0.04] flex items-center justify-between gap-2 text-left">
             <div class="min-w-0">
-              <div class="text-xs font-semibold text-amber-50">🕒 Auto-Follow Clock</div>
-              <div class="text-xs text-amber-100/60 leading-snug">Updates outfit, mood &amp; lights at 05:00 &amp; 17:00</div>
+              <div class="text-xs font-semibold text-amber-50">🕒 Auto Real Clock</div>
+              <div class="text-xs text-amber-100/60 leading-snug">Syncs Daylight / Golden / Blue Hour / Night &amp; outfits</div>
             </div>
             <span id="autoschedule-toggle-track" class="toggle-track on shrink-0" aria-hidden="true"><span class="toggle-thumb"></span></span>
           </button>
@@ -56,7 +56,7 @@ export function buildSecondaryModalsMarkup() {
       <div class="px-4 pt-2.5 flex gap-1.5" role="tablist" aria-label="Schedule period">
         <button type="button" role="tab" aria-selected="true" data-sched-tab="evening" class="sched-tab tap-btn active flex-1 py-2 rounded-xl text-xs font-semibold border border-white/10">🌙 Evenings</button>
         <button type="button" role="tab" aria-selected="false" data-sched-tab="morning" class="sched-tab tap-btn flex-1 py-2 rounded-xl text-xs font-semibold border border-white/10 text-amber-100/75">☀️ Weekdays</button>
-        <button type="button" role="tab" aria-selected="false" data-sched-tab="weekend" class="sched-tab tap-btn flex-1 py-2 rounded-xl text-xs font-semibold border border-white/10 text-amber-100/75">🌤️ Weekends</button>
+        <button type="button" role="tab" aria-selected="false" data-sched-tab="weekend" class="sched-tab tap-btn flex-1 py-2 rounded-xl text-xs font-semibold border border-white/10 text-amber-100/75">🌅 Weekends</button>
       </div>
 
       <div id="schedule-content" class="p-4 overflow-y-auto custom-scroll space-y-2 text-xs"></div>

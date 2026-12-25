@@ -3,14 +3,23 @@
 // (Leaf UI overlay module — imports zero sibling UI modules)
 // ============================================================================
 import * as THREE from 'three';
-import { EXPRESSION_MAP, formatChatRichText } from '../character/aliceCatalog.js';
+import {
+  EXPRESSION_MAP,
+  formatChatRichText,
+  formatClockDisplay,
+  getCurrentScheduleSlot,
+  getScheduleItemForDate,
+} from '../character/aliceCatalog.js';
 import {
   state,
+  appHooks,
+  getActiveCharacterProfile,
   isSideBySideLandscape,
   isCompactLandscape,
   getLandscapeSheetWidthPx,
 } from '../character/statePersistence.js';
 import { getSceneHandles } from '../scene/studyRoomV2.js';
+import { mountSecondaryModals } from './secondaryModals.js';
 
 const _overlayHeadVec = new THREE.Vector3();
 const _overlayMidVec = new THREE.Vector3();
@@ -113,4 +122,92 @@ export function armModalGhostClickGuard(ms = 450) {
 
 export function isModalGhostClickBlocked(nowMs = performance.now()) {
   return nowMs < (Number(state.modalGhostGuardUntil) || 0);
+}
+
+export function closeStudyPropPreviewModal() {
+  state.uiCooldownUntil = performance.now() + 350;
+  const modal = document.getElementById('study-prop-modal');
+  if (!modal) return;
+  modal.classList.add('hidden');
+  modal.classList.remove('flex');
+}
+
+export function openStudyPropPreviewModal(propId = 'laptop', { guardMs = 450 } = {}) {
+  mountSecondaryModals();
+  armModalGhostClickGuard(guardMs);
+  const modal = document.getElementById('study-prop-modal');
+  const titleEl = document.getElementById('study-prop-title');
+  const subEl = document.getElementById('study-prop-subtitle');
+  const bodyEl = document.getElementById('study-prop-body');
+  if (!modal || !bodyEl) return;
+
+  const isNotebook = propId === 'notebook';
+  const prof = getActiveCharacterProfile();
+  const name = prof?.name || 'Alice';
+  const now = new Date();
+  const fmt = formatClockDisplay(now);
+  const item = getScheduleItemForDate(now, prof);
+
+  if (titleEl) titleEl.textContent = isNotebook ? '📓 Schedule & Study Log' : '💻 Study Desk Preview';
+  if (subEl) {
+    subEl.textContent = isNotebook
+      ? `${fmt.dateText} • ${fmt.time12}`
+      : `Focus companion hook for ${name}`;
+  }
+
+  bodyEl.innerHTML = isNotebook
+    ? `
+      <div class="rounded-2xl border border-amber-300/25 bg-white/[0.04] p-3 space-y-1.5">
+        <div class="font-semibold text-amber-50">Current Study Slot: ${item.day}</div>
+        <div class="text-rose-200/90 font-medium">${item.vibe}</div>
+        <p class="text-amber-100/75 leading-snug">${item.desc}</p>
+      </div>
+      <div class="rounded-2xl border border-white/10 bg-black/20 p-3 space-y-1">
+        <div class="font-semibold text-amber-50">Saved Memories &amp; Study Notes</div>
+        <div class="text-amber-100/70">${state.memories.length} saved long-term memories for ${name}. Full VAD Mood Log &amp; Check-Ins arrive in Milestone 6.</div>
+      </div>
+      <div class="grid grid-cols-2 gap-2 pt-1">
+        <button id="btn-prop-open-schedule" type="button" class="tap-btn py-2 px-3 rounded-xl bg-rose-500/30 border border-rose-300/45 font-semibold text-white">📓 Weekly Schedule</button>
+        <button id="btn-prop-open-memory" type="button" class="tap-btn py-2 px-3 rounded-xl bg-white/[0.08] border border-white/15 font-semibold text-amber-50">🧠 Memory &amp; Notes</button>
+      </div>
+    `
+    : `
+      <div class="rounded-2xl border border-rose-300/25 bg-rose-500/[0.06] p-3 space-y-1.5">
+        <div class="font-semibold text-amber-50">🍅 Pomodoro &amp; Study Notes (Milestone 6 Ready)</div>
+        <p class="text-amber-100/80 leading-snug">Double-tapping the 3D laptop is wired as your quick Study Desk launcher for offline Pomodoro sprints, break reminders, and live desk notes with ${name}.</p>
+      </div>
+      <div class="grid grid-cols-2 gap-2 pt-1">
+        <button id="btn-prop-start-study-chat" type="button" class="tap-btn py-2 px-3 rounded-xl bg-rose-500/30 border border-rose-300/45 font-semibold text-white">💬 Study in Chat</button>
+        <button id="btn-prop-open-schedule" type="button" class="tap-btn py-2 px-3 rounded-xl bg-white/[0.08] border border-white/15 font-semibold text-amber-50">📓 Weekly Schedule</button>
+      </div>
+    `;
+
+  bodyEl.querySelector('#btn-prop-open-schedule')?.addEventListener('click', (e) => {
+    if (isModalGhostClickBlocked()) {
+      e.preventDefault();
+      return;
+    }
+    closeStudyPropPreviewModal();
+    appHooks.openScheduleModal?.(getCurrentScheduleSlot().tab);
+  });
+  bodyEl.querySelector('#btn-prop-open-memory')?.addEventListener('click', (e) => {
+    if (isModalGhostClickBlocked()) {
+      e.preventDefault();
+      return;
+    }
+    closeStudyPropPreviewModal();
+    appHooks.openSettingsModal?.('memory');
+  });
+  bodyEl.querySelector('#btn-prop-start-study-chat')?.addEventListener('click', (e) => {
+    if (isModalGhostClickBlocked()) {
+      e.preventDefault();
+      return;
+    }
+    closeStudyPropPreviewModal();
+    if (state.activeSheet !== 'chat') appHooks.setActiveSheet?.('chat');
+    document.getElementById('chat-input')?.focus?.();
+  });
+
+  modal.classList.remove('hidden');
+  modal.classList.add('flex');
 }

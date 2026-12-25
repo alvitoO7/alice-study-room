@@ -52,15 +52,17 @@ import {
   cycleRainMode,
   toggleTelemetryHud,
   setActiveSheet,
-  enterSelfieMode,
-  exitSelfieMode,
-  capture916Selfie,
   openSettingsModal,
   closeSettingsModal,
   closeStudyPropPreviewModal,
   showToast,
   armModalGhostClickGuard,
 } from './roomAndStudioUI.js';
+import {
+  enterSelfieMode,
+  exitSelfieMode,
+  capture916Selfie,
+} from './photoModeUI.js';
 import {
   chatInput,
   applyChatExpandedUI,

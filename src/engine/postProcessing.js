@@ -515,17 +515,29 @@ export function capture916SelfieFromComposer({
   camera: cam,
   syncDirectOutput = null,
   lowRamMode = false,
+  graphicsQuality = 'auto',
+  isMobile = false,
+  qualityTier = 2,
   width = (typeof window !== 'undefined' ? window.innerWidth : 1080),
   height = (typeof window !== 'undefined' ? window.innerHeight : 1920),
 }) {
   const w = Math.max(1, width);
   const h = Math.max(1, height);
+  const isLiteCap = Boolean(lowRamMode || graphicsQuality === 'lite');
+  const rawTier = Number(qualityTier);
+  const clampedTier = rawTier === 1 ? 1 : (rawTier === 3 ? (isLiteCap ? 2 : 3) : 2);
+  const outW = clampedTier === 1 ? 720 : (clampedTier === 3 ? 1440 : 1080);
+  const outH = clampedTier === 1 ? 1280 : (clampedTier === 3 ? 2560 : 1920);
+
   const prevDpr = typeof r.getPixelRatio === 'function' ? r.getPixelRatio() : 1.0;
-  const safeAreaCap = Math.sqrt(3_200_000 / Math.max(1, w * h));
-  const captureDpr = lowRamMode
-    ? prevDpr
-    : Math.max(prevDpr, Math.min(2.0, 1.75, safeAreaCap));
+  const maxCapturePixels = isMobile ? 3_200_000 : 5_500_000;
+  const safeAreaCap = Math.sqrt(maxCapturePixels / Math.max(1, w * h));
+  const tierDprCap = clampedTier === 1 ? 1.25 : (clampedTier === 3 ? (isMobile ? 2.0 : 2.5) : 1.75);
+  const captureDpr = isLiteCap
+    ? Math.min(prevDpr, safeAreaCap)
+    : Math.max(prevDpr, Math.min(tierDprCap, safeAreaCap));
   const didResize = Math.abs(captureDpr - prevDpr) > 0.05;
+  let out = null;
 
   try {
     if (didResize) {
@@ -558,20 +570,31 @@ export function capture916SelfieFromComposer({
       cy = Math.round((srcH - ch) / 2);
     }
 
-    const out = document.createElement('canvas');
-    out.width = 1080;
-    out.height = 1920;
+    out = document.createElement('canvas');
+    out.width = outW;
+    out.height = outH;
     const ctx = out.getContext('2d');
-    ctx.drawImage(src, cx, cy, cw, ch, 0, 0, 1080, 1920);
+    ctx.drawImage(src, cx, cy, cw, ch, 0, 0, outW, outH);
 
-    const vig = ctx.createRadialGradient(540, 960, 420, 540, 960, 1180);
+    const vig = ctx.createRadialGradient(
+      outW * 0.5,
+      outH * 0.5,
+      outW * 0.39,
+      outW * 0.5,
+      outH * 0.5,
+      outH * 0.615,
+    );
     vig.addColorStop(0, 'rgba(0,0,0,0)');
     vig.addColorStop(1, 'rgba(12,6,10,0.22)');
     ctx.fillStyle = vig;
-    ctx.fillRect(0, 0, 1080, 1920);
+    ctx.fillRect(0, 0, outW, outH);
 
     return out.toDataURL('image/png');
   } finally {
+    if (out) {
+      out.width = 0;
+      out.height = 0;
+    }
     if (didResize) {
       r.setPixelRatio(prevDpr);
       r.setSize(w, h, false);
