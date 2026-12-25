@@ -25,6 +25,7 @@ import {
   detectAndUnpackPortraitContainer,
   bytesToBase64,
   base64ToBytes,
+  bytesToDataUrl,
 } from './portraitPackZip.js';
 import {
   saveCharacterBasePhotoToDB,
@@ -32,7 +33,12 @@ import {
   saveCharacterPortraitToDB,
   loadCharacterPortraitsFromDB,
 } from './portraitStore.js';
-import { processPortraitCutout } from './portraitPipeline.js';
+import {
+  DEFAULT_REFERENCE_DATA_URL,
+  PREBUILT_RED_PORTRAITS,
+  PREBUILT_OUTFIT_PORTRAITS,
+  processPortraitCutout,
+} from './portraitPipeline.js';
 import {
   state,
   appHooks,
@@ -68,10 +74,6 @@ function dataUrlToBytesAndMime(dataUrl, fallbackMime = 'image/webp') {
   const mimeMatch = header.match(/data:([^;]+)/i);
   const mime = mimeMatch ? mimeMatch[1].toLowerCase() : fallbackMime;
   return { bytes: base64ToBytes(str.slice(comma + 1)), mime };
-}
-
-function bytesToDataUrl(bytes, mime = 'image/webp') {
-  return `data:${mime};base64,${bytesToBase64(bytes)}`;
 }
 
 function imageExtFromMime(mime) {
@@ -215,15 +217,39 @@ function sanitizeProfileForBundleExport(profile, charId) {
   return out;
 }
 
+async function resolveBundleAssetToBytesAndMime(src, fallbackMime = 'image/webp', fetchImpl = globalThis.fetch) {
+  const s = String(src || '').trim();
+  if (!s) return { bytes: new Uint8Array(0), mime: fallbackMime };
+  if (s.startsWith('data:')) {
+    return dataUrlToBytesAndMime(s, fallbackMime);
+  }
+  if (typeof fetchImpl !== 'function') {
+    return { bytes: new Uint8Array(0), mime: fallbackMime };
+  }
+  try {
+    const res = await fetchImpl(s);
+    if (!res?.ok) return { bytes: new Uint8Array(0), mime: fallbackMime };
+    const buf = await res.arrayBuffer();
+    const bytes = new Uint8Array(buf);
+    const contentType = String(res.headers?.get?.('content-type') || '').split(';')[0].trim().toLowerCase();
+    const mime = contentType || imageMimeFromPath(s) || fallbackMime;
+    return { bytes, mime };
+  } catch (_) {
+    return { bytes: new Uint8Array(0), mime: fallbackMime };
+  }
+}
+
 export async function buildCharacterBundleZip({
   characterId = getActiveCharacterId(),
   includeMemories = false,
-  appVersion = '2.10.2-beta',
+  appVersion = '2.10.2-beta.2',
   profileOverride = null,
   memoriesOverride = null,
   referenceDataUrlOverride = undefined,
   portraitsOverride = null,
   voicesOverride = null,
+  includePrebuiltAlice = true,
+  fetchImpl = globalThis.fetch,
 } = {}) {
   const charId = String(characterId || getActiveCharacterId() || 'alice');
   const charRec = state.characters?.[charId] || null;
@@ -233,36 +259,42 @@ export async function buildCharacterBundleZip({
 
   const entries = [];
 
-  // 1. Reference photo
-  let referenceDataUrl = referenceDataUrlOverride;
-  if (referenceDataUrl === undefined) {
+  // 1. Reference photo (custom base photo first, falling back to built-in Alice default reference)
+  let referenceSource = referenceDataUrlOverride;
+  if (referenceSource === undefined) {
     const dbBase = await loadCharacterBasePhotoFromDB(charId).catch(() => null);
-    referenceDataUrl = dbBase?.dataUrl
+    referenceSource = dbBase?.dataUrl
       || (charId === getActiveCharacterId() && !state.referencePhoto?.isDefault ? state.referencePhoto?.dataUrl : null)
+      || (charId === 'alice' && includePrebuiltAlice ? (state.referencePhoto?.dataUrl || DEFAULT_REFERENCE_DATA_URL) : null)
       || null;
   }
   let referencePath = null;
-  if (referenceDataUrl && String(referenceDataUrl).startsWith('data:')) {
-    const { bytes, mime } = dataUrlToBytesAndMime(referenceDataUrl, 'image/webp');
+  if (referenceSource) {
+    const { bytes, mime } = await resolveBundleAssetToBytesAndMime(referenceSource, 'image/jpeg', fetchImpl);
     if (bytes.length > 0) {
       referencePath = `reference.${imageExtFromMime(mime)}`;
       entries.push({ name: referencePath, data: bytes });
     }
   }
 
-  // 2. Generated portraits across all outfits
+  // 2. Generated portraits across all outfits (IndexedDB overrides take precedence over built-in Alice prebuilts)
   const dbPortraits = Array.isArray(portraitsOverride)
     ? portraitsOverride
     : await loadCharacterPortraitsFromDB(charId).catch(() => []);
   const portraitMeta = [];
+  const seenPortraitSlots = new Set();
   const seenPortraitPaths = new Set();
+
   for (let i = 0; i < (dbPortraits || []).length; i++) {
     const rec = dbPortraits[i];
     if (!rec?.dataUrl || !rec.outfit || !rec.exprKey) continue;
-    const { bytes, mime } = dataUrlToBytesAndMime(rec.dataUrl, 'image/webp');
+    const slotKey = `${rec.outfit}::${rec.exprKey}`;
+    if (seenPortraitSlots.has(slotKey)) continue;
+    const { bytes, mime } = await resolveBundleAssetToBytesAndMime(rec.dataUrl, 'image/webp', fetchImpl);
     if (bytes.length === 0) continue;
     const path = `portraits/${rec.outfit}/${rec.exprKey}.${imageExtFromMime(mime)}`;
     if (seenPortraitPaths.has(path)) continue;
+    seenPortraitSlots.add(slotKey);
     seenPortraitPaths.add(path);
     entries.push({ name: path, data: bytes });
     portraitMeta.push({
@@ -273,6 +305,50 @@ export async function buildCharacterBundleZip({
       aspect: Number.isFinite(Number(rec.aspect)) ? Number(rec.aspect) : 1.0,
     });
   }
+
+  if (charId === 'alice' && includePrebuiltAlice && !Array.isArray(portraitsOverride)) {
+    const prebuiltByOutfit = {
+      red: PREBUILT_RED_PORTRAITS || {},
+      cream: PREBUILT_OUTFIT_PORTRAITS?.cream || {},
+      denim: PREBUILT_OUTFIT_PORTRAITS?.denim || {},
+      green: PREBUILT_OUTFIT_PORTRAITS?.green || {},
+    };
+    const tasks = [];
+    for (const [outfitKey, exprMap] of Object.entries(prebuiltByOutfit)) {
+      const chromaHint = outfitKey === 'green' ? 'magenta' : 'green';
+      for (const [exprKey, src] of Object.entries(exprMap)) {
+        const slotKey = `${outfitKey}::${exprKey}`;
+        if (!src || seenPortraitSlots.has(slotKey)) continue;
+        seenPortraitSlots.add(slotKey);
+        tasks.push({ outfitKey, exprKey, src, chromaHint });
+      }
+    }
+    const BATCH_SIZE = 16;
+    for (let i = 0; i < tasks.length; i += BATCH_SIZE) {
+      const batch = tasks.slice(i, i + BATCH_SIZE);
+      const resolved = await Promise.all(
+        batch.map(async (t) => ({
+          ...t,
+          ...(await resolveBundleAssetToBytesAndMime(t.src, 'image/webp', fetchImpl)),
+        })),
+      );
+      for (const item of resolved) {
+        if (!item.bytes || item.bytes.length === 0) continue;
+        const path = `portraits/${item.outfitKey}/${item.exprKey}.${imageExtFromMime(item.mime)}`;
+        if (seenPortraitPaths.has(path)) continue;
+        seenPortraitPaths.add(path);
+        entries.push({ name: path, data: item.bytes });
+        portraitMeta.push({
+          outfit: item.outfitKey,
+          exprKey: item.exprKey,
+          path,
+          chromaHint: item.chromaHint,
+          aspect: 1.0,
+        });
+      }
+    }
+  }
+
   if (portraitMeta.length > 0) {
     entries.push({
       name: 'portraits/meta.json',

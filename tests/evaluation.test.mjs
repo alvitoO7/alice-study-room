@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
 import zlib from 'node:zlib';
@@ -2966,12 +2967,12 @@ const M5A_REQUIRED_MODULES = [
   'src/ui/eventBindings.js',
 ];
 
-test('Micro-Milestone 5b.2 (v2.10.2-beta / vc44): version sync, Milestones 1-8 docs & <1,090-line acyclic module headroom (always-on)', () => {
+test('Micro-Milestone 5b.2 (v2.10.2-beta.2 / vc45): version sync, Milestones 1-8 docs & <1,090-line acyclic module headroom (always-on)', () => {
   // 1. Exact versioned artifact names & package.json / AndroidManifest.xml sync
   const pkg = JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8'));
-  assert.equal(pkg.version, '2.10.2-beta');
-  assert.equal(path.basename(distHtmlPath), 'alice_study_room_v2.10.2-beta.html');
-  assert.equal(path.basename(distApkPath), 'AliceStudyRoom-v2.10.2-beta-vc44.apk');
+  assert.equal(pkg.version, '2.10.2-beta.2');
+  assert.equal(path.basename(distHtmlPath), 'alice_study_room_v2.10.2-beta.2.html');
+  assert.equal(path.basename(distApkPath), 'AliceStudyRoom-v2.10.2-beta.2-vc45.apk');
 
   // 2. Room, Top HUD, Drag Chat & Telemetry IDs present + public/index.html stays < 850 lines
   const htmlLines = publicHtml.split('\n').length;
@@ -4498,6 +4499,7 @@ test('v2.9.1-beta.5: smooth OrbitControls.update(), damping flush, scroll-safe 2
     detectAndUnpackPortraitContainer: ex.detectAndUnpackPortraitContainer,
     bytesToBase64: ex.bytesToBase64,
     base64ToBytes: ex.base64ToBytes,
+    bytesToDataUrl: (bytes, mime = 'image/webp') => `data:${mime};base64,${ex.bytesToBase64(bytes)}`,
     encodePackClipboardText: ex.encodePackClipboardText,
     Image: class { set src(_) { if (this.onerror) this.onerror(); } },
   };
@@ -7060,24 +7062,31 @@ test('Micro-Milestone 5b.2 (v2.10.2-beta): Full Character Bundle (.zip) round-tr
   assert.equal(await ex.detectZipArchiveKind(legacyPackZip), 'portrait-pack', 'legacy 5a Portrait Pack .zip stays detected as portrait-pack');
 });
 
-test('Micro-Milestone 5b.2 (v2.10.2-beta): Character Bundle UI controls, file-only delivery, lean sessionBackup & <1,090-line guardrails', () => {
-  // 1. UI controls present in public/index.html & default Include Memories checkbox is OFF
-  assert.ok(publicHtml.includes('id="btn-export-character-bundle"'), 'public/index.html has #btn-export-character-bundle');
-  assert.ok(publicHtml.includes('id="btn-import-character-bundle"'), 'public/index.html has #btn-import-character-bundle');
-  assert.ok(publicHtml.includes('id="bundle-import-file-input"'), 'public/index.html has #bundle-import-file-input');
-  const chkLine = publicHtml.split('\n').find((l) => l.includes('id="bundle-include-memories-chk"')) || '';
-  assert.ok(chkLine.length > 0 && !/\bchecked\b/.test(chkLine), '#bundle-include-memories-chk exists and defaults to unchecked (OFF)');
+test('Micro-Milestone 5b.2 (v2.10.2-beta.2): Option A unified Export modal, single smart Import, lean sessionBackup & <1,090-line guardrails', () => {
+  // 1. Option A: duplicate #character-bundle-section removed from #portrait-packs-card; single Export + Import + Paste Pack + Starter Prompt Kit
+  assert.ok(!publicHtml.includes('id="character-bundle-section"'), 'duplicate #character-bundle-section removed from public/index.html');
+  assert.ok(!publicHtml.includes('id="btn-export-character-bundle"'), 'duplicate #btn-export-character-bundle removed');
+  assert.ok(!publicHtml.includes('id="btn-import-character-bundle"'), 'duplicate #btn-import-character-bundle removed');
+  assert.ok(publicHtml.includes('>⬇ Export<'), 'Portrait Packs card shows unified ⬇ Export button');
+  assert.ok(publicHtml.includes('>⬆ Import<'), 'Portrait Packs card shows single smart ⬆ Import button');
 
-  // 2. Pack bindings route file-only delivery (AndroidBridge.saveZipToDownloads / data:application/zip) and never push bundles to clipboard
+  // 2. Unified Export modal in secondaryModals.js houses Export Type selector + default-OFF Include Memories checkbox
+  const secModalsSrc = fs.readFileSync(path.join(rootDir, 'src', 'ui', 'secondaryModals.js'), 'utf8');
+  assert.ok(secModalsSrc.includes('id="pack-export-type-select"'), 'secondaryModals.js has #pack-export-type-select');
+  assert.ok(secModalsSrc.includes('id="bundle-export-options"') && secModalsSrc.includes('id="pack-only-export-options"'), 'secondaryModals.js separates bundle vs pack options');
+  const chkLine = secModalsSrc.split('\n').find((l) => l.includes('id="bundle-include-memories-chk"')) || '';
+  assert.ok(chkLine.length > 0 && !/\bchecked\b/.test(chkLine), '#bundle-include-memories-chk exists in Export modal and defaults to unchecked (OFF)');
+
+  // 3. Pack bindings route file-only delivery (AndroidBridge.saveZipToDownloads / data:application/zip) and auto-detect bundles on single ⬆ Import
   const bindingsSrc = fs.readFileSync(path.join(rootDir, 'src', 'ui', 'packAndAiBindings.js'), 'utf8');
   assert.ok(bindingsSrc.includes('buildCharacterBundleZip') && bindingsSrc.includes('importCharacterBundleFromZip') && bindingsSrc.includes('detectZipArchiveKind'), 'packAndAiBindings wires characterBundleZip');
   assert.ok(bindingsSrc.includes('AndroidBridge.saveZipToDownloads') && bindingsSrc.includes('data:application/zip;base64,'), 'bundle export uses AndroidBridge and data:application/zip download');
 
-  // 3. sessionBackup.js remains lean (does not import characterBundleZip or binary portrait/voice stores)
+  // 4. sessionBackup.js remains lean (does not import characterBundleZip or binary portrait/voice stores)
   const backupSrc = fs.readFileSync(path.join(rootDir, 'src', 'character', 'sessionBackup.js'), 'utf8');
   assert.ok(!backupSrc.includes('characterBundleZip') && !backupSrc.includes('loadCharacterPortraitsFromDB'), 'sessionBackup.js stays lean text-only JSON');
 
-  // 4. Module line-count guardrails
+  // 5. Module line-count guardrails
   const countLines = (rel) => fs.readFileSync(path.join(rootDir, rel), 'utf8').trimEnd().split('\n').length;
   const bundleLines = countLines('src/character/characterBundleZip.js');
   const modalsLines = countLines('src/ui/modalsAndChatUI.js');
@@ -7087,6 +7096,70 @@ test('Micro-Milestone 5b.2 (v2.10.2-beta): Character Bundle UI controls, file-on
   assert.ok(modalsLines <= 1057, `modalsAndChatUI.js untouched <= 1,057 lines (got ${modalsLines})`);
   assert.ok(persistLines <= 960, `statePersistence.js <= 960 lines (got ${persistLines})`);
   assert.ok(cssSrc.includes('.bundle-chk'), 'app.css defines .bundle-chk custom style');
+});
+
+test('Micro-Milestone 5b.2 (v2.10.2-beta.2): Built-in Alice bundle export includes all 148 prebuilt portraits + reference, with IndexedDB override precedence', async () => {
+  const { exports: ex } = loadRealAppHelpers();
+
+  const overrideBytes = new Uint8Array([0x52, 0x49, 0x46, 0x46, 0x99, 0x88, 0x77, 0x66]);
+  const overrideWebp = `data:image/webp;base64,${Buffer.from(overrideBytes).toString('base64')}`;
+  const prebuiltBytes = new Uint8Array([0x52, 0x49, 0x46, 0x46, 0x11, 0x22, 0x33, 0x44]);
+  const refBytes = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
+
+  // Seed a single IndexedDB override on built-in Alice (`green/surprise`)
+  await ex.saveCharacterPortraitToDB('alice', 'green', 'surprise', {
+    dataUrl: overrideWebp,
+    chromaHint: 'magenta',
+    refId: 'default',
+    aspect: 1.0,
+  });
+
+  const mockFetch = async (url) => {
+    const isRef = String(url).includes('reference');
+    const data = isRef ? refBytes : prebuiltBytes;
+    return {
+      ok: true,
+      headers: { get: () => (isRef ? 'image/jpeg' : 'image/webp') },
+      arrayBuffer: async () => data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength),
+    };
+  };
+
+  const bundle = await ex.buildCharacterBundleZip({
+    characterId: 'alice',
+    includeMemories: false,
+    fetchImpl: mockFetch,
+  });
+
+  assert.equal(bundle.manifest.characterId, 'alice');
+  assert.equal(bundle.manifest.portraitCount, 148, `built-in Alice bundle must include all 148 prebuilt portraits (got ${bundle.manifest.portraitCount})`);
+  assert.equal(bundle.manifest.hasReferencePhoto, true, 'built-in Alice bundle includes default reference photo');
+
+  const parsed = await ex.parseCharacterBundleZip(bundle.zipBytes);
+  assert.equal(parsed.portraits.length, 148);
+  const overrideEntry = parsed.portraits.find((p) => p.outfit === 'green' && p.exprKey === 'surprise');
+  const prebuiltEntry = parsed.portraits.find((p) => p.outfit === 'red' && p.exprKey === 'warm');
+  assert.ok(overrideEntry && prebuiltEntry, 'both overridden and prebuilt slots present');
+  assert.equal(overrideEntry.dataUrl, overrideWebp, 'IndexedDB override takes precedence over prebuilt Alice pose');
+  assert.notEqual(prebuiltEntry.dataUrl, overrideWebp, 'non-overridden slot retains prebuilt WebP bytes');
+});
+
+test('Micro-Milestone 5b.2 (v2.10.2-beta.2): Extracted <script type="module"> from built single-file HTML parses with zero ESM SyntaxErrors', (t) => {
+  const distHtml = readDistHtmlIfBuilt(t);
+  if (!distHtml) return;
+
+  // Find the main bundled module script containing `// --- Module: src/main.js ---`
+  const scriptMatches = Array.from(distHtml.matchAll(/<script\b[^>]*type=["']module["'][^>]*>([\s\S]*?)<\/script>/gi));
+  const mainScript = scriptMatches.find((m) => m[1].includes('// --- Module: src/main.js ---'));
+  assert.ok(mainScript && mainScript[1].length > 50_000, 'dist single-file HTML contains bundled <script type="module">');
+
+  const tmpFile = path.join(os.tmpdir(), `alice-dist-esm-check-${process.pid}-${Date.now()}.mjs`);
+  try {
+    fs.writeFileSync(tmpFile, mainScript[1], 'utf8');
+    const res = spawnSync(process.execPath, ['--check', tmpFile], { encoding: 'utf8' });
+    assert.equal(res.status, 0, `single-file <script type="module"> failed node --check:\n${res.stderr || res.stdout}`);
+  } finally {
+    try { fs.unlinkSync(tmpFile); } catch (_) {}
+  }
 });
 
 

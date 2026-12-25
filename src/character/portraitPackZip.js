@@ -76,6 +76,10 @@ export function base64ToBytes(b64) {
   return out;
 }
 
+export function bytesToDataUrl(bytes, mime = 'image/webp') {
+  return `data:${mime};base64,${bytesToBase64(bytes)}`;
+}
+
 export function encodeStoreZip(entries) {
   const encoder = new TextEncoder();
   const list = Array.isArray(entries) ? entries : [];
