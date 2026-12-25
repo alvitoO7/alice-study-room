@@ -15,12 +15,20 @@ import {
   renderPackCardPngDataUrl,
   importPortraitPackFromSource,
 } from '../character/portraitPackBridge.js';
-import { importManualPosePackFiles } from '../character/portraitController.js';
+import {
+  importManualPosePackFiles,
+  switchActiveCharacterAndHydrate,
+} from '../character/portraitController.js';
 import {
   bytesToBase64,
   extractZipFromPngCard,
   ingestPackClipboardText,
 } from '../character/portraitPackZip.js';
+import {
+  buildCharacterBundleZip,
+  importCharacterBundleFromZip,
+  detectZipArchiveKind,
+} from '../character/characterBundleZip.js';
 import {
   isCanvasOnlyMode,
   AI_PROVIDER_META,
@@ -77,15 +85,19 @@ export function bindPackAndAiEvents({ triggerDataUrlDownload, copyTextWithFallba
   const packCardModal = document.getElementById('pack-card-modal');
   const packCardImg = document.getElementById('pack-card-preview-img');
   const packCardSub = document.getElementById('pack-card-subtitle');
+  const packExportTypeSelect = document.getElementById('pack-export-type-select');
+  const bundleExportOptions = document.getElementById('bundle-export-options');
+  const packOnlyExportOptions = document.getElementById('pack-only-export-options');
+  const bundleIncludeMemChk = document.getElementById('bundle-include-memories-chk');
   const packScopeSelect = document.getElementById('pack-export-scope-select');
   const packMethodSelect = document.getElementById('pack-export-method-select');
   const packExportHint = document.getElementById('pack-export-hint');
   const runPackExportBtn = document.getElementById('btn-run-pack-export');
 
-  const triggerZipDownload = (zipBytes, filename) => {
+  const triggerZipDownload = (zipBytes, filename, toastLabel = 'Portrait Pack') => {
     if (window.AndroidBridge && typeof window.AndroidBridge.saveZipToDownloads === 'function') {
       window.AndroidBridge.saveZipToDownloads(bytesToBase64(zipBytes), filename);
-      showToast('📦 Saving Portrait Pack to Downloads/AliceStudyRoom...');
+      showToast(`📦 Saving ${toastLabel} to Downloads/AliceStudyRoom...`);
       return true;
     }
     const ok = safeTriggerDataDownload(`data:application/zip;base64,${bytesToBase64(zipBytes)}`, filename);
@@ -95,6 +107,11 @@ export function bindPackAndAiEvents({ triggerDataUrlDownload, copyTextWithFallba
 
   const updateRunPackButtonLabel = () => {
     if (!runPackExportBtn) return;
+    const exportType = packExportTypeSelect?.value || 'bundle';
+    if (exportType === 'bundle') {
+      runPackExportBtn.textContent = '🎒 Download Full Character Bundle (.zip)';
+      return;
+    }
     const method = packMethodSelect?.value || 'zip';
     const labels = {
       zip: '📦 Download .zip File',
@@ -129,42 +146,86 @@ export function bindPackAndAiEvents({ triggerDataUrlDownload, copyTextWithFallba
   };
 
   const syncPackExportModalState = async ({ allowAutoScope = true } = {}) => {
-    let scope = packScopeSelect?.value || 'all';
-    const method = packMethodSelect?.value || 'zip';
+    const exportType = packExportTypeSelect?.value || 'bundle';
+    const isBundle = exportType === 'bundle';
+    bundleExportOptions?.classList.toggle('hidden', !isBundle);
+    packOnlyExportOptions?.classList.toggle('hidden', isBundle);
     updateRunPackButtonLabel();
-    let showGuardrailHint = false;
 
-    if (method === 'clipboard') {
-      let entry = await getCachedPackScope(scope, { needCompact: true, needCard: true });
-      if (entry.compact.clipboardCode.length > MAX_SINGLE_CLIPBOARD_CHARS) {
-        showGuardrailHint = true;
-        if (allowAutoScope && scope === 'all' && activePackOutfits.length > 0) {
-          const preferred = activePackOutfits.includes(state.outfit) ? state.outfit : activePackOutfits[0];
-          scope = preferred;
-          if (packScopeSelect) packScopeSelect.value = scope;
-          entry = await getCachedPackScope(scope, { needCompact: true, needCard: true });
+    if (isBundle) {
+      const charId = getActiveCharacterId();
+      const profile = getActiveCharacterProfile();
+      const charName = profile?.name || 'Companion';
+      const outfitCount = Array.isArray(profile?.outfits) ? profile.outfits.length : 1;
+      const previewSrc = state.referencePhoto?.dataUrl || '';
+      if (packCardImg) {
+        if (previewSrc) {
+          packCardImg.src = previewSrc;
+          packCardImg.classList.remove('hidden');
+        } else {
+          packCardImg.classList.add('hidden');
         }
       }
-      if (packCardImg && entry.card?.cardDataUrl) packCardImg.src = entry.card.cardDataUrl;
       if (packCardSub) {
-        packCardSub.textContent = `${entry.full.manifest.characterName} · ${entry.full.manifest.poseCount} poses`;
+        const prebuiltNote = charId === 'alice' ? ' · 148 prebuilt poses' : '';
+        packCardSub.textContent = `${charName} · ${outfitCount} outfit${outfitCount === 1 ? '' : 's'}${prebuiltNote}`;
       }
-    } else {
-      const entry = await getCachedPackScope(scope, { needCard: true });
-      if (packCardImg && entry.card?.cardDataUrl) packCardImg.src = entry.card.cardDataUrl;
-      if (packCardSub) {
-        packCardSub.textContent = `${entry.full.manifest.characterName} · ${entry.full.manifest.poseCount} poses`;
-      }
-    }
-
-    if (packExportHint) {
-      if (showGuardrailHint) {
-        packExportHint.textContent = CLIPBOARD_GUARDRAIL_HINT;
-        packExportHint.classList.remove('hidden');
-      } else {
+      if (packExportHint) {
         packExportHint.textContent = '';
         packExportHint.classList.add('hidden');
       }
+      if (runPackExportBtn) runPackExportBtn.disabled = false;
+      return;
+    }
+
+    let scope = packScopeSelect?.value || 'all';
+    const method = packMethodSelect?.value || 'zip';
+    let showGuardrailHint = false;
+    try {
+      if (method === 'clipboard') {
+        let entry = await getCachedPackScope(scope, { needCompact: true, needCard: true });
+        if (entry.compact.clipboardCode.length > MAX_SINGLE_CLIPBOARD_CHARS) {
+          showGuardrailHint = true;
+          if (allowAutoScope && scope === 'all' && activePackOutfits.length > 0) {
+            const preferred = activePackOutfits.includes(state.outfit) ? state.outfit : activePackOutfits[0];
+            scope = preferred;
+            if (packScopeSelect) packScopeSelect.value = scope;
+            entry = await getCachedPackScope(scope, { needCompact: true, needCard: true });
+          }
+        }
+        if (packCardImg && entry.card?.cardDataUrl) {
+          packCardImg.src = entry.card.cardDataUrl;
+          packCardImg.classList.remove('hidden');
+        }
+        if (packCardSub) {
+          packCardSub.textContent = `${entry.full.manifest.characterName} · ${entry.full.manifest.poseCount} poses`;
+        }
+      } else {
+        const entry = await getCachedPackScope(scope, { needCard: true });
+        if (packCardImg && entry.card?.cardDataUrl) {
+          packCardImg.src = entry.card.cardDataUrl;
+          packCardImg.classList.remove('hidden');
+        }
+        if (packCardSub) {
+          packCardSub.textContent = `${entry.full.manifest.characterName} · ${entry.full.manifest.poseCount} poses`;
+        }
+      }
+      if (runPackExportBtn) runPackExportBtn.disabled = false;
+      if (packExportHint) {
+        if (showGuardrailHint) {
+          packExportHint.textContent = CLIPBOARD_GUARDRAIL_HINT;
+          packExportHint.classList.remove('hidden');
+        } else {
+          packExportHint.textContent = '';
+          packExportHint.classList.add('hidden');
+        }
+      }
+    } catch (err) {
+      if (packExportHint) {
+        packExportHint.textContent = err?.message || 'No generated portraits yet — use Full Character Bundle (.zip) instead.';
+        packExportHint.classList.remove('hidden');
+      }
+      if (runPackExportBtn) runPackExportBtn.disabled = true;
     }
   };
 
@@ -212,14 +273,25 @@ export function bindPackAndAiEvents({ triggerDataUrlDownload, copyTextWithFallba
         packMethodSelect.value = (!isNativeApk && isMobileUa) ? 'clipboard' : 'zip';
       }
 
+      if (packExportTypeSelect) packExportTypeSelect.value = 'bundle';
+      if (bundleIncludeMemChk) bundleIncludeMemChk.checked = false;
+
       await syncPackExportModalState({ allowAutoScope: true });
       packCardModal?.classList.remove('hidden');
       audioEngine.playChime();
     } catch (err) {
-      showToast(err?.message || 'Could not export Portrait Pack');
+      showToast(err?.message || 'Could not open Export modal');
     } finally {
       exportPackBtn.disabled = false;
       exportPackBtn.textContent = prevLabel;
+    }
+  });
+
+  packExportTypeSelect?.addEventListener('change', async () => {
+    try {
+      await syncPackExportModalState({ allowAutoScope: true });
+    } catch (err) {
+      showToast(err?.message || 'Could not switch export type');
     }
   });
 
@@ -254,10 +326,29 @@ export function bindPackAndAiEvents({ triggerDataUrlDownload, copyTextWithFallba
     const prevRunLabel = runPackExportBtn.textContent;
     runPackExportBtn.disabled = true;
     runPackExportBtn.textContent = '⏳ Exporting...';
+    const exportType = packExportTypeSelect?.value || 'bundle';
     const scope = packScopeSelect?.value || 'all';
     const method = packMethodSelect?.value || 'zip';
     try {
       audioEngine.playClick(760);
+      if (exportType === 'bundle') {
+        showToast('⏳ Packing Full Character Bundle (.zip)...');
+        await new Promise((r) => setTimeout(r, 0));
+        const includeMemories = Boolean(bundleIncludeMemChk?.checked);
+        const { zipBytes, filename, manifest } = await buildCharacterBundleZip({ includeMemories });
+        if (window.AndroidBridge && typeof window.AndroidBridge.saveZipToDownloads === 'function') {
+          window.AndroidBridge.saveZipToDownloads(bytesToBase64(zipBytes), filename);
+          showToast(`🎒 Saving ${filename} to Downloads/AliceStudyRoom...`);
+        } else {
+          const ok = safeTriggerDataDownload(`data:application/zip;base64,${bytesToBase64(zipBytes)}`, filename);
+          if (ok) {
+            const memTag = manifest.includeMemories ? `, ${manifest.memoryCount} memories` : '';
+            showToast(`🎒 Exported ${filename} (${manifest.outfitCount} outfits, ${manifest.portraitCount} poses, ${manifest.voiceCount} voices${memTag})`);
+          }
+        }
+        audioEngine.playChime();
+        return;
+      }
       if (method === 'zip') {
         const entry = await getCachedPackScope(scope);
         triggerZipDownload(entry.full.zipBytes, entry.full.filename);
@@ -292,7 +383,7 @@ export function bindPackAndAiEvents({ triggerDataUrlDownload, copyTextWithFallba
         if (ok) showToast(`🖼️ Exported ${entry.card.filename}`);
       }
     } catch (err) {
-      showToast(err?.message || 'Could not export Portrait Pack');
+      showToast(err?.message || 'Could not export pack');
     } finally {
       runPackExportBtn.disabled = false;
       runPackExportBtn.textContent = prevRunLabel;
@@ -306,6 +397,16 @@ export function bindPackAndAiEvents({ triggerDataUrlDownload, copyTextWithFallba
       packImportInput.click();
     }
   });
+
+  const formatBundleImportToast = (res) => {
+    const parts = [
+      `${res.outfitCount} outfit${res.outfitCount === 1 ? '' : 's'}`,
+      `${res.portraitCount} pose${res.portraitCount === 1 ? '' : 's'}`,
+    ];
+    if (res.voiceCount > 0) parts.push(`${res.voiceCount} voice${res.voiceCount === 1 ? '' : 's'}`);
+    if (res.memoryCount > 0) parts.push(`${res.memoryCount} memor${res.memoryCount === 1 ? 'y' : 'ies'}`);
+    return `✅ Imported ${res.characterName}: ${parts.join(', ')}!`;
+  };
 
   packImportInput?.addEventListener('change', async (e) => {
     const files = Array.from(e.target?.files || []);
@@ -332,10 +433,19 @@ export function bindPackAndAiEvents({ triggerDataUrlDownload, copyTextWithFallba
       let totalImported = 0;
       let totalUnmatched = 0;
       let importedBase = false;
+      let lastBundleRes = null;
       for (const buf of containerBuffers) {
-        const res = await importPortraitPackFromSource(buf);
-        totalImported += res.importedCount || 0;
-        if (res.importedBase) importedBase = true;
+        const kind = await detectZipArchiveKind(buf).catch(() => 'portrait-pack');
+        if (kind === 'character-bundle') {
+          lastBundleRes = await importCharacterBundleFromZip(buf, {
+            importMemories: true,
+            onSwitchCharacter: switchActiveCharacterAndHydrate,
+          });
+        } else {
+          const res = await importPortraitPackFromSource(buf);
+          totalImported += res.importedCount || 0;
+          if (res.importedBase) importedBase = true;
+        }
       }
       if (looseImages.length > 0) {
         const res = await importManualPosePackFiles(looseImages, { outfitKey: state.outfit });
@@ -345,13 +455,17 @@ export function bindPackAndAiEvents({ triggerDataUrlDownload, copyTextWithFallba
 
       renderAllExpressionUIs();
       audioEngine.playChime();
-      const charName = getActiveCharacterProfile()?.name || 'Companion';
-      const outfitShort = resolveOutfitMeta(getActiveCharacterProfile(), state.outfit)?.short || state.outfit;
-      const unmNote = totalUnmatched > 0 ? ` (${totalUnmatched} unmatched)` : '';
-      const baseNote = totalImported === 0 && importedBase ? 'reference photo' : `${totalImported} pose(s)`;
-      showToast(`✅ Imported ${baseNote} for ${charName} (${outfitShort})${unmNote}!`);
+      if (lastBundleRes && totalImported === 0 && !importedBase) {
+        showToast(formatBundleImportToast(lastBundleRes));
+      } else {
+        const charName = getActiveCharacterProfile()?.name || 'Companion';
+        const outfitShort = resolveOutfitMeta(getActiveCharacterProfile(), state.outfit)?.short || state.outfit;
+        const unmNote = totalUnmatched > 0 ? ` (${totalUnmatched} unmatched)` : '';
+        const baseNote = totalImported === 0 && importedBase ? 'reference photo' : `${totalImported} pose(s)`;
+        showToast(`✅ Imported ${baseNote} for ${charName} (${outfitShort})${unmNote}!`);
+      }
     } catch (err) {
-      showToast(`Pack import failed: ${err?.message || 'Invalid .zip, Card, or Pose Images'}`);
+      showToast(`Import failed: ${err?.message || 'Invalid .zip, Card, or Pose Images'}`);
     } finally {
       if (importPackBtn) {
         importPackBtn.disabled = false;

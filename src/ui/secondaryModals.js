@@ -458,33 +458,49 @@ export function buildSecondaryModalsMarkup() {
     </div>
   </div>
 
-  <!-- Portrait Pack Export Modal (Scroll-Safe Scope + Method Dropdown UI) -->
-  <div id="pack-card-modal" role="dialog" aria-modal="true" aria-label="Export Portrait Pack" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-4">
+  <!-- Unified Export Modal (Option A: Full Character Bundle .zip vs Portrait Pack) -->
+  <div id="pack-card-modal" role="dialog" aria-modal="true" aria-label="Export Character or Portrait Pack" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-4">
     <div class="glass-panel rounded-3xl w-full max-w-sm max-h-[85dvh] border border-amber-300/30 shadow-2xl overflow-hidden flex flex-col">
       <div class="px-4 py-3 border-b border-white/10 flex items-center justify-between shrink-0">
         <div class="min-w-0 pr-2">
-          <h3 class="text-sm font-semibold text-amber-50">📦 Export Portrait Pack</h3>
-          <p id="pack-card-subtitle" class="text-xs text-amber-100/65 truncate">Choose outfit scope &amp; export method</p>
+          <h3 class="text-sm font-semibold text-amber-50">📦 Export Character / Pack</h3>
+          <p id="pack-card-subtitle" class="text-xs text-amber-100/65 truncate">Choose export type &amp; options</p>
         </div>
-        <button id="btn-close-pack-card" type="button" aria-label="Close Export Portrait Pack" class="tap-btn shrink-0 w-8 h-8 rounded-full bg-white/10 text-amber-100 flex items-center justify-center text-sm">✕</button>
+        <button id="btn-close-pack-card" type="button" aria-label="Close Export Modal" class="tap-btn shrink-0 w-8 h-8 rounded-full bg-white/10 text-amber-100 flex items-center justify-center text-sm">✕</button>
       </div>
       <div class="p-4 overflow-y-auto custom-scroll flex flex-col items-center gap-3">
         <img id="pack-card-preview-img" alt="Portrait Pack Card" style="-webkit-touch-callout: default;" class="w-36 h-36 rounded-2xl border border-amber-300/30 shadow-xl object-contain bg-black/30 select-auto shrink-0" />
         <div class="w-full space-y-1">
-          <label for="pack-export-scope-select" class="text-xs font-semibold uppercase tracking-wider text-amber-100/70 block">Outfit Scope</label>
-          <select id="pack-export-scope-select" class="w-full bg-white/[0.08] border border-white/15 focus:border-amber-300/70 focus:outline-none rounded-xl px-3 py-2 text-xs text-amber-50"></select>
-        </div>
-        <div class="w-full space-y-1">
-          <label for="pack-export-method-select" class="text-xs font-semibold uppercase tracking-wider text-amber-100/70 block">Export Method</label>
-          <select id="pack-export-method-select" class="w-full bg-white/[0.08] border border-white/15 focus:border-amber-300/70 focus:outline-none rounded-xl px-3 py-2 text-xs text-amber-50">
-            <option value="zip">📦 Download .zip File (Desktop Canvas / Browser / APK)</option>
-            <option value="clipboard">📋 Copy to Clipboard (Mobile Canvas → 1-Tap APK Paste)</option>
-            <option value="share">📤 Share .zip File (Drive / Files)</option>
-            <option value="card">🖼️ Download Character Card (.png)</option>
+          <label for="pack-export-type-select" class="text-xs font-semibold uppercase tracking-wider text-amber-100/70 block">Export Type</label>
+          <select id="pack-export-type-select" class="w-full bg-white/[0.08] border border-white/15 focus:border-amber-300/70 focus:outline-none rounded-xl px-3 py-2 text-xs text-amber-50">
+            <option value="bundle">🎒 Full Character Bundle (.zip) — Profile, Outfits, Poses &amp; Voices</option>
+            <option value="pack">🖼️ Portrait Pack (Poses Only) — .zip / Card / Clipboard</option>
           </select>
         </div>
+        <div id="bundle-export-options" class="w-full space-y-2 rounded-2xl border border-emerald-400/25 bg-emerald-500/[0.08] p-3">
+          <label for="bundle-include-memories-chk" class="flex items-center gap-2 text-xs text-amber-50 cursor-pointer select-none">
+            <input id="bundle-include-memories-chk" type="checkbox" class="bundle-chk" />
+            <span>Include Memories (OFF by default for safe sharing)</span>
+          </label>
+          <p class="text-xs text-amber-100/70 leading-snug">File-only .zip export (saved to Downloads/AliceStudyRoom on Android; never uses clipboard).</p>
+        </div>
+        <div id="pack-only-export-options" class="hidden w-full space-y-3">
+          <div class="w-full space-y-1">
+            <label for="pack-export-scope-select" class="text-xs font-semibold uppercase tracking-wider text-amber-100/70 block">Outfit Scope</label>
+            <select id="pack-export-scope-select" class="w-full bg-white/[0.08] border border-white/15 focus:border-amber-300/70 focus:outline-none rounded-xl px-3 py-2 text-xs text-amber-50"></select>
+          </div>
+          <div class="w-full space-y-1">
+            <label for="pack-export-method-select" class="text-xs font-semibold uppercase tracking-wider text-amber-100/70 block">Export Method</label>
+            <select id="pack-export-method-select" class="w-full bg-white/[0.08] border border-white/15 focus:border-amber-300/70 focus:outline-none rounded-xl px-3 py-2 text-xs text-amber-50">
+              <option value="zip">📦 Download .zip File (Desktop Canvas / Browser / APK)</option>
+              <option value="clipboard">📋 Copy to Clipboard (Mobile Canvas → 1-Tap APK Paste)</option>
+              <option value="share">📤 Share .zip File (Drive / Files)</option>
+              <option value="card">🖼️ Download Character Card (.png)</option>
+            </select>
+          </div>
+        </div>
         <p id="pack-export-hint" class="hidden w-full rounded-xl bg-amber-500/15 border border-amber-300/30 px-3 py-2 text-xs text-amber-100/90 leading-snug"></p>
-        <button id="btn-run-pack-export" type="button" class="tap-btn w-full py-2.5 px-3 rounded-xl bg-emerald-500/30 border border-emerald-300/45 text-xs font-semibold text-emerald-50 shrink-0">📦 Export Portrait Pack</button>
+        <button id="btn-run-pack-export" type="button" class="tap-btn w-full py-2.5 px-3 rounded-xl bg-emerald-500/30 border border-emerald-300/45 text-xs font-semibold text-emerald-50 shrink-0">🎒 Download Full Character Bundle (.zip)</button>
       </div>
     </div>
   </div>

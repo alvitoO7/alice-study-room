@@ -35,6 +35,7 @@ import {
   detectAndUnpackPortraitContainer,
   bytesToBase64,
   base64ToBytes,
+  bytesToDataUrl,
   encodePackClipboardText,
 } from './portraitPackZip.js';
 
@@ -46,10 +47,6 @@ function dataUrlToBytes(dataUrl) {
   const mimeMatch = header.match(/data:([^;]+)/i);
   const mime = mimeMatch ? mimeMatch[1] : 'image/webp';
   return { bytes: base64ToBytes(str.slice(comma + 1)), mime };
-}
-
-function bytesToDataUrl(bytes, mime = 'image/webp') {
-  return `data:${mime};base64,${bytesToBase64(bytes)}`;
 }
 
 function extFromMime(mime) {

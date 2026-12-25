@@ -1,4 +1,6 @@
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
 
@@ -130,9 +132,22 @@ export function bundleModuleFiles(entryFiles, {
   const code = chunks.join('\n\n') + '\n';
 
   if (verifySyntax) {
-    // Strip external ESM imports only for vm.Script syntax validation (handles duplicate declaration checks too!)
+    // 1. Strip external ESM imports for fast vm.Script check
     const scriptCheck = code.replace(IMPORT_STATEMENT_RE, '');
     new vm.Script(scriptCheck, { filename: 'bundled-modules.js' });
+
+    // 2. Strict ES-module parse gate via `node --check` (catches duplicate top-level `function` declarations
+    //    that classic vm.Script permits but `<script type="module">` rejects with SyntaxError!)
+    const tmpPath = path.join(os.tmpdir(), `alice-flat-bundle-check-${process.pid}-${Date.now()}.mjs`);
+    try {
+      fs.writeFileSync(tmpPath, code, 'utf8');
+      execFileSync(process.execPath, ['--check', tmpPath], { stdio: 'pipe' });
+    } catch (err) {
+      const detail = err?.stderr?.toString?.('utf8')?.trim() || err?.message || 'Unknown ESM SyntaxError';
+      throw new Error(`Flat-bundle ES module syntax check failed:\n${detail}`);
+    } finally {
+      try { fs.unlinkSync(tmpPath); } catch (_) {}
+    }
   }
 
   return { code, graph };
