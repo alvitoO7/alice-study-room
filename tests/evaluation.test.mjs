@@ -2967,12 +2967,12 @@ const M5A_REQUIRED_MODULES = [
   'src/ui/eventBindings.js',
 ];
 
-test('Micro-Milestone 5b.2 (v2.10.2-beta.2 / vc45): version sync, Milestones 1-8 docs & <1,090-line acyclic module headroom (always-on)', () => {
+test('Micro-Milestone 5b.2 (v2.10.2 / vc46): version sync, Milestones 1-8 docs & <1,090-line acyclic module headroom (always-on)', () => {
   // 1. Exact versioned artifact names & package.json / AndroidManifest.xml sync
   const pkg = JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8'));
-  assert.equal(pkg.version, '2.10.2-beta.2');
-  assert.equal(path.basename(distHtmlPath), 'alice_study_room_v2.10.2-beta.2.html');
-  assert.equal(path.basename(distApkPath), 'AliceStudyRoom-v2.10.2-beta.2-vc45.apk');
+  assert.equal(pkg.version, '2.10.2');
+  assert.equal(path.basename(distHtmlPath), 'alice_study_room_v2.10.2.html');
+  assert.equal(path.basename(distApkPath), 'AliceStudyRoom-v2.10.2-vc46.apk');
 
   // 2. Room, Top HUD, Drag Chat & Telemetry IDs present + public/index.html stays < 850 lines
   const htmlLines = publicHtml.split('\n').length;

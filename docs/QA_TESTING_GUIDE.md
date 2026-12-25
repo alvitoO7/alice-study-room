@@ -1,6 +1,6 @@
 # Human QA & Problem-Retraced Testing Guide (`docs/QA_TESTING_GUIDE.md`)
 
-> **Purpose:** Your hands-on **Human Testing Handbook** built directly from every real-device bug report across `v2.6.2` → `v2.10.1`. Every test below (`HT-01` – `HT-21`) maps a real problem you previously hit to the exact **step-by-step action** and **Pass/Fail check** on your Android phone and PC.
+> **Purpose:** Your hands-on **Human Testing Handbook** built directly from every real-device bug report across `v2.6.2` → `v2.10.2`. Every test below (`HT-01` – `HT-22`) maps a real problem you previously hit to the exact **step-by-step action** and **Pass/Fail check** on your Android phone and PC.
 > See [`PLAYBOOK.md`](./PLAYBOOK.md) for Beat 0–5 workflow, [`AUDIT_GUIDE.md`](./AUDIT_GUIDE.md) for read-only audits, and [`DEVELOPER_FIELD_GUIDE.md`](./DEVELOPER_FIELD_GUIDE.md) for engineering lessons.
 
 ---
@@ -10,11 +10,11 @@
 | Release Type | Time | Run These Tests |
 | :--- | :---: | :--- |
 | **Tiny Hotfix / Targeted Fix** | ~2–3 min | `HT-01`, `HT-02`, `HT-03`, `HT-04` + the specific `HT-##` for the changed area |
-| **Milestone Release Candidate (e.g. `v2.10.1`)** | ~8–10 min | Full pass **`HT-01` → `HT-21`** across Android APK + Desktop `.html` / Canvas |
-| **Milestone 5b (`v2.10.1`) Primary Focus** | ~4–5 min | `HT-01`, **`HT-21`** |
+| **Milestone Release Candidate (e.g. `v2.10.2`)** | ~8–10 min | Full pass **`HT-01` → `HT-22`** across Android APK + Desktop `.html` / Canvas |
+| **Milestone 5b.2 (`v2.10.2`) Primary Focus** | ~4–5 min | `HT-01`, **`HT-22`** |
 
 > **Why Human Testing Still Matters (3-Layer Pyramid):**
-> - **Layer 1 (`npm test`, `81+` tests):** Proves logic, migrations, API fallbacks, LRU/shader math, `< 1,200`-line & acyclic-graph caps, and bundle contents.
+> - **Layer 1 (`npm test`, `85+` tests):** Proves logic, migrations, API fallbacks, LRU/shader math, `< 1,200`-line & acyclic-graph caps, and bundle contents.
 > - **Layer 2 (Headless Chrome WebGL CDP across `390×844` / `844×390` / `1440×900`):** Proves real boot, CSS loading, zero console/AudioContext errors, and bounding-box geometry.
 > - **Layer 3 (This Guide — Real Phone + PC):** The **only** layer that catches real Android WebView RAM/thermals, soft-keyboard bounce, `backdrop-filter` flicker, touch ghost-clicks, speaker vs. headphone acoustics, smooth feel, and UX clutter.
 
@@ -194,6 +194,15 @@
   3. **Trait Sliders & Double-Tap Reset:** Open **Settings → Mood Inspector**, move the 4 sliders (`Warmth`, `Energy`, `Calmness`, `Sensitivity`), verify `Custom` badge appears, then double-tap each slider to snap back to **`65 / 55 / 55 / 50`**.
   4. **Per-Tier Memory Quotas & Pin Protection:** Open **Settings → Memory & Data**, verify readout `Core X/16 · Pref Y/24 · Note Z/40` (`T / 80`), toggle `📌 Pin` on a note, and confirm `v2.10.0` JSON backups import losslessly.
 - **Pass Criteria:** Turn sequence resolves **`😭 Grief` → `🤔 Thinking` → `☕ Cozy` → `✨ Excited`/`Warm`/`Happy`** with no grief lock; Alice Bio Card shows Marlowe/Yogyakarta canon with zero bleed onto custom companions; sliders reset to `65/55/55/50`; memory tier counts and pins persist cleanly.
+
+#### `HT-22` — Full Character Bundle (`.zip`), Option A Unified Export/Import & Single-File `.html` Boot Verification
+- **Originating Bug Reports (`v2.10.2-beta` – `beta.2`):** Duplicate top-level `bytesToDataUrl` caused a `SyntaxError` inside flat-bundled `dist/alice_study_room_*.html` (`"Required libraries did not load."`); built-in Alice bundle export skipped her 148 prebuilt WebP portraits; duplicate bundle button row cluttered `#portrait-packs-card`. *(Automated guards: Tests 82–85)*
+- **How to Test:**
+  1. **Single-File `.html` Boot:** Open `dist/alice_study_room_v2.10.2.html` directly in a desktop browser (or Gemini Canvas) with DevTools open.
+  2. **Option A Unified Export Modal:** Open **Character → Portrait Packs**, verify only `⬇ Export`, `⬆ Import`, `📥 Paste Pack`, and `📜 Starter Prompt Kit (.zip)` appear, tap `⬇ Export`, and toggle **Export Type** between `Full Character Bundle (.zip)` (default-OFF `Include Memories`) and `Portrait Pack (Poses Only)`.
+  3. **Built-in Alice Bundle & Collision Protection:** Export built-in Alice as a Full Character Bundle `.zip` (with `Include Memories` OFF, then optionally ON), then tap `⬆ Import` with that `.zip` and reload.
+  4. **Legacy `5a` Portrait Pack Compatibility:** Tap `⬆ Import` with a legacy `5a` Portrait Pack `.zip`.
+- **Pass Criteria:** Single-file `.html` boots cleanly with zero library banner or `SyntaxError`; built-in Alice remains untouched while `Alice (Imported)` receives all 148 prebuilt poses + reference photo offline across reload; legacy `5a` Portrait Packs still load poses onto the active companion without creating a duplicate slot.
 
 ---
 

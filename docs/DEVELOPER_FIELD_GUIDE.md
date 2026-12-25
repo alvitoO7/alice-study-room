@@ -289,6 +289,12 @@
   2. **Echo-guard post-turn impulses:** Never call `applyAcuteTurnImpulse()` on extreme/acute negative axes unless the *current* turn's input carried matching VAD or hint signals.
   3. **Gate consecutive extreme faces (`extremeKeyGate`):** Track `last_expression` and step `grief→sadness`, `terror→apprehension`, `rage→annoyance`, and `loathing→disappointment` on back-to-back turns lacking a fresh extreme trigger—and always test a **single shared-state multi-turn sequence** (`+10s` apart, zero resets).
 
+### 4.19 Flat-Bundle Top-Level Identifier Collisions (`vm.Script` vs. `<script type="module">`)
+- **How you hit it:** In `v2.10.2-beta`, both `characterBundleZip.js` and `portraitPackBridge.js` declared a private top-level `function bytesToDataUrl(...)`. Separate native ES modules (Android APK / `server.mjs`) and `vm.Script()` syntax checks all passed silently—yet when `scripts/bundle-modules.mjs` flattened all 51 modules into one `<script type="module">` inside `dist/alice_study_room_v2.10.2-beta.html`, browsers threw `SyntaxError: Identifier 'bytesToDataUrl' has already been declared`, displaying `"Required libraries (Three.js or Tailwind CSS) did not load."` on every launch.
+- **The Rule:**
+  1. Never duplicate private helper function names across flat-bundled `src/**/*.js` modules—share them from a single leaf module (e.g., `bytesToDataUrl` exported from `portraitPackZip.js`).
+  2. Always validate flat-bundled output with **strict ES-module parsing** (`node --check` on a temp `.mjs` file inside `scripts/bundle-modules.mjs`), plus a test (Test `85`) extracting and checking the `<script type="module">` directly from the built single-file `.html` and a live Headless Chrome boot check.
+
 
 
 
