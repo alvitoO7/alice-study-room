@@ -295,6 +295,13 @@
   1. Never duplicate private helper function names across flat-bundled `src/**/*.js` modules—share them from a single leaf module (e.g., `bytesToDataUrl` exported from `portraitPackZip.js`).
   2. Always validate flat-bundled output with **strict ES-module parsing** (`node --check` on a temp `.mjs` file inside `scripts/bundle-modules.mjs`), plus a test (Test `85`) extracting and checking the `<script type="module">` directly from the built single-file `.html` and a live Headless Chrome boot check.
 
+### 4.20 Zero-Branch Shader Blending, Leaf Lookup Routing & Idle-Safe Periodic Clock Ticks
+- **How you hit it:** Milestone `5c` (`v2.10.3`) added a 4th twilight preset (**Blue Hour**), 4-preset audio tuning, and a 60s **Auto Real Clock** without touching `windowSkyShader.js`, growing `abyssalLoFiAudio.js` (`1,063` lines), or waking `30 FPS` idle pacing every minute.
+- **The Rule:**
+  1. **Blend existing shader weight vectors before adding GLSL branches:** Encoding `Blue Hour` as `uModeWeights = (0.62, 0.28, 0.10)` with tuned cobalt-violet room lights kept `windowSkyShader.js` completely zero-branch and preserved the `Lite` 2-octave fill-rate win.
+  2. **Route mode switches through a leaf lookup table (`resolveAudioModeProfile()`):** Replacing 7 scattered `this.mode === 'evening'/'morning'` checks in a near-cap module (`abyssalLoFiAudio.js`) with one leaf profile helper kept net line growth at **`0` lines**.
+  3. **Guard periodic clock timers against no-op wakeups:** A 60s `Auto Real Clock` interval must compare the resolved preset/slot against current state silently and only call `applyAtmosphereMode()` / `markActiveInteraction()` on a real transition—otherwise it permanently defeats `> 5s` idle pacing.
+
 
 
 

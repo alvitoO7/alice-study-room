@@ -1,6 +1,6 @@
 # Human QA & Problem-Retraced Testing Guide (`docs/QA_TESTING_GUIDE.md`)
 
-> **Purpose:** Your hands-on **Human Testing Handbook** built directly from every real-device bug report across `v2.6.2` → `v2.10.2`. Every test below (`HT-01` – `HT-22`) maps a real problem you previously hit to the exact **step-by-step action** and **Pass/Fail check** on your Android phone and PC.
+> **Purpose:** Your hands-on **Human Testing Handbook** built directly from every real-device bug report across `v2.6.2` → `v2.10.3`. Every test below (`HT-01` – `HT-23`) maps a real problem you previously hit to the exact **step-by-step action** and **Pass/Fail check** on your Android phone and PC.
 > See [`PLAYBOOK.md`](./PLAYBOOK.md) for Beat 0–5 workflow, [`AUDIT_GUIDE.md`](./AUDIT_GUIDE.md) for read-only audits, and [`DEVELOPER_FIELD_GUIDE.md`](./DEVELOPER_FIELD_GUIDE.md) for engineering lessons.
 
 ---
@@ -10,11 +10,11 @@
 | Release Type | Time | Run These Tests |
 | :--- | :---: | :--- |
 | **Tiny Hotfix / Targeted Fix** | ~2–3 min | `HT-01`, `HT-02`, `HT-03`, `HT-04` + the specific `HT-##` for the changed area |
-| **Milestone Release Candidate (e.g. `v2.10.2`)** | ~8–10 min | Full pass **`HT-01` → `HT-22`** across Android APK + Desktop `.html` / Canvas |
-| **Milestone 5b.2 (`v2.10.2`) Primary Focus** | ~4–5 min | `HT-01`, **`HT-22`** |
+| **Milestone Release Candidate (e.g. `v2.10.3`)** | ~8–10 min | Full pass **`HT-01` → `HT-23`** across Android APK + Desktop `.html` / Canvas |
+| **Milestone 5c (`v2.10.3`) Primary Focus** | ~4–5 min | `HT-01`, **`HT-23`** |
 
 > **Why Human Testing Still Matters (3-Layer Pyramid):**
-> - **Layer 1 (`npm test`, `85+` tests):** Proves logic, migrations, API fallbacks, LRU/shader math, `< 1,200`-line & acyclic-graph caps, and bundle contents.
+> - **Layer 1 (`npm test`, `89+` tests):** Proves logic, migrations, API fallbacks, LRU/shader math, `< 1,200`-line & acyclic-graph caps, and bundle contents.
 > - **Layer 2 (Headless Chrome WebGL CDP across `390×844` / `844×390` / `1440×900`):** Proves real boot, CSS loading, zero console/AudioContext errors, and bounding-box geometry.
 > - **Layer 3 (This Guide — Real Phone + PC):** The **only** layer that catches real Android WebView RAM/thermals, soft-keyboard bounce, `backdrop-filter` flicker, touch ghost-clicks, speaker vs. headphone acoustics, smooth feel, and UX clutter.
 
@@ -203,6 +203,15 @@
   3. **Built-in Alice Bundle & Collision Protection:** Export built-in Alice as a Full Character Bundle `.zip` (with `Include Memories` OFF, then optionally ON), then tap `⬆ Import` with that `.zip` and reload.
   4. **Legacy `5a` Portrait Pack Compatibility:** Tap `⬆ Import` with a legacy `5a` Portrait Pack `.zip`.
 - **Pass Criteria:** Single-file `.html` boots cleanly with zero library banner or `SyntaxError`; built-in Alice remains untouched while `Alice (Imported)` receives all 148 prebuilt poses + reference photo offline across reload; legacy `5a` Portrait Packs still load poses onto the active companion without creating a duplicate slot.
+
+#### `HT-23` — 4-Preset Time Loop (+ Blue Hour), Auto Real Clock vs. Lock Time, Character-Agnostic Schedule & `1×/2×/3×` Photo Mode
+- **Originating Scope (`v2.10.3-beta` / `vc47`):** Lighting `"Weekend"` conflated day-of-week with sunset light; custom companions were gated out of automatic schedule ticking; Photo Mode lacked bounded `1×/2×/3×` resolution tiers and framing controls; `server.mjs` rejected Gemini 4 calls. *(Automated guards: Tests 86–89)*
+- **How to Test:**
+  1. **4 Lighting Presets & Lock Time:** Open **Room**, tap through **Daylight / Golden / Blue Hr / Night** (and top-right mode icon), then tap **🔒 Lock Time → 🕒 Auto Real Clock**.
+  2. **Character-Agnostic Weekly Schedule:** Switch to a custom companion with a custom outfit & Bio Card, then open **Weekly Schedule** from **Room** or the 3D Wall Calendar.
+  3. **Photo Mode `1× / 2× / 3×` & Framing:** Tap bottom-nav **📸 Photo** (or press `P`), test **Portrait / Desk / Wide** + zoom/orbit nudges + `↺`, and capture PNGs at `1×` (`720×1280`), `2×` (`1080×1920`), and `3×` (`1440×2560`).
+  4. **`Lite` Mode `2×` Cap:** Switch Graphics Quality to **Lite** (or Low-RAM) and re-enter **Photo Mode**.
+- **Pass Criteria:** **Blue Hour** renders cobalt-violet twilight with Lamp + Fairy ON; **Golden Hour** renders warm amber with Lamp OFF / Fairy ON; **Auto Real Clock** snaps to the real clock window without waking `30 FPS` idle pacing on no-op ticks; custom companion schedule uses only its own `outfits[]` / `bioCard` with zero Alice bleed; `1×/2×/3×` PNGs save cleanly and **`Lite`** caps `3×` to **`2×` (`1080×1920`)** with the `Lite 2× max` note.
 
 ---
 

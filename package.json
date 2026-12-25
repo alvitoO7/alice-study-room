@@ -1,6 +1,6 @@
 {
   "name": "alice-study-room",
-  "version": "2.10.3-beta",
+  "version": "2.10.3",
   "private": true,
   "type": "module",
   "description": "Alice's Study Room (Mobile 2.5D Edition) — hardened deployment scaffold with Gemini API proxy, extracted assets, and single-file Canvas builder",
