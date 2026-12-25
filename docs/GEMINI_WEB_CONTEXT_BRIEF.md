@@ -49,7 +49,7 @@ An offline-capable **2.5D companion + enclosed 3D dorm study room** built in van
 ## 3. High-Value Brainstorming Tracks for Gemini Web
 
 - **Track 1 (Immediate — Milestone `5c` & `6`):**
-  - Canon Alice's Marlowe/Yogyakarta **`bioCard`** and **15 Expressive Styles** shipped in `5b`; focus next on 5 time-of-day mood/schedule vibes (**Morning / Afternoon / Golden Hour / Evening / Night**), character-agnostic weekly schedule templates, and Milestone `6` idle/time-away & Pomodoro check-in writing (EN/ID).
+  - Canon Alice's Marlowe/Yogyakarta **`bioCard`** and **15 Expressive Styles** shipped in `5b`; focus next on the locked **4-Preset Symmetrical Time Loop** (**Daylight / Golden Hour / Blue Hour / Night**), character-agnostic weekly schedule templates, and Milestone `6` idle/time-away & Pomodoro check-in writing (EN/ID).
 - **Track 2 (Horizon — Milestones `7`–`8` & `v4+`):**
   - **Multi-Spot Room States (`M7`):** Cozy Desk / Window / Bed / Balcony behaviors using a compact `5–8` pose subset.
   - **Connected-Node Worlds (`M8`):** Dorm Study Room ↔ Cozy Café ↔ Sunlit Courtyard.
