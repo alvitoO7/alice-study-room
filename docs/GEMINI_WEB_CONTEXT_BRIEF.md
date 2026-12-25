@@ -1,4 +1,4 @@
-# Gemini Web Context Brief — Alice's Study Room (`v2.9.3` Technical Boundaries)
+# Gemini Web Context Brief — Alice's Study Room (`v2.10.2` Technical Boundaries)
 
 > **Role Split (1-Way Handoff — Zero Split-Brain):**
 > - **Gemini Web** acts as **Creative Director, Lore Writer & Deep Research Partner** (psychology, narrative design, character writing, bilingual EN/ID voice, onboarding loops).
@@ -6,8 +6,8 @@
 
 ---
 
-## 1. What Alice's Study Room Is (`v2.9.3` Baseline)
-An offline-capable **2.5D companion + enclosed 3D dorm study room** built in vanilla Three.js + modular ES JavaScript (`43` modules, zero CDN runtime deps), shipping as both a native **Android APK** and a **portable Single-File HTML** (with Gemini Canvas fallback):
+## 1. What Alice's Study Room Is (`v2.10.2` Baseline)
+An offline-capable **2.5D companion + enclosed 3D dorm study room** built in vanilla Three.js + modular ES JavaScript (`51` modules, zero CDN runtime deps), shipping as both a native **Android APK** and a **portable Single-File HTML** (with Gemini Canvas fallback). Canon Marlowe, BC / Yogyakarta Alice `bioCard` (+ `bioCardMicro`), **15 Expressive Styles**, per-character `outfits[]` CRUD, 3-Tier Pin-protected Memory (`16/24/40 = 80`), and portable `.zip` Character Bundles (`alice-character-bundle-v1`) are now live:
 - **3D Study Space:** Enclosed PBR dorm room with desk, warm lamp, fairy lights, steaming ceramic mug, laptop & notebook props, analog wall clock & tear-off calendar, and a real-time GLSL Window Sky & Rain-on-Glass shader.
 - **Audio Engine:** 4-bus procedural WebAudio mixer (**Lo-Fi Rhodes/Felt Piano + dorm reverb + Rain + 3D Prop Foley**) layered smoothly beneath short **non-verbal vocal cues**.
 - **Multi-Companion & Affective Core:** `characterId`-namespaced state (`localStorage` + Android `SharedPreferences` + `IndexedDB`), bilingual **English + Indonesian** local VAD perception + continuous 8-axis Plutchik emotional decay & complementary regulation.
@@ -48,11 +48,9 @@ An offline-capable **2.5D companion + enclosed 3D dorm study room** built in van
 
 ## 3. High-Value Brainstorming Tracks for Gemini Web
 
-- **Track 1 (Immediate — Milestones `5b` & `5c`):**
-  - Draft canon Alice's grounded **`bioCard`** (`backstory`, `studies_or_work`, `quirks & hobbies`, `current_life_arc`), 5 time-of-day mood/schedule vibes (**Morning / Afternoon / Golden Hour / Evening / Night**), and natural EN/ID speech quirks.
-- **Track 2 (Immediate — Milestone `5b` Emotion Engine):**
-  - Refine the **14–16 Cowen & Keltner-inspired Expressive Delivery Styles** (e.g. `warm_teasing`, `dry_exasperation`, `quiet_reassurance`, `flustered_fondness`, `curious_focus`, `wistful_empathy`, `relieved_exhale`, `solidarity_fire`) → exact **5–8 pose shortlists** from the 37 catalog keys + matching **Indonesian & English** offline openers/context bridges.
-- **Track 3 (Horizon — Milestones `7`–`8` & `v4+`):**
+- **Track 1 (Immediate — Milestone `5c` & `6`):**
+  - Canon Alice's Marlowe/Yogyakarta **`bioCard`** and **15 Expressive Styles** shipped in `5b`; focus next on 5 time-of-day mood/schedule vibes (**Morning / Afternoon / Golden Hour / Evening / Night**), character-agnostic weekly schedule templates, and Milestone `6` idle/time-away & Pomodoro check-in writing (EN/ID).
+- **Track 2 (Horizon — Milestones `7`–`8` & `v4+`):**
   - **Multi-Spot Room States (`M7`):** Cozy Desk / Window / Bed / Balcony behaviors using a compact `5–8` pose subset.
   - **Connected-Node Worlds (`M8`):** Dorm Study Room ↔ Cozy Café ↔ Sunlit Courtyard.
   - **Introductory Story Mode Prologue (`v4+`):** How first meeting Alice shapes initial relationship/Affinity across a 20–40 min narrative arc before seamlessly handing off into infinite-replay **Cozy Sandbox Study Mode**.
