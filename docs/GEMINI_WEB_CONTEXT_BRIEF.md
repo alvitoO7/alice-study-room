@@ -48,8 +48,8 @@ An offline-capable **2.5D companion + enclosed 3D dorm study room** built in van
 
 ## 3. High-Value Brainstorming Tracks for Gemini Web
 
-- **Track 1 (Immediate — Milestones `6a` & `6b`):**
-  - Milestone `5` (`5a`–`5c`) is 100% shipped; focus next on **`6a` (Living Companion & Study Desk)** — bilingual EN/ID autonomous zero-API idle reactions, tiered Time-Away greetings, Pomodoro sprint/break encouragement, and One-Tap Guided Check-Ins (*unstuck / 30s vent / wind down*) — plus **`6b` (Voice Library & Optional Full TTS)** vocal cue script/tone specs for *Alice Female* & *Default Male (Albert)*.
+- **Track 1 (Immediate — Milestones `6a`, `6b` & `6c`):**
+  - Milestone `5` (`5a`–`5c`) is 100% shipped and **`6a`/`6b` Beat 0R is complete**; focus next on **`6c` (Voice Library & Optional Full TTS)** vocal cue script/tone specs for *Alice Female* & *Default Male (Albert)* plus optional EN/ID line polish for **`6b` (Living Companion)**.
 - **Track 2 (Horizon — Milestones `7`–`8` & `v4+`):**
   - **Multi-Spot Room States (`M7`):** Cozy Desk / Window / Bed / Balcony behaviors using a compact `5–8` pose subset.
   - **Connected-Node Worlds (`M8`):** Dorm Study Room ↔ Cozy Café ↔ Sunlit Courtyard.
