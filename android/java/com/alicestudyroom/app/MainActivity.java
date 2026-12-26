@@ -546,6 +546,70 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public void saveCsvToDownloads(String csvText, String filename) {
+            if (csvText == null || csvText.trim().isEmpty()) {
+                notifyNativeSave(false, "⚠️ Empty CSV data");
+                return;
+            }
+            ioExecutor.execute(() -> {
+                try {
+                    byte[] bytes = csvText.getBytes(StandardCharsets.UTF_8);
+                    String safeName = sanitizeCsvFilename(filename);
+
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        ContentValues values = new ContentValues();
+                        values.put(MediaStore.Downloads.DISPLAY_NAME, safeName);
+                        values.put(MediaStore.Downloads.MIME_TYPE, "text/csv");
+                        values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/AliceStudyRoom");
+                        values.put(MediaStore.Downloads.IS_PENDING, 1);
+
+                        ContentResolver resolver = getContentResolver();
+                        Uri uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                        if (uri == null) {
+                            throw new IOException("MediaStore.Downloads insert returned null");
+                        }
+                        try (OutputStream out = resolver.openOutputStream(uri)) {
+                            if (out == null) {
+                                throw new IOException("Could not open CSV output stream");
+                            }
+                            out.write(bytes);
+                        }
+                        values.clear();
+                        values.put(MediaStore.Downloads.IS_PENDING, 0);
+                        resolver.update(uri, values, null, null);
+                        notifyNativeSave(true, "📊 Saved Mood CSV to Downloads/AliceStudyRoom/" + safeName);
+                    } else {
+                        File dir;
+                        if (checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED) {
+                            @SuppressWarnings("deprecation")
+                            File pub = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+                            dir = new File(pub, "AliceStudyRoom");
+                        } else {
+                            File appDl = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+                            dir = appDl != null ? new File(appDl, "AliceStudyRoom") : new File(getFilesDir(), "AliceStudyRoom");
+                        }
+                        if (!dir.exists() && !dir.mkdirs()) {
+                            throw new IOException("Failed to create CSV directory");
+                        }
+                        File outFile = new File(dir, safeName);
+                        try (FileOutputStream fos = new FileOutputStream(outFile)) {
+                            fos.write(bytes);
+                        }
+                        MediaScannerConnection.scanFile(
+                                getApplicationContext(),
+                                new String[]{outFile.getAbsolutePath()},
+                                new String[]{"text/csv"},
+                                null
+                        );
+                        notifyNativeSave(true, "📊 Saved Mood CSV as " + safeName);
+                    }
+                } catch (Exception e) {
+                    notifyNativeSave(false, "⚠️ Could not save Mood CSV");
+                }
+            });
+        }
+
+        @JavascriptInterface
         public String getClipboardText() {
             try {
                 final java.util.concurrent.FutureTask<String> task = new java.util.concurrent.FutureTask<>(() -> {
@@ -617,6 +681,16 @@ public class MainActivity extends Activity {
                 : raw.trim().replaceAll("[^a-zA-Z0-9._-]", "_");
         if (!base.toLowerCase(Locale.US).endsWith(".zip")) {
             base = base + ".zip";
+        }
+        return base;
+    }
+
+    private static String sanitizeCsvFilename(String raw) {
+        String base = (raw == null || raw.trim().isEmpty())
+                ? "alice-mood-log.csv"
+                : raw.trim().replaceAll("[^a-zA-Z0-9._-]", "_");
+        if (!base.toLowerCase(Locale.US).endsWith(".csv")) {
+            base = base + ".csv";
         }
         return base;
     }

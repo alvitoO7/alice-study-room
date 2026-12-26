@@ -252,6 +252,7 @@ export function updateEngineControlsUI() {
   if (idleBtn) idleBtn.setAttribute('aria-checked', String(idleOn));
   if (idleTrack) idleTrack.classList.toggle('on', idleOn);
   appHooks.updatePhotoModeControlsUI?.();
+  appHooks.syncLaptopScreen?.();
 }
 
 export function setLofiChannelSelection(channelId = 'auto', { announce = true } = {}) {

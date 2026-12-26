@@ -953,6 +953,158 @@ body.landscape-mobile .photo-mode-bottom-bar {
   gap: 3px;
 }
 
+/* Milestone 6a Step 0: Zero-CDN Semantic Replacements */
+.hud-identity-pill {
+  max-width: 58vw;
+}
+.guide-hint-pill {
+  z-index: 24;
+  max-width: 88vw;
+}
+.reset-target-cb {
+  accent-color: #fb7185;
+}
+.pack-card-preview {
+  width: 9rem;
+  height: 9rem;
+  box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.35), 0 8px 10px -6px rgba(0, 0, 0, 0.25);
+}
+.color-swatch-input {
+  background-color: transparent;
+}
+.photo-shutter-btn {
+  box-shadow: 0 0 24px rgba(255, 255, 255, 0.45);
+}
+
+/* Milestone 6a: Study Desk, Corner Timer HUD, Guided Check-Ins & Mood Weather */
+#study-timer-hud {
+  position: fixed;
+  right: 12px;
+  top: calc(var(--safe-top) + 56px);
+  z-index: 24;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 9999px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #fffbeb;
+  background: rgba(20, 14, 28, 0.78);
+  border: 1px solid rgba(251, 191, 36, 0.38);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+}
+#study-timer-hud.study-hud-break {
+  border-color: rgba(110, 231, 183, 0.48);
+  color: #d1fae5;
+}
+#study-timer-hud.study-hud-done {
+  border-color: rgba(253, 164, 175, 0.65);
+  background: rgba(45, 18, 34, 0.88);
+}
+.study-hud-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 9999px;
+  background: #fbbf24;
+  flex-shrink: 0;
+}
+#study-timer-hud.study-hud-break .study-hud-dot {
+  background: #34d399;
+}
+#study-timer-hud.study-hud-paused .study-hud-dot {
+  background: rgba(254, 243, 199, 0.45);
+}
+.study-tab-pill {
+  padding: 6px 10px;
+  border-radius: 0.75rem;
+  font-size: 11px;
+  font-weight: 600;
+  color: rgba(254, 243, 199, 0.76);
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+.study-tab-pill.active {
+  color: #ffffff;
+  background: rgba(244, 63, 94, 0.28);
+  border-color: rgba(253, 164, 175, 0.5);
+}
+.study-mode-pill {
+  padding: 7px 8px;
+  border-radius: 0.75rem;
+  font-size: 11px;
+  font-weight: 600;
+  text-align: center;
+  color: rgba(254, 243, 199, 0.8);
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+.study-mode-pill.active {
+  color: #fffbeb;
+  background: rgba(245, 158, 11, 0.25);
+  border-color: rgba(252, 211, 77, 0.5);
+}
+.study-clock-readout {
+  font-variant-numeric: tabular-nums;
+  font-size: 2rem;
+  line-height: 1.05;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #fffbeb;
+}
+.study-chip-btn {
+  padding: 5px 9px;
+  border-radius: 9999px;
+  font-size: 11px;
+  font-weight: 600;
+  color: rgba(254, 243, 199, 0.85);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+.study-chip-btn.active {
+  color: #ffffff;
+  background: rgba(244, 63, 94, 0.30);
+  border-color: rgba(253, 164, 175, 0.55);
+}
+.study-breath-ring {
+  width: 68px;
+  height: 68px;
+  border-radius: 9999px;
+  border: 2px solid rgba(110, 231, 183, 0.55);
+  background: radial-gradient(circle, rgba(16, 185, 129, 0.22), rgba(16, 185, 129, 0.04));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 700;
+  color: #d1fae5;
+  transition: transform 1.2s ease-in-out, border-color 0.4s ease;
+}
+.study-breath-ring.inhale {
+  transform: scale(1.16);
+  border-color: rgba(110, 231, 183, 0.85);
+}
+.study-breath-ring.hold {
+  transform: scale(1.16);
+  border-color: rgba(252, 211, 77, 0.75);
+}
+.study-breath-ring.exhale {
+  transform: scale(0.92);
+  border-color: rgba(147, 197, 253, 0.65);
+}
+.study-weather-svg {
+  width: 100%;
+  max-width: 310px;
+  height: auto;
+  display: block;
+  margin: 0 auto;
+}
+.study-prop-dialog {
+  max-width: 26rem;
+}
+
 /* Respect user reduced-motion preferences */
 @media (prefers-reduced-motion: reduce) {
   .ring-spin,
@@ -968,7 +1120,8 @@ body.landscape-mobile .photo-mode-bottom-bar {
   #portrait-loader,
   .tap-btn,
   .toggle-track,
-  .toggle-thumb {
+  .toggle-thumb,
+  .study-breath-ring {
     transition-duration: 0.01ms !important;
   }
 }

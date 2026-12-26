@@ -77,6 +77,12 @@ import {
   applyRestoredControlsUI,
 } from './ui/modalsAndChatUI.js';
 import { bindEvents, armAutoMusicOnFirstGesture } from './ui/eventBindings.js';
+import { recordPassiveMoodSnapshotFromAffective } from './study/moodLogStore.js';
+import {
+  initStudyDeskUI,
+  openStudyPropModal,
+  syncLaptopScreenFromState,
+} from './ui/studyDeskUI.js';
 
 setActiveScheduleProfileGetter(getActiveCharacterProfile);
 
@@ -117,13 +123,25 @@ function refreshUIAfterCharacterOrBackupChange({ announceGreeting = false } = {}
   renderMemoryModal();
   renderMoodInspectorUI();
   updateMemoryBadgeUI();
+  syncLaptopScreenFromState({ force: true });
 }
 
 // Wire cross-layer UI/scene hooks once at startup so the module graph stays strictly acyclic
 Object.assign(appHooks, {
   applyAtmosphereMode,
   getProtectedPortraitTextures,
-  onAffectiveStateChanged: (aff) => syncAffectiveToSceneAndAudio(aff),
+  onAffectiveStateChanged: (aff) => {
+    syncAffectiveToSceneAndAudio(aff);
+    recordPassiveMoodSnapshotFromAffective(aff);
+  },
+  openStudyPropModal,
+  syncLaptopScreen: (opts) => syncLaptopScreenFromState(opts),
+  applyNightAndRainPreset: () => {
+    state.rainMode = 'on';
+    state.autoSchedule = false;
+    applyAtmosphereMode('night', { silent: true, resetLights: true });
+    syncAudioMixerUI();
+  },
   updateEngineControlsUI,
   updatePhotoModeControlsUI,
   update3DOverlays,
@@ -187,6 +205,7 @@ export async function bootApp() {
     initThree();
     setTelemetryHudVisible(false);
     bindEvents();
+    initStudyDeskUI();
     syncAudioMixerUI();
     if (state.musicEnabled) {
       armAutoMusicOnFirstGesture();

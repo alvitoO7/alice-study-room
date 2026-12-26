@@ -158,11 +158,6 @@ export function createDefaultCustomOutfitsList(signatureOverrides = {}) {
       name: 'Signature Outfit',
       ...signatureOverrides,
     }),
-    ...DEFAULT_ALICE_OUTFITS.map((o) => ({
-      ...o,
-      palette: [...o.palette],
-      builtIn: false,
-    })),
   ];
 }
 

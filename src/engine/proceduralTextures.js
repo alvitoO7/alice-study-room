@@ -489,54 +489,143 @@ export function createNotebookTexture() {
   return tex;
 }
 
-export function createLaptopScreenTexture() {
-  const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 320;
-  const ctx = c.getContext('2d');
-  const g = ctx.createLinearGradient(0, 0, 512, 320);
-  g.addColorStop(0, '#1e192e');
-  g.addColorStop(1, '#2b2038');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, 512, 320);
+const _laptopScreenCache = {
+  canvas: null,
+  ctx: null,
+  tex: null,
+  lastSignature: '',
+  isLite: false,
+};
 
+function _drawLaptopScreenCanvas(ctx, w, h, viewModel = null) {
+  const vm = viewModel && typeof viewModel === 'object' ? viewModel : {};
+  const scaleY = h / 320;
+  ctx.save();
+  ctx.scale(1, scaleY);
+
+  const g = ctx.createLinearGradient(0, 0, w, 320);
+  g.addColorStop(0, '#1b162a');
+  g.addColorStop(1, '#2a1f38');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, w, 320);
+
+  // Top bar + window dots
   ctx.fillStyle = 'rgba(255,255,255,0.08)';
-  ctx.fillRect(0, 0, 512, 26);
+  ctx.fillRect(0, 0, w, 28);
   ['#fb7185', '#fbbf24', '#34d399'].forEach((col, i) => {
     ctx.fillStyle = col;
     ctx.beginPath();
-    ctx.arc(18 + i * 16, 13, 4.5, 0, Math.PI * 2);
+    ctx.arc(18 + i * 16, 14, 4.5, 0, Math.PI * 2);
     ctx.fill();
   });
 
+  // Finish anchor in top right
+  const anchor = String(vm.finishAnchor || 'Study Desk • Offline');
+  ctx.fillStyle = 'rgba(254, 243, 199, 0.72)';
+  ctx.font = '600 12px -apple-system, Inter, sans-serif';
+  ctx.textAlign = 'right';
+  ctx.fillText(anchor.slice(0, 28), w - 16, 18);
+  ctx.textAlign = 'left';
+
+  // Left column: Live Study Note title + up to 4 bullets
+  const noteTitle = String(vm.title || 'Study Session').slice(0, 28);
   ctx.fillStyle = '#fae0c8';
-  ctx.font = 'bold 20px -apple-system, sans-serif';
-  ctx.fillText('Study Notes • Ch. 7', 28, 70);
+  ctx.font = 'bold 19px -apple-system, Inter, sans-serif';
+  ctx.fillText(noteTitle, 22, 66);
 
-  ctx.fillStyle = 'rgba(255, 238, 224, 0.55)';
-  for (let i = 0; i < 7; i++) {
-    ctx.fillRect(28, 96 + i * 26, 150 + ((i * 53) % 115), 7);
-  }
+  const bullets = Array.isArray(vm.bullets) && vm.bullets.length > 0
+    ? vm.bullets.slice(0, 4)
+    : ['Double-tap laptop to edit notes', 'Pick a 15m, 25m, 50m, or Flow sprint'];
+  ctx.font = '500 13px -apple-system, Inter, sans-serif';
+  bullets.forEach((line, idx) => {
+    const y = 102 + idx * 36;
+    ctx.fillStyle = '#fb7185';
+    ctx.beginPath();
+    ctx.arc(28, y - 4, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255, 242, 230, 0.86)';
+    const trimmed = String(line || '').slice(0, 34);
+    ctx.fillText(trimmed, 40, y);
+  });
 
-  ctx.fillStyle = 'rgba(232, 78, 104, 0.25)';
-  ctx.fillRect(326, 48, 160, 120);
-  ctx.strokeStyle = 'rgba(253, 164, 175, 0.35)';
-  ctx.strokeRect(326, 48, 160, 120);
-  ctx.fillStyle = '#ffd1da';
-  ctx.font = 'bold 17px -apple-system, sans-serif';
-  ctx.fillText('Lo-Fi Mix', 344, 82);
-  ctx.fillStyle = 'rgba(255, 224, 210, 0.72)';
-  ctx.font = '13px -apple-system, sans-serif';
-  ctx.fillText('Rainy Dorm Beats', 344, 106);
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
-  ctx.fillRect(344, 132, 122, 6);
-  ctx.fillStyle = '#fb7185';
-  ctx.fillRect(344, 132, 78, 6);
+  // Right column: Focus Timer card
+  const isBreak = vm.phase === 'break' || vm.phase === 'break_done';
+  const isDone = vm.phase === 'awaiting_decision';
+  ctx.fillStyle = isBreak
+    ? 'rgba(16, 185, 129, 0.20)'
+    : (isDone ? 'rgba(244, 63, 94, 0.28)' : 'rgba(245, 158, 11, 0.18)');
+  ctx.fillRect(322, 46, 172, 146);
+  ctx.strokeStyle = isBreak
+    ? 'rgba(110, 231, 183, 0.48)'
+    : (isDone ? 'rgba(253, 164, 175, 0.6)' : 'rgba(252, 211, 77, 0.45)');
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(322, 46, 172, 146);
+
+  ctx.fillStyle = isBreak ? '#a7f3d0' : '#fde68a';
+  ctx.font = '700 12px -apple-system, Inter, sans-serif';
+  ctx.fillText(String(vm.phaseLabel || 'STUDY DESK').slice(0, 18), 336, 72);
+
+  ctx.fillStyle = '#fffbeb';
+  ctx.font = '800 24px -apple-system, Inter, monospace';
+  ctx.fillText(String(vm.timerText || '25m READY').slice(0, 13), 336, 114);
+
+  ctx.fillStyle = 'rgba(255, 238, 224, 0.78)';
+  ctx.font = '500 11px -apple-system, Inter, sans-serif';
+  ctx.fillText(String(vm.rhythmText || '0 sprints today · 0/7 days').slice(0, 24), 336, 150);
+
+  // Subtle decorative progress track
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
+  ctx.fillRect(336, 168, 142, 6);
+  ctx.fillStyle = isBreak ? '#34d399' : '#fb7185';
+  ctx.fillRect(336, 168, vm.running ? 98 : 42, 6);
+
+  // Footer note
+  ctx.fillStyle = 'rgba(255, 224, 210, 0.50)';
+  ctx.font = '500 11px -apple-system, Inter, sans-serif';
+  ctx.fillText('Lo-Fi Study Desk • Offline Pomodoro & Notes', 22, 294);
+  ctx.restore();
+}
+
+export function createLaptopScreenTexture({ isLite = false, viewModel = null } = {}) {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = isLite ? 256 : 320;
+  const ctx = c.getContext('2d');
+  _drawLaptopScreenCanvas(ctx, c.width, c.height, viewModel);
 
   const tex = new THREE.CanvasTexture(c);
-  tex.anisotropy = 4;
+  tex.generateMipmaps = false;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+
+  _laptopScreenCache.canvas = c;
+  _laptopScreenCache.ctx = ctx;
+  _laptopScreenCache.tex = tex;
+  _laptopScreenCache.isLite = Boolean(isLite);
+  _laptopScreenCache.lastSignature = `${Boolean(isLite)}|${viewModel?.signature || 'init'}`;
   return tex;
+}
+
+export function updateLaptopScreenTexture(viewModel = null, { isLite = null, force = false } = {}) {
+  if (!_laptopScreenCache.tex || !_laptopScreenCache.canvas || !_laptopScreenCache.ctx) {
+    return false;
+  }
+  const nextLite = typeof isLite === 'boolean' ? isLite : _laptopScreenCache.isLite;
+  const sig = `${nextLite}|${viewModel?.signature || 'default'}`;
+  if (!force && sig === _laptopScreenCache.lastSignature) {
+    return false;
+  }
+  const targetH = nextLite ? 256 : 320;
+  if (_laptopScreenCache.canvas.height !== targetH) {
+    _laptopScreenCache.canvas.height = targetH;
+  }
+  _laptopScreenCache.isLite = nextLite;
+  _laptopScreenCache.lastSignature = sig;
+  _drawLaptopScreenCanvas(_laptopScreenCache.ctx, _laptopScreenCache.canvas.width, _laptopScreenCache.canvas.height, viewModel);
+  _laptopScreenCache.tex.needsUpdate = true;
+  return true;
 }
 
 export function createWallClockDialTexture({ brandLabel = 'ALICE • STUDIO' } = {}) {

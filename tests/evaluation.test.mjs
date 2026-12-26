@@ -91,6 +91,9 @@ const PURE_LOGIC_MODULES = [
   path.join(rootDir, 'src', 'character', 'characterBundleZip.js'),
   path.join(rootDir, 'src', 'affective', 'expressionMapper.js'),
   path.join(rootDir, 'src', 'affective', 'chatMoodEngine.js'),
+  path.join(rootDir, 'src', 'study', 'pomodoroEngine.js'),
+  path.join(rootDir, 'src', 'study', 'moodLogStore.js'),
+  path.join(rootDir, 'src', 'study', 'guidedCheckInEngine.js'),
 ];
 const { code: pureLogicBundle } = bundleModuleFiles(PURE_LOGIC_MODULES, {
   rootDir,
@@ -535,6 +538,51 @@ function loadRealAppHelpers({
       PLUTCHIK_EXPRESSIONS,
       ALL_EXPRESSIONS,
       EXPRESSION_MAP,
+      MAX_MOOD_LOG_ENTRIES,
+      createDefaultStudyDeskState,
+      normalizeStudyDeskState,
+      normalizeMoodLogEntry,
+      normalizeMoodLogArray,
+      POMODORO_PRESETS,
+      POMODORO_MODE_ORDER,
+      computeFlowtimeBreakMinutes,
+      getRollingRhythmSummary,
+      recordCompletedFocusSprint,
+      setPomodoroMode,
+      startPomodoroFocus,
+      pausePomodoroTimer,
+      resumePomodoroTimer,
+      resetPomodoroTimer,
+      startEarnedBreak,
+      takeFlowtimeBreak,
+      extendFocusOvertime,
+      tickPomodoroTimer,
+      updateLaptopNote,
+      pinStepToLaptopNote,
+      saveWindDownBulletsToLaptopNote,
+      getPomodoroSnapshot,
+      getLaptopScreenViewModel,
+      mapVadToMoodWeather,
+      getMoodLogEntries,
+      isAutoLogMoodFromChatEnabled,
+      setAutoLogMoodFromChat,
+      addMoodLogEntry,
+      deleteMoodLogEntry,
+      clearMoodLog,
+      recordPassiveMoodSnapshotFromAffective,
+      getMoodWeatherSummary,
+      exportMoodLogToJson,
+      sanitizeCsvTextCell,
+      formatCsvNumericCell,
+      exportMoodLogToCsv,
+      UNSTUCK_FRICTION_OPTIONS,
+      VENT_EMOTION_CHIPS,
+      WIND_DOWN_BREATH_PHASES,
+      detectCheckInLanguage,
+      buildCheckInHandoffPrompt,
+      runUnstuckCheckIn,
+      runVentCheckIn,
+      runWindDownCheckIn,
       ${controllerExports}
     };
   `;
@@ -2932,56 +2980,27 @@ test('AbyssalLoFiAudioEngine uses cozy 0.7-1.0s dorm reverb, 5-8% voice wet, dec
   if (audio.rainStopTimer) clearTimeout(audio.rainStopTimer);
 });
 
-const M5A_REQUIRED_MODULES = [
-  'src/character/outfitProfiles.js',
-  'src/character/scheduleResolver.js',
-  'src/character/chromaCutoutUtils.js',
-  'src/character/zipInflateRaw.js',
-  'src/character/memoryAndResetUtils.js',
-  'src/character/portraitPackZip.js',
-  'src/character/portraitPackBridge.js',
-  'src/character/characterBundleZip.js',
-  'src/character/portraitLandmarks.js',
-  'src/character/sessionBackup.js',
-  'src/character/statePersistence.js',
-  'src/ai/imageProviderEngine.js',
-  'src/engine/portraitCacheManager.js',
-  'src/engine/postProcessing.js',
-  'src/engine/proceduralGeometry.js',
-  'src/engine/proceduralTextures.js',
-  'src/engine/watchdog.js',
-  'src/shaders/alice25DShader.js',
-  'src/shaders/atmosphereShaders.js',
-  'src/shaders/windowSkyShader.js',
-  'src/scene/keyboardOrbit.js',
-  'src/scene/roomPresets.js',
-  'src/scene/scenePropsAndVisuals.js',
-  'src/scene/studyRoomArchitecture.js',
-  'src/scene/studyRoomV2.js',
-  'src/audio/lofiChannels.js',
-  'src/audio/audioBuffers.js',
-  'src/audio/abyssalLoFiAudio.js',
-  'src/affective/expressionMapper.js',
-  'src/ui/secondaryModals.js',
-  'src/ui/chatSheetLayout.js',
-  'src/ui/toastAndOverlaysUI.js',
-  'src/ui/photoModeUI.js',
-  'src/ui/personaAndMemoryUI.js',
-  'src/ui/characterStudioV2UI.js',
-  'src/ui/faceAndVoiceStudioUI.js',
-  'src/ui/roomAndStudioUI.js',
-  'src/ui/packAndAiBindings.js',
-  'src/ui/settingsAndBackupBindings.js',
-  'src/ui/sheetAndShortcutBindings.js',
-  'src/ui/eventBindings.js',
-];
+function walkSrcJsModules(dirAbs, baseDir = rootDir) {
+  const out = [];
+  for (const entry of fs.readdirSync(dirAbs, { withFileTypes: true })) {
+    const abs = path.join(dirAbs, entry.name);
+    if (entry.isDirectory()) {
+      out.push(...walkSrcJsModules(abs, baseDir));
+    } else if (entry.isFile() && entry.name.endsWith('.js')) {
+      out.push(path.relative(baseDir, abs).split(path.sep).join('/'));
+    }
+  }
+  return out.sort();
+}
 
-test('Milestone 5c (v2.10.3 / vc48): version sync, Milestones 1-8 docs & <1,090-line acyclic module headroom (always-on)', () => {
+const ALL_SRC_JS_MODULES = walkSrcJsModules(path.join(rootDir, 'src'), rootDir);
+
+test('Milestone 6a (v2.11.0-beta / vc49): version sync, Milestones 1-8 docs & recursive <1,090-line acyclic module headroom (always-on)', () => {
   // 1. Exact versioned artifact names & package.json / AndroidManifest.xml sync
   const pkg = JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8'));
-  assert.equal(pkg.version, '2.10.3');
-  assert.equal(path.basename(distHtmlPath), 'alice_study_room_v2.10.3.html');
-  assert.equal(path.basename(distApkPath), 'AliceStudyRoom-v2.10.3-vc48.apk');
+  assert.equal(pkg.version, '2.11.0-beta');
+  assert.equal(path.basename(distHtmlPath), 'alice_study_room_v2.11.0-beta.html');
+  assert.equal(path.basename(distApkPath), 'AliceStudyRoom-v2.11.0-beta-vc49.apk');
 
   // 2. Room, Top HUD, Drag Chat & Telemetry IDs present + public/index.html stays < 850 lines
   const htmlLines = publicHtml.split('\n').length;
@@ -2995,15 +3014,32 @@ test('Milestone 5c (v2.10.3 / vc48): version sync, Milestones 1-8 docs & <1,090-
   }
   assert.ok(publicHtml.includes('>Character<'), 'bottom nav and Character sheet title updated cleanly');
 
-  // 3. All ES modules exist, are < 1,090 lines (< 1,200), and settingsAndBackupBindings.js is < 700 lines
-  for (const rel of M5A_REQUIRED_MODULES) {
+  // 3. Permanent recursive src/**/*.js walk: every module < 1,090 lines, strictly acyclic, and new src/study/* included
+  assert.ok(ALL_SRC_JS_MODULES.length >= 57, `expected >= 57 ES modules across src/ (got ${ALL_SRC_JS_MODULES.length})`);
+  for (const requiredStudyMod of [
+    'src/study/pomodoroEngine.js',
+    'src/study/moodLogStore.js',
+    'src/study/guidedCheckInEngine.js',
+    'src/ui/studyDeskUI.js',
+  ]) {
+    assert.ok(ALL_SRC_JS_MODULES.includes(requiredStudyMod), `missing required Milestone 6a module: ${requiredStudyMod}`);
+  }
+  for (const rel of ALL_SRC_JS_MODULES) {
     const absPath = path.join(rootDir, rel);
-    assert.ok(fs.existsSync(absPath), `missing required ES module: ${rel}`);
     const modLines = fs.readFileSync(absPath, 'utf8').split('\n').length;
     assert.ok(modLines < 1090, `${rel} must stay < 1,090 lines (got ${modLines})`);
   }
-  const settingsBindLines = fs.readFileSync(path.join(rootDir, 'src', 'ui', 'settingsAndBackupBindings.js'), 'utf8').split('\n').length;
-  assert.ok(settingsBindLines < 700, `settingsAndBackupBindings.js must stay < 700 lines after split (got ${settingsBindLines})`);
+  const graph = collectModuleGraph(path.join(rootDir, 'src', 'main.js'), rootDir);
+  assert.equal(graph.order.length, ALL_SRC_JS_MODULES.length, `all ${ALL_SRC_JS_MODULES.length} src/**/*.js modules are reachable in the acyclic DAG (got ${graph.order.length})`);
+
+  // Frozen Milestone 6a file caps (0 net growth)
+  const countLines = (rel) => fs.readFileSync(path.join(rootDir, rel), 'utf8').trimEnd().split('\n').length;
+  assert.ok(countLines('src/audio/abyssalLoFiAudio.js') <= 1063, 'abyssalLoFiAudio.js stays <= 1,063 lines');
+  assert.ok(countLines('src/ui/modalsAndChatUI.js') <= 1057, 'modalsAndChatUI.js stays <= 1,057 lines');
+  assert.ok(countLines('src/scene/studyRoomArchitecture.js') <= 1053, 'studyRoomArchitecture.js stays <= 1,053 lines');
+  assert.ok(countLines('src/character/portraitController.js') <= 1042, 'portraitController.js stays <= 1,042 lines');
+  assert.ok(countLines('src/affective/chatMoodEngine.js') <= 654, 'chatMoodEngine.js stays <= 654 lines');
+  assert.ok(countLines('src/ui/settingsAndBackupBindings.js') < 700, 'settingsAndBackupBindings.js stays < 700 lines');
 
   // 4. CONTEXT.md & BACKLOG.md are harmonized to Milestones 1-8 + Idea Pool with Pre-Milestone Review gates on M4-M8
   const contextDoc = fs.readFileSync(path.join(rootDir, 'CONTEXT.md'), 'utf8');
@@ -3019,7 +3055,7 @@ test('Milestone 5c (v2.10.3 / vc48): version sync, Milestones 1-8 docs & <1,090-
   assert.ok(/Pre-Milestone Review Required/i.test(backlogDoc), 'BACKLOG.md flags Milestones 4-8 for Pre-Milestone Review');
 });
 
-test('Milestone 5a (v2.10.0-beta.3 / vc39): versioned single-file HTML & signed APK bundle parity', (t) => {
+test('Milestone 6a (v2.11.0-beta / vc49): versioned single-file HTML & signed APK bundle parity (all src/**/*.js)', (t) => {
   const distHtml = readDistHtmlIfBuilt(t);
   if (!distHtml) return;
   assert.ok(distHtml.includes('<style id="app-styles">'), 'dist single-file HTML inlines public/styles/app.css');
@@ -3028,7 +3064,7 @@ test('Milestone 5a (v2.10.0-beta.3 / vc39): versioned single-file HTML & signed 
   if (!apkBytes) return;
   const apkAscii = apkBytes.toString('latin1');
   assert.ok(apkAscii.includes('assets/www/styles/app.css'), 'APK bundles assets/www/styles/app.css');
-  for (const rel of M5A_REQUIRED_MODULES) {
+  for (const rel of ALL_SRC_JS_MODULES) {
     assert.ok(distHtml.includes(`// --- Module: ${rel} ---`), `single-file HTML missing bundled module ${rel}`);
     assert.ok(apkAscii.includes(`assets/www/${rel}`), `APK missing module assets/www/${rel}`);
   }
@@ -5533,10 +5569,10 @@ test('Milestone 5a: per-character outfits[] isolation, CRUD protection, #FF00FF 
   assert.equal(ex.deleteActiveCharacterOutfit('red').reason, 'built_in_protected', 'Alice built-in outfit cannot be deleted');
   assert.equal(ex.upsertActiveCharacterOutfit({ id: 'red', short: 'Hack' }).reason, 'built_in_protected', 'Alice built-in outfit cannot be overwritten');
 
-  // 2. Custom companion starts with Signature + 4 editable/deletable classics (builtIn: false)
+  // 2. Custom companion starts with clean Signature-only wardrobe (builtIn: false, zero Alice classic sweater bleed)
   const customRec = ex.createCustomCharacterSlot({ name: 'Alya' });
   const alyaOutfits = ex.resolveCharacterOutfits(customRec.profile);
-  assert.equal(alyaOutfits.length, 5);
+  assert.equal(alyaOutfits.length, 1);
   assert.equal(alyaOutfits[0].id, 'signature');
   assert.equal(alyaOutfits[0].short, 'Signature');
   assert.ok(alyaOutfits.every((o) => o.builtIn === false));
@@ -5561,12 +5597,11 @@ test('Milestone 5a: per-character outfits[] isolation, CRUD protection, #FF00FF 
 
   const delRes = ex.deleteActiveCharacterOutfit(addedGreen.outfit.id);
   assert.equal(delRes.ok, true);
-  assert.equal(ex.resolveCharacterOutfits(ex.getActiveCharacterProfile()).length, 5);
+  assert.equal(ex.resolveCharacterOutfits(ex.getActiveCharacterProfile()).length, 1);
 
-  // 4. Legacy backup record lacking outfits[] migrates cleanly to Signature + 4 editable classics
+  // 4. Legacy backup record lacking outfits[] migrates cleanly to Signature-only
   const migratedProfile = ex.createCharacterProfile({ id: 'char_legacy', name: 'Nadia' });
-  assert.equal(migratedProfile.outfits[0].id, 'signature', 'legacy custom slot migrates cleanly with signature first');
-  assert.equal(ex.resolveValidOutfitKey(migratedProfile, 'red'), 'red', 'legacy red outfit stays valid on custom companion');
+  assert.deepEqual(Array.from(migratedProfile.outfits, (o) => o.id), ['signature'], 'legacy custom slot migrates cleanly with signature only');
   assert.equal(ex.resolveValidOutfitKey(migratedProfile, 'unknown_key'), 'signature', 'unknown outfit clamps cleanly to signature');
 
   // 5. Optional 1-shot vision auto-describe populates headwear/accessories & auto-magenta, skips offline / text-only
@@ -5849,29 +5884,30 @@ test('Milestone 5a: multi-file matchPortraitFilenameToKey, importManualPosePackF
   assert.equal(tpl.portraits[0].outfit, 'signature');
 });
 
-test('Milestone 5a Beat 3 (v2.10.0-beta.2): Signature + 4 editable/deletable classics, deletion persistence & IndexedDB orphan-outfit auto-recovery', async () => {
+test('Milestone 6a Step 0 (Clean Custom Wardrobe): Signature-only start, custom CRUD/deletion persistence, last_outfit_protected & IndexedDB orphan-outfit auto-recovery', async () => {
   const h = loadRealAppHelpers({ includePortraitController: true });
   const ex = h.exports;
 
-  // 1. Brand-new custom companion initializes with 5 outfits: Signature first + 4 editable/deletable classics (builtIn: false)
+  // 1. Brand-new custom companion initializes with clean ['signature'] only (zero Alice classic sweater bleed)
   const rec = ex.createCustomCharacterSlot({ name: 'Kirana' });
   const cid = rec.profile.id;
   const initialOutfits = ex.resolveCharacterOutfits(rec.profile);
-  assert.deepEqual(Array.from(initialOutfits, (o) => o.id), ['signature', 'red', 'cream', 'denim', 'green']);
+  assert.deepEqual(Array.from(initialOutfits, (o) => o.id), ['signature']);
   assert.equal(initialOutfits[0].short, 'Signature');
   assert.equal(initialOutfits[0].name, 'Signature Outfit');
-  assert.ok(initialOutfits.every((o) => o.builtIn === false), 'all 5 outfits on custom companion are editable/deletable');
+  assert.equal(initialOutfits[0].builtIn, false, 'custom companion Signature outfit is editable (builtIn: false)');
   assert.equal(ex.state.outfit, 'signature', 'brand-new custom companion defaults to signature outfit');
-
-  // 2. Deleting classic outfits sticks after customOutfitsInitialized=true (cannot delete last remaining)
-  assert.equal(ex.deleteActiveCharacterOutfit('red').ok, true);
-  assert.equal(ex.deleteActiveCharacterOutfit('cream').ok, true);
-  assert.equal(ex.deleteActiveCharacterOutfit('denim').ok, true);
-  assert.equal(ex.deleteActiveCharacterOutfit('green').ok, true);
-  const afterDeletes = ex.resolveCharacterOutfits(ex.getActiveCharacterProfile());
-  assert.deepEqual(Array.from(afterDeletes, (o) => o.id), ['signature'], 'deleted classics stay deleted once customOutfitsInitialized=true');
-  assert.equal(ex.getActiveCharacterProfile().customOutfitsInitialized, true);
   assert.equal(ex.deleteActiveCharacterOutfit('signature').reason, 'last_outfit_protected', 'last remaining outfit is protected');
+
+  // 2. Custom CRUD add + delete sticks cleanly via customOutfitsInitialized=true
+  const added = ex.upsertActiveCharacterOutfit({ short: 'Cozy Hoodie', prompt: 'oversized lavender hoodie' });
+  assert.equal(added.ok, true);
+  assert.equal(ex.resolveCharacterOutfits(ex.getActiveCharacterProfile()).length, 2);
+  assert.equal(ex.deleteActiveCharacterOutfit(added.outfit.id).ok, true);
+  const afterDeletes = ex.resolveCharacterOutfits(ex.getActiveCharacterProfile());
+  assert.deepEqual(Array.from(afterDeletes, (o) => o.id), ['signature'], 'deleted custom outfits stay deleted once customOutfitsInitialized=true');
+  assert.equal(ex.getActiveCharacterProfile().customOutfitsInitialized, true);
+  assert.equal(ex.deleteActiveCharacterOutfit('signature').reason, 'last_outfit_protected', 'last remaining outfit stays protected');
 
   // 3. IndexedDB orphan-outfit recovery: pre-update custom companion with saved 'red' portraits (and custom 'orange')
   const tinyWebp = 'data:image/webp;base64,UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=';
@@ -7409,6 +7445,245 @@ test('Milestone 5c (v2.10.3-beta): Photo Mode 1x/2x/3x bounded tiers, Lite 2x ca
   assert.ok(countLines('src/ui/roomAndStudioUI.js') < 860, `roomAndStudioUI.js dropped < 860 lines (got ${countLines('src/ui/roomAndStudioUI.js')})`);
   assert.ok(countLines('public/index.html') < 820, `public/index.html < 820 lines (got ${countLines('public/index.html')})`);
 });
+
+test('Milestone 6a Step 0 (Permanent Guardrail): Zero-CDN Tailwind class audit across public/index.html & src/ui/**/*.js + 4-preset top mode label', () => {
+  const vendorTw = fs.readFileSync(path.join(rootDir, 'public', 'vendor', 'tailwind.css'), 'utf8');
+  const combinedCss = `${vendorTw}\n${publicCss}`;
+  const uiFiles = [
+    path.join(rootDir, 'public', 'index.html'),
+    ...walkSrcJsModules(path.join(rootDir, 'src', 'ui'), rootDir).map((rel) => path.join(rootDir, rel)),
+  ];
+  const guardedTwRe = /^(?:(?:hover|focus|active|disabled|sm|md|lg|xl|focus-visible):)?(?:(?:bg|text|border|accent|ring|shadow|z|max-w|min-w|max-h|min-h|line-clamp|resize)-(?:.*\[.*\]|.*\/.*|(?:rose|amber|emerald|indigo|violet|sky|cyan|slate|zinc|neutral|stone|red|green|blue|yellow|orange|pink|purple|teal|lime|fuchsia|black|white|transparent)(?:-\d+)?)|z-\[\d+\]|accent-\S+|line-clamp-\d+|resize-(?:x|y|both|none))$/;
+  const cssEscape = (cls) => cls.replace(/([:\\/\[\]#(),.%])/g, '\\$1');
+  const regexEscape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const uncompiled = [];
+
+  for (const abs of uiFiles) {
+    const src = fs.readFileSync(abs, 'utf8');
+    const rel = path.relative(rootDir, abs).split(path.sep).join('/');
+    for (const m of src.matchAll(/class(?:Name)?\s*=\s*["'`]([^"'`]+)["'`]/g)) {
+      const cleaned = m[1].replace(/\$\{[^}]*\}/g, ' ');
+      for (const tok of cleaned.split(/\s+/).filter(Boolean)) {
+        if (!guardedTwRe.test(tok) || tok.includes('$')) continue;
+        const sel = `.${cssEscape(tok)}`;
+        const re = new RegExp(`${regexEscape(sel)}(?![A-Za-z0-9_\\\\-])`);
+        if (!re.test(combinedCss)) uncompiled.push(`${tok} (${rel})`);
+      }
+    }
+  }
+  assert.deepEqual(uncompiled, [], `Found uncompiled zero-CDN Tailwind class(es): ${uncompiled.join(', ')}`);
+
+  // Stale #btn-top-mode label refreshed to 4-preset Daylight / Golden Hour / Blue Hour / Night
+  assert.ok(publicHtml.includes('Daylight, Golden Hour, Blue Hour, Night'), '#btn-top-mode aria-label updated to 4 presets');
+  assert.ok(!publicHtml.includes('(Evening, Morning, Weekend)'), 'stale 3-preset label removed from #btn-top-mode');
+});
+
+test('Milestone 6a: Study Desk Pomodoro/Flowtime (4 modes, +5m flow overtime, Rolling Rhythm, Live 3D Laptop Note & idle-safe texture)', () => {
+  const { exports: ex } = loadRealAppHelpers();
+
+  // 1. All 4 modes & Flowtime earned-break tiering (<=25m -> 5m, 25-50m -> 8m, >50m -> 10m)
+  assert.deepEqual(Array.from(ex.POMODORO_MODE_ORDER), ['15_3', '25_5', '50_10', 'flowtime']);
+  assert.equal(ex.computeFlowtimeBreakMinutes(12 * 60), 5);
+  assert.equal(ex.computeFlowtimeBreakMinutes(25 * 60), 5);
+  assert.equal(ex.computeFlowtimeBreakMinutes(32 * 60), 8);
+  assert.equal(ex.computeFlowtimeBreakMinutes(50 * 60), 8);
+  assert.equal(ex.computeFlowtimeBreakMinutes(55 * 60), 10);
+
+  // 2. Countdown completion triggers awaiting_decision + records sprint + equal +5m Stay in Flow increments overtimeDismissCount
+  const t0 = Date.UTC(2026, 10, 18, 12, 0, 0);
+  ex.setPomodoroMode('15_3');
+  const started = ex.startPomodoroFocus(t0);
+  assert.equal(started.phase, 'focus');
+  assert.equal(started.running, true);
+  assert.ok(started.finishAnchor.startsWith('Until '), 'sets wall clock finish anchor');
+
+  // Tick 15m -> completes focus sprint, transitions to awaiting_decision
+  const done = ex.tickPomodoroTimer(t0 + 15 * 60 * 1000);
+  assert.equal(done.completedFocus, true);
+  assert.equal(done.snapshot.phase, 'awaiting_decision');
+  assert.equal(done.snapshot.rhythm.sprintsToday, 1);
+  assert.equal(done.snapshot.rhythm.focusedMinutesToday, 15);
+  assert.equal(done.snapshot.rhythm.activeDaysLast7, 1);
+
+  // Equal "+5 min (Stay in Flow)" increments overtimeDismissCount & resumes focus
+  const extended = ex.extendFocusOvertime(5, t0 + 15 * 60 * 1000);
+  assert.equal(extended.phase, 'focus');
+  assert.equal(extended.overtimeDismissCount, 1);
+  assert.equal(extended.remainingSec, 300);
+
+  // Flowtime count-up -> Take Break awards 8m break after 35m focus
+  ex.setPomodoroMode('flowtime');
+  ex.startPomodoroFocus(t0);
+  ex.tickPomodoroTimer(t0 + 35 * 60 * 1000);
+  const flowBreak = ex.takeFlowtimeBreak(t0 + 35 * 60 * 1000);
+  assert.equal(flowBreak.phase, 'break');
+  assert.equal(flowBreak.earnedBreakMinutes, 8);
+  assert.equal(flowBreak.rhythm.sprintsToday, 2);
+
+  // 3. Guilt-free Rolling Rhythm: rest days NEVER zero out lifetimeSprints or activeDaysLast7
+  const rhythmWithRestGap = ex.getRollingRhythmSummary({
+    todayDateKey: '2026-11-16',
+    sprintsToday: 2,
+    focusedMinutesToday: 50,
+    activeDays: ['2026-11-14', '2026-11-16', '2026-11-18'],
+    lifetimeSprints: 12,
+    lifetimeMinutes: 300,
+  }, Date.UTC(2026, 10, 19, 12, 0, 0));
+  assert.equal(rhythmWithRestGap.activeDaysLast7, 3, 'counts active days across 7-day window without consecutive-day penalty');
+  assert.equal(rhythmWithRestGap.lifetimeSprints, 12, 'rest day preserves lifetimeSprints');
+  assert.equal(rhythmWithRestGap.sprintsToday, 0, 'new day resets only today counter cleanly');
+
+  // 4. Live 3D Laptop Note model + whole-minute signature dedup + texture & idle-safe invariants
+  const note = ex.updateLaptopNote({ title: 'Stats Ch. 4 Review', bullets: ['Check p-values', 'Plot residuals'] });
+  assert.equal(note.title, 'Stats Ch. 4 Review');
+  const pinned = ex.pinStepToLaptopNote('Open R script for 2 mins');
+  assert.equal(pinned.bullets[0], 'Open R script for 2 mins', 'pinStepToLaptopNote puts 2-min step on line 1');
+
+  const vm1 = ex.getLaptopScreenViewModel(t0 + 35 * 60 * 1000 + 1000);
+  const vm2 = ex.getLaptopScreenViewModel(t0 + 35 * 60 * 1000 + 2000);
+  assert.equal(vm1.signature, vm2.signature, 'sub-minute ticks share identical 3D laptop texture signature (<= 1/min redraw)');
+
+  const procTexSrc = fs.readFileSync(path.join(rootDir, 'src', 'engine', 'proceduralTextures.js'), 'utf8');
+  assert.ok(procTexSrc.includes('export function updateLaptopScreenTexture('), 'proceduralTextures exports in-place updateLaptopScreenTexture');
+  assert.ok(procTexSrc.includes('tex.generateMipmaps = false;') && procTexSrc.includes('tex.minFilter = THREE.LinearFilter;'), 'laptop CanvasTexture sets generateMipmaps=false and LinearFilter');
+  assert.ok(procTexSrc.includes('isLite ? 256 : 320'), 'laptop texture uses 512x256 in Lite mode and 512x320 default');
+
+  const studyDeskUiSrc = fs.readFileSync(path.join(rootDir, 'src', 'ui', 'studyDeskUI.js'), 'utf8')
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/\/\/[^\n]*/g, '');
+  assert.ok(!studyDeskUiSrc.includes('markActiveInteraction('), 'studyDeskUI 1 Hz DOM countdown NEVER calls markActiveInteraction() to preserve 30 FPS idle pacing');
+});
+
+test('Milestone 6a: Mood Log Store (180 cap), 2D Mood Weather, lossless v2.10.x backup migration & OWASP CWE-1236 CSV + Android saveCsvToDownloads', () => {
+  const { exports: ex } = loadRealAppHelpers();
+
+  // 1. Non-judgmental 2D Mood Weather mapper (including Dominance/control split)
+  assert.equal(ex.mapVadToMoodWeather({ v: 0.5, a: 0.4, d: 0.3 }).label, 'Energized / Bright');
+  assert.equal(ex.mapVadToMoodWeather({ v: 0.3, a: -0.2, d: 0.2 }).label, 'Calm & Steady');
+  assert.equal(ex.mapVadToMoodWeather({ v: -0.2, a: 0.5, d: 0.4 }).label, 'Fired Up');
+  assert.equal(ex.mapVadToMoodWeather({ v: -0.4, a: 0.5, d: -0.4 }).label, 'Stretched Thin');
+  assert.equal(ex.mapVadToMoodWeather({ v: -0.5, a: -0.4, d: -0.3 }).label, 'Low Battery / Heavy');
+
+  // 2. 180-entry rolling cap & delete/clear
+  ex.clearMoodLog();
+  for (let i = 0; i < 195; i++) {
+    ex.addMoodLogEntry({ ts: 1700000000000 + i * 60000, v: 0.1, a: -0.1, d: 0.2, src: 'manual', tag: `t${i}`, note: `n${i}` });
+  }
+  const capped = ex.getMoodLogEntries();
+  assert.equal(capped.length, 180, 'moodLog rolling cap enforced at MAX_MOOD_LOG_ENTRIES = 180');
+  assert.equal(capped[0].tag, 't15', 'oldest entries roll off cleanly');
+
+  const delOk = ex.deleteMoodLogEntry(capped[0].id);
+  assert.equal(delOk, true);
+  assert.equal(ex.getMoodLogEntries().length, 179);
+
+  // 3. Column-typed OWASP CWE-1236 CSV sanitization (ASCII + full-width triggers neutralized; numeric floats stay bare)
+  assert.equal(ex.sanitizeCsvTextCell('=CMD|"/C calc"!A0'), `"'=CMD|""/C calc""!A0"`);
+  assert.equal(ex.sanitizeCsvTextCell('+1+1'), `"'` + `+1+1"`);
+  assert.equal(ex.sanitizeCsvTextCell('-2+3'), `"'-2+3"`);
+  assert.equal(ex.sanitizeCsvTextCell('@SUM(A1:A2)'), `"'@SUM(A1:A2)"`);
+  assert.equal(ex.sanitizeCsvTextCell('\t=1+1'), `"'\t=1+1"`);
+  assert.equal(ex.sanitizeCsvTextCell('\uFF1D1+1'), `"'\uFF1D1+1"`);
+  assert.equal(ex.sanitizeCsvTextCell('\uFF0B1+1'), `"'\uFF0B1+1"`);
+  assert.equal(ex.sanitizeCsvTextCell('\uFF0D1+1'), `"'\uFF0D1+1"`);
+  assert.equal(ex.sanitizeCsvTextCell('\uFF20SUM(1)'), `"'\uFF20SUM(1)"`);
+  assert.equal(ex.sanitizeCsvTextCell('line1\n=evil'), `"line1 =evil"`);
+
+  const csv = ex.exportMoodLogToCsv([
+    { id: 'x1', ts: Date.UTC(2026, 10, 18, 8, 0, 0), v: -0.45, a: 0.3, d: -0.25, src: 'checkin_vent', tag: '=SUM(1,2)', note: '＝malicious\n"quoted"' },
+  ]);
+  const csvLines = csv.split('\r\n');
+  assert.equal(csvLines[0], 'timestamp_iso,valence,arousal,dominance,weather_label,source,tag,note');
+  assert.ok(csvLines[1].includes(',-0.45,0.3,-0.25,'), 'numeric V/A/D columns remain bare finite floats (no leading apostrophe)');
+  assert.ok(csvLines[1].includes(`"'=SUM(1,2)"`), 'formula tag neutralized');
+  assert.ok(csvLines[1].includes(`"'\uFF1Dmalicious ""quoted"""`), 'full-width formula & quotes neutralized');
+
+  // 4. Lossless JSON export + older v2.10.x backup migration (lacking studyDesk & moodLog)
+  const jsonText = ex.exportMoodLogToJson([{ id: 'x2', ts: 1700000000000, v: 0.2, a: -0.1, d: 0.3, src: 'chat', tag: 'calm', note: '' }]);
+  const jsonParsed = JSON.parse(jsonText);
+  assert.equal(jsonParsed.format, 'alice-mood-log-v1');
+  assert.equal(jsonParsed.count, 1);
+
+  const legacyV210Backup = JSON.stringify({
+    format: 'alice-study-room-backup',
+    version: 2,
+    activeCharacterId: 'alice',
+    characters: {
+      alice: {
+        profile: { id: 'alice', name: 'Alice', isDefault: true },
+        memory: { enabled: true, items: [{ id: 'm1', text: "User's name is Vito", tier: 'core', pinned: true }] },
+        session: { mode: 'evening', outfit: 'red', chatLog: [] },
+      },
+    },
+  });
+  const importRes = ex.importBackupJson(legacyV210Backup);
+  assert.equal(importRes.activeCharacterId, 'alice');
+  assert.ok(ex.state.studyDesk && ex.state.studyDesk.mode === '25_5', 'v2.10.x backup cleanly initializes default studyDesk');
+  assert.ok(Array.isArray(ex.state.moodLog), 'v2.10.x backup cleanly initializes moodLog');
+
+  // 5. Android MainActivity.java exposes saveCsvToDownloads with text/csv MIME while leaving saveBackupJson untouched
+  const mainActSrc = fs.readFileSync(path.join(rootDir, 'android', 'java', 'com', 'alicestudyroom', 'app', 'MainActivity.java'), 'utf8');
+  assert.ok(mainActSrc.includes('public void saveCsvToDownloads(String csvText, String filename)'), 'MainActivity exposes saveCsvToDownloads');
+  assert.ok(mainActSrc.includes('"text/csv"'), 'saveCsvToDownloads uses text/csv MIME type');
+  assert.ok(mainActSrc.includes('public void saveBackupJson(String jsonText, String filename)'), 'saveBackupJson remains untouched');
+});
+
+test('Milestone 6a: 3 Offline Bilingual EN/ID Guided Check-Ins (Unstuck, 30s Vent privacy + userFirstLockBuckets, Wind Down)', () => {
+  const { exports: ex } = loadRealAppHelpers();
+  ex.clearMoodLog();
+
+  // 1. Help me get unstuck (EN + ID)
+  const unstuckEn = ex.runUnstuckCheckIn({ frictionId: 'too_big', tinyStep: 'Read 1 page of notes', lang: 'en', companionName: 'Alice' });
+  assert.equal(unstuckEn.stepToPin, 'Read 1 page of notes');
+  assert.equal(unstuckEn.loggedEntry.src, 'checkin_unstuck');
+  assert.ok(unstuckEn.handoffPrompt.includes('Read 1 page of notes'));
+
+  const unstuckId = ex.runUnstuckCheckIn({ frictionId: 'afraid', tinyStep: 'Buka file tugas 2 menit aja', lang: 'id', companionName: 'Alice' });
+  assert.equal(unstuckId.lang, 'id');
+  assert.ok(/Langkah kecilmu|pelan/i.test(unstuckId.message));
+
+  // 2. 30-second vent: privacy toggle omits raw text, distress activates userFirstLockBuckets, zero unsolicited advice
+  const aff = ex.state.affective;
+  const ventPrivate = ex.runVentCheckIn({
+    ventText: 'Aku lagi kewalahan banget sama deadline skripsi malam ini',
+    chipId: 'overwhelmed',
+    privacyMoodOnly: true,
+    lang: 'id',
+    companionName: 'Alice',
+    affectiveState: aff,
+  });
+  assert.equal(ventPrivate.lang, 'id');
+  assert.equal(ventPrivate.privacyMoodOnly, true);
+  assert.equal(ventPrivate.storedNote, '', 'privacy toggle MUST omit raw vent text from stored moodLog note');
+  assert.equal(ventPrivate.loggedEntry.note, '', 'moodLog entry note is blank when privacy toggle is ON');
+  assert.equal(ventPrivate.isDistressed, true);
+  assert.equal(ventPrivate.userFirstLockActivated, true);
+  assert.ok(Array.isArray(aff.userFirstLockBuckets) && aff.userFirstLockBuckets.includes('sad_support'), 'activates userFirstLockBuckets on distressed vent');
+  assert.ok(!/\b(try to|you should|coba deh|seharusnya kamu|kamu harus)\b/i.test(ventPrivate.validationMessage), 'vent reply gives 100% warm validation with zero unsolicited advice');
+
+  const ventWithText = ex.runVentCheckIn({
+    ventText: 'Everything piled up today',
+    chipId: 'exhausted',
+    privacyMoodOnly: false,
+    lang: 'en',
+    companionName: 'Alice',
+  });
+  assert.equal(ventWithText.loggedEntry.note, 'Everything piled up today', 'stores clipped vent text only when privacy toggle is OFF');
+
+  // 3. Wind down tonight (tomorrow bullets + 4-4-6 breathing phases)
+  assert.deepEqual(Array.from(ex.WIND_DOWN_BREATH_PHASES, (p) => p.seconds), [4, 4, 6]);
+  const wd = ex.runWindDownCheckIn({
+    tomorrowBullets: ['Finish lab summary', 'Email TA'],
+    didBreathing: true,
+    lang: 'en',
+    companionName: 'Alice',
+  });
+  assert.equal(wd.loggedEntry.src, 'checkin_winddown');
+  assert.equal(wd.tomorrowBullets.length, 2);
+  ex.saveWindDownBulletsToLaptopNote(wd.tomorrowBullets);
+  assert.deepEqual(ex.state.studyDesk.laptopNote.bullets, ['Finish lab summary', 'Email TA']);
+});
+
 
 
 

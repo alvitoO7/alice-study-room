@@ -135,6 +135,10 @@ export function closeStudyPropPreviewModal() {
 export function openStudyPropPreviewModal(propId = 'laptop', { guardMs = 450 } = {}) {
   mountSecondaryModals();
   armModalGhostClickGuard(guardMs);
+  if (typeof appHooks.openStudyPropModal === 'function') {
+    appHooks.openStudyPropModal(propId, { guardMs });
+    return;
+  }
   const modal = document.getElementById('study-prop-modal');
   const titleEl = document.getElementById('study-prop-title');
   const subEl = document.getElementById('study-prop-subtitle');
@@ -148,23 +152,23 @@ export function openStudyPropPreviewModal(propId = 'laptop', { guardMs = 450 } =
   const fmt = formatClockDisplay(now);
   const item = getScheduleItemForDate(now, prof);
 
-  if (titleEl) titleEl.textContent = isNotebook ? '📓 Schedule & Study Log' : '💻 Study Desk Preview';
+  if (titleEl) titleEl.textContent = isNotebook ? '📓 Guided Check-Ins & Mood Weather' : '💻 Study Desk & Focus Timer';
   if (subEl) {
     subEl.textContent = isNotebook
       ? `${fmt.dateText} • ${fmt.time12}`
-      : `Focus companion hook for ${name}`;
+      : `Focus companion for ${name}`;
   }
 
   bodyEl.innerHTML = isNotebook
     ? `
-      <div class="rounded-2xl border border-amber-300/25 bg-white/[0.04] p-3 space-y-1.5">
+      <div class="rounded-2xl border border-amber-300/35 bg-white/[0.04] p-3 space-y-1.5">
         <div class="font-semibold text-amber-50">Current Study Slot: ${item.day}</div>
         <div class="text-rose-200/90 font-medium">${item.vibe}</div>
         <p class="text-amber-100/75 leading-snug">${item.desc}</p>
       </div>
-      <div class="rounded-2xl border border-white/10 bg-black/20 p-3 space-y-1">
+      <div class="rounded-2xl border border-white/10 bg-black/25 p-3 space-y-1">
         <div class="font-semibold text-amber-50">Saved Memories &amp; Study Notes</div>
-        <div class="text-amber-100/70">${state.memories.length} saved long-term memories for ${name}. Full VAD Mood Log &amp; Check-Ins arrive in Milestone 6.</div>
+        <div class="text-amber-100/70">${state.memories.length} saved long-term memories for ${name}.</div>
       </div>
       <div class="grid grid-cols-2 gap-2 pt-1">
         <button id="btn-prop-open-schedule" type="button" class="tap-btn py-2 px-3 rounded-xl bg-rose-500/30 border border-rose-300/45 font-semibold text-white">📓 Weekly Schedule</button>
@@ -173,8 +177,8 @@ export function openStudyPropPreviewModal(propId = 'laptop', { guardMs = 450 } =
     `
     : `
       <div class="rounded-2xl border border-rose-300/25 bg-rose-500/[0.06] p-3 space-y-1.5">
-        <div class="font-semibold text-amber-50">🍅 Pomodoro &amp; Study Notes (Milestone 6 Ready)</div>
-        <p class="text-amber-100/80 leading-snug">Double-tapping the 3D laptop is wired as your quick Study Desk launcher for offline Pomodoro sprints, break reminders, and live desk notes with ${name}.</p>
+        <div class="font-semibold text-amber-50">🍅 Study Desk &amp; Focus Timer</div>
+        <p class="text-amber-100/80 leading-snug">Offline Pomodoro sprints, Flowtime sessions, and live 3D laptop notes with ${name}.</p>
       </div>
       <div class="grid grid-cols-2 gap-2 pt-1">
         <button id="btn-prop-start-study-chat" type="button" class="tap-btn py-2 px-3 rounded-xl bg-rose-500/30 border border-rose-300/45 font-semibold text-white">💬 Study in Chat</button>

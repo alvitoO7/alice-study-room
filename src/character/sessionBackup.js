@@ -31,6 +31,121 @@ import {
 } from './memoryAndResetUtils.js';
 
 export const SAFE_CLIPBOARD_BACKUP_BYTES = 90 * 1024; // ~90 KB safe threshold for Android clipboard IPC
+export const MAX_MOOD_LOG_ENTRIES = 180;
+export const STUDY_TIMER_MODES = ['15_3', '25_5', '50_10', 'flowtime'];
+const _VALID_MOOD_SOURCES = new Set(['chat', 'checkin_unstuck', 'checkin_vent', 'checkin_winddown', 'manual']);
+
+function _sbClamp(val, min, max, fallback = 0) {
+  const n = Number(val);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, n));
+}
+
+function _sbRound3(val) {
+  return Math.round(val * 1000) / 1000;
+}
+
+export function createDefaultStudyDeskState() {
+  return {
+    mode: '25_5',
+    autoLogMoodFromChat: true,
+    overtimeDismissCount: 0,
+    laptopNote: {
+      title: 'Study Session',
+      bullets: [],
+      finishAnchor: '',
+    },
+    rhythm: {
+      todayDateKey: '',
+      sprintsToday: 0,
+      focusedMinutesToday: 0,
+      activeDays: [],
+      lifetimeSprints: 0,
+      lifetimeMinutes: 0,
+    },
+  };
+}
+
+export function normalizeStudyDeskState(raw = null) {
+  const def = createDefaultStudyDeskState();
+  if (!raw || typeof raw !== 'object') return def;
+  const mode = STUDY_TIMER_MODES.includes(raw.mode) ? raw.mode : def.mode;
+  const rawNote = (raw.laptopNote && typeof raw.laptopNote === 'object') ? raw.laptopNote : {};
+  const title = String(rawNote.title ?? def.laptopNote.title)
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 40) || def.laptopNote.title;
+  const bullets = Array.isArray(rawNote.bullets)
+    ? rawNote.bullets
+      .map((b) => String(b || '').replace(/[\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 52))
+      .filter(Boolean)
+      .slice(0, 4)
+    : [];
+  const finishAnchor = String(rawNote.finishAnchor || '')
+    .replace(/[\r\n\t]+/g, ' ')
+    .trim()
+    .slice(0, 24);
+  const rawRhythm = (raw.rhythm && typeof raw.rhythm === 'object') ? raw.rhythm : {};
+  const activeDays = Array.isArray(rawRhythm.activeDays)
+    ? Array.from(new Set(
+      rawRhythm.activeDays
+        .map((d) => String(d || '').trim())
+        .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))
+    )).sort().slice(-30)
+    : [];
+  const todayDateKey = /^\d{4}-\d{2}-\d{2}$/.test(String(rawRhythm.todayDateKey || ''))
+    ? String(rawRhythm.todayDateKey)
+    : '';
+  return {
+    mode,
+    autoLogMoodFromChat: raw.autoLogMoodFromChat !== false,
+    overtimeDismissCount: Math.max(0, Math.round(Number(raw.overtimeDismissCount) || 0)),
+    laptopNote: { title, bullets, finishAnchor },
+    rhythm: {
+      todayDateKey,
+      sprintsToday: Math.max(0, Math.round(Number(rawRhythm.sprintsToday) || 0)),
+      focusedMinutesToday: Math.max(0, Math.round(Number(rawRhythm.focusedMinutesToday) || 0)),
+      activeDays,
+      lifetimeSprints: Math.max(0, Math.round(Number(rawRhythm.lifetimeSprints) || 0)),
+      lifetimeMinutes: Math.max(0, Math.round(Number(rawRhythm.lifetimeMinutes) || 0)),
+    },
+  };
+}
+
+export function normalizeMoodLogEntry(raw, idx = 0) {
+  if (!raw || typeof raw !== 'object') return null;
+  const tsRaw = Number(raw.ts);
+  const ts = Number.isFinite(tsRaw) && tsRaw > 0 ? Math.round(tsRaw) : Date.now();
+  const v = _sbRound3(_sbClamp(raw.v ?? raw.valence, -1, 1, 0));
+  const a = _sbRound3(_sbClamp(raw.a ?? raw.arousal, -1, 1, 0));
+  const d = _sbRound3(_sbClamp(raw.d ?? raw.control ?? raw.dominance, -1, 1, 0));
+  const src = _VALID_MOOD_SOURCES.has(raw.src) ? raw.src : 'manual';
+  const tag = String(raw.tag || 'neutral')
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 36) || 'neutral';
+  const note = String(raw.note || '')
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 120);
+  const id = String(raw.id || `ml_${ts}_${idx}`).slice(0, 48);
+  return { id, ts, v, a, d, src, tag, note };
+}
+
+export function normalizeMoodLogArray(rawList, cap = MAX_MOOD_LOG_ENTRIES) {
+  if (!Array.isArray(rawList)) return [];
+  const maxEntries = Math.max(1, Math.min(Number(cap) || MAX_MOOD_LOG_ENTRIES, MAX_MOOD_LOG_ENTRIES));
+  const out = [];
+  for (let i = 0; i < rawList.length; i++) {
+    const item = normalizeMoodLogEntry(rawList[i], i);
+    if (item) out.push(item);
+  }
+  out.sort((x, y) => x.ts - y.ts);
+  return out.length > maxEntries ? out.slice(-maxEntries) : out;
+}
 
 export function migrateSessionPayloadWithDefaults(rawSess = {}, defaults = {}) {
   const s = (rawSess && typeof rawSess === 'object') ? rawSess : {};
@@ -151,8 +266,10 @@ export function executeGranularResetOnContext(ctx, { scope = 'current', targets 
     }
     if (plan.mood) {
       rec.affective = createInitialAffectiveState(rec.profile);
+      rec.moodLog = [];
       if (cid === activeId) {
         state.affective = rec.affective;
+        state.moodLog = [];
         appHooks.onAffectiveStateChanged?.(state.affective);
       }
     }
@@ -163,10 +280,12 @@ export function executeGranularResetOnContext(ctx, { scope = 'current', targets 
       ];
       for (const k of roomKeys) rec.session[k] = defSess[k];
       rec.session.outfit = resolveValidOutfitKey(rec.profile, defSess.outfit);
+      rec.studyDesk = createDefaultStudyDeskState();
       if (cid === activeId) {
         for (const k of roomKeys) state[k] = defSess[k];
         state.outfit = rec.session.outfit;
         state.preSelfieCameraPreset = defSess.cameraPreset;
+        state.studyDesk = normalizeStudyDeskState(rec.studyDesk);
       }
     }
   }
@@ -212,6 +331,8 @@ export function sanitizeBackupRecord(rec, { compact = false, maxChatLog = 60, ma
       enabled: Boolean(rec?.memory?.enabled !== false),
       items: Array.isArray(rec?.memory?.items) ? pruneMemoriesByTier(rec.memory.items, maxMemories) : [],
     },
+    studyDesk: normalizeStudyDeskState(rec?.studyDesk),
+    moodLog: normalizeMoodLogArray(rec?.moodLog, MAX_MOOD_LOG_ENTRIES),
     session: cleanSession,
   };
 }
@@ -266,6 +387,8 @@ export function buildBackupPayloadFromContext(ctx, { compact = false } = {}) {
       enabled: Boolean(activeClean.memory.enabled),
       items: pruneMemoriesByTier(activeClean.memory.items, maxMemories),
     },
+    studyDesk: activeClean.studyDesk,
+    moodLog: activeClean.moodLog,
     session: { ...activeClean.session },
   };
 }
@@ -347,6 +470,27 @@ export function importBackupJsonIntoContext(rawText, ctx) {
       existingRec.memory.items = pruneMemoriesByTier(existingRec.memory.items, maxMemories);
       if (typeof rawRec.memory?.enabled === 'boolean') {
         existingRec.memory.enabled = rawRec.memory.enabled;
+      }
+
+      // Lossless migration of Study Desk & Mood Log (older v2.10.x backups omit both cleanly)
+      existingRec.studyDesk = rawRec.studyDesk
+        ? normalizeStudyDeskState(rawRec.studyDesk)
+        : normalizeStudyDeskState(existingRec.studyDesk);
+      if (Array.isArray(rawRec.moodLog)) {
+        const existingMoodKeys = new Set(
+          normalizeMoodLogArray(existingRec.moodLog).map((e) => `${e.ts}|${e.src}|${e.tag}`)
+        );
+        const mergedMoodLog = [...normalizeMoodLogArray(existingRec.moodLog)];
+        for (const entry of normalizeMoodLogArray(rawRec.moodLog)) {
+          const mk = `${entry.ts}|${entry.src}|${entry.tag}`;
+          if (!existingMoodKeys.has(mk)) {
+            mergedMoodLog.push(entry);
+            existingMoodKeys.add(mk);
+          }
+        }
+        existingRec.moodLog = normalizeMoodLogArray(mergedMoodLog, MAX_MOOD_LOG_ENTRIES);
+      } else {
+        existingRec.moodLog = normalizeMoodLogArray(existingRec.moodLog, MAX_MOOD_LOG_ENTRIES);
       }
 
       if (rawRec.session && typeof rawRec.session === 'object') {

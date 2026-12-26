@@ -330,10 +330,10 @@ export function buildSecondaryModalsMarkup() {
               <button id="btn-open-quick-guide-settings" type="button" class="tap-btn px-2.5 py-1 rounded-full bg-rose-500/25 border border-rose-300/40 text-xs font-semibold text-rose-100">? Quick Guide</button>
             </div>
             <div class="shortcut-grid text-xs text-amber-100/80">
-              <div class="bg-black/20 rounded-xl px-2.5 py-1.5"><span class="font-mono text-rose-200">WASD / +/-</span> Orbit &amp; Zoom</div>
-              <div class="bg-black/20 rounded-xl px-2.5 py-1.5"><span class="font-mono text-rose-200">1 / 2 / 3 / R</span> Views &amp; Reset</div>
-              <div class="bg-black/20 rounded-xl px-2.5 py-1.5"><span class="font-mono text-rose-200">C / / / K / O</span> Panels &amp; Focus</div>
-              <div class="bg-black/20 rounded-xl px-2.5 py-1.5"><span class="font-mono text-rose-200">P / Space / ?</span> Selfie &amp; Guide</div>
+              <div class="bg-black/25 rounded-xl px-2.5 py-1.5"><span class="font-mono text-rose-200">WASD / +/-</span> Orbit &amp; Zoom</div>
+              <div class="bg-black/25 rounded-xl px-2.5 py-1.5"><span class="font-mono text-rose-200">1 / 2 / 3 / R</span> Views &amp; Reset</div>
+              <div class="bg-black/25 rounded-xl px-2.5 py-1.5"><span class="font-mono text-rose-200">C / / / K / O</span> Panels &amp; Focus</div>
+              <div class="bg-black/25 rounded-xl px-2.5 py-1.5"><span class="font-mono text-rose-200">P / Space / ?</span> Photo &amp; Guide</div>
             </div>
           </div>
         </div>
@@ -430,24 +430,24 @@ export function buildSecondaryModalsMarkup() {
               </button>
             </div>
             <div class="grid grid-cols-2 gap-1.5 text-xs text-amber-50/90">
-              <label class="flex items-center gap-2 px-2 py-1.5 rounded-xl bg-black/20 border border-white/10 cursor-pointer">
-                <input type="checkbox" data-reset-target="chat" class="reset-target-cb accent-rose-400" checked />
+              <label class="flex items-center gap-2 px-2 py-1.5 rounded-xl bg-black/25 border border-white/10 cursor-pointer">
+                <input type="checkbox" data-reset-target="chat" class="reset-target-cb" checked />
                 <span>Chat History</span>
               </label>
-              <label class="flex items-center gap-2 px-2 py-1.5 rounded-xl bg-black/20 border border-white/10 cursor-pointer">
-                <input type="checkbox" data-reset-target="memories" class="reset-target-cb accent-rose-400" />
+              <label class="flex items-center gap-2 px-2 py-1.5 rounded-xl bg-black/25 border border-white/10 cursor-pointer">
+                <input type="checkbox" data-reset-target="memories" class="reset-target-cb" />
                 <span>Long-Term Memories</span>
               </label>
-              <label class="flex items-center gap-2 px-2 py-1.5 rounded-xl bg-black/20 border border-white/10 cursor-pointer">
-                <input type="checkbox" data-reset-target="mood" class="reset-target-cb accent-rose-400" />
-                <span>Mood / Affective State</span>
+              <label class="flex items-center gap-2 px-2 py-1.5 rounded-xl bg-black/25 border border-white/10 cursor-pointer">
+                <input type="checkbox" data-reset-target="mood" class="reset-target-cb" />
+                <span>Mood &amp; Mood Log</span>
               </label>
-              <label class="flex items-center gap-2 px-2 py-1.5 rounded-xl bg-black/20 border border-white/10 cursor-pointer">
-                <input type="checkbox" data-reset-target="room" class="reset-target-cb accent-rose-400" />
-                <span>Room &amp; Schedule</span>
+              <label class="flex items-center gap-2 px-2 py-1.5 rounded-xl bg-black/25 border border-white/10 cursor-pointer">
+                <input type="checkbox" data-reset-target="room" class="reset-target-cb" />
+                <span>Room &amp; Study Desk</span>
               </label>
-              <label class="col-span-2 flex items-center gap-2 px-2 py-1.5 rounded-xl bg-black/20 border border-white/10 cursor-pointer">
-                <input type="checkbox" data-reset-target="assets" class="reset-target-cb accent-rose-400" />
+              <label class="col-span-2 flex items-center gap-2 px-2 py-1.5 rounded-xl bg-black/25 border border-white/10 cursor-pointer">
+                <input type="checkbox" data-reset-target="assets" class="reset-target-cb" />
                 <span>Custom Portraits &amp; Voices</span>
               </label>
             </div>
@@ -460,7 +460,7 @@ export function buildSecondaryModalsMarkup() {
 
   <!-- Unified Export Modal (Option A: Full Character Bundle .zip vs Portrait Pack) -->
   <div id="pack-card-modal" role="dialog" aria-modal="true" aria-label="Export Character or Portrait Pack" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-4">
-    <div class="glass-panel rounded-3xl w-full max-w-sm max-h-[85dvh] border border-amber-300/30 shadow-2xl overflow-hidden flex flex-col">
+    <div class="glass-panel rounded-3xl w-full max-w-sm max-h-[85dvh] border border-amber-300/35 overflow-hidden flex flex-col">
       <div class="px-4 py-3 border-b border-white/10 flex items-center justify-between shrink-0">
         <div class="min-w-0 pr-2">
           <h3 class="text-sm font-semibold text-amber-50">📦 Export Character / Pack</h3>
@@ -469,15 +469,15 @@ export function buildSecondaryModalsMarkup() {
         <button id="btn-close-pack-card" type="button" aria-label="Close Export Modal" class="tap-btn shrink-0 w-8 h-8 rounded-full bg-white/10 text-amber-100 flex items-center justify-center text-sm">✕</button>
       </div>
       <div class="p-4 overflow-y-auto custom-scroll flex flex-col items-center gap-3">
-        <img id="pack-card-preview-img" alt="Portrait Pack Card" style="-webkit-touch-callout: default;" class="w-36 h-36 rounded-2xl border border-amber-300/30 shadow-xl object-contain bg-black/30 select-auto shrink-0" />
+        <img id="pack-card-preview-img" alt="Portrait Pack Card" style="-webkit-touch-callout: default;" class="pack-card-preview rounded-2xl border border-amber-300/35 object-contain bg-black/35 select-auto shrink-0" />
         <div class="w-full space-y-1">
           <label for="pack-export-type-select" class="text-xs font-semibold uppercase tracking-wider text-amber-100/70 block">Export Type</label>
-          <select id="pack-export-type-select" class="w-full bg-white/[0.08] border border-white/15 focus:border-amber-300/70 focus:outline-none rounded-xl px-3 py-2 text-xs text-amber-50">
+          <select id="pack-export-type-select" class="w-full bg-white/[0.08] border border-white/15 focus:border-rose-400/70 focus:outline-none rounded-xl px-3 py-2 text-xs text-amber-50">
             <option value="bundle">🎒 Full Character Bundle (.zip) — Profile, Outfits, Poses &amp; Voices</option>
             <option value="pack">🖼️ Portrait Pack (Poses Only) — .zip / Card / Clipboard</option>
           </select>
         </div>
-        <div id="bundle-export-options" class="w-full space-y-2 rounded-2xl border border-emerald-400/25 bg-emerald-500/[0.08] p-3">
+        <div id="bundle-export-options" class="w-full space-y-2 rounded-2xl border border-emerald-400/30 bg-emerald-500/10 p-3">
           <label for="bundle-include-memories-chk" class="flex items-center gap-2 text-xs text-amber-50 cursor-pointer select-none">
             <input id="bundle-include-memories-chk" type="checkbox" class="bundle-chk" />
             <span>Include Memories (OFF by default for safe sharing)</span>
@@ -487,11 +487,11 @@ export function buildSecondaryModalsMarkup() {
         <div id="pack-only-export-options" class="hidden w-full space-y-3">
           <div class="w-full space-y-1">
             <label for="pack-export-scope-select" class="text-xs font-semibold uppercase tracking-wider text-amber-100/70 block">Outfit Scope</label>
-            <select id="pack-export-scope-select" class="w-full bg-white/[0.08] border border-white/15 focus:border-amber-300/70 focus:outline-none rounded-xl px-3 py-2 text-xs text-amber-50"></select>
+            <select id="pack-export-scope-select" class="w-full bg-white/[0.08] border border-white/15 focus:border-rose-400/70 focus:outline-none rounded-xl px-3 py-2 text-xs text-amber-50"></select>
           </div>
           <div class="w-full space-y-1">
             <label for="pack-export-method-select" class="text-xs font-semibold uppercase tracking-wider text-amber-100/70 block">Export Method</label>
-            <select id="pack-export-method-select" class="w-full bg-white/[0.08] border border-white/15 focus:border-amber-300/70 focus:outline-none rounded-xl px-3 py-2 text-xs text-amber-50">
+            <select id="pack-export-method-select" class="w-full bg-white/[0.08] border border-white/15 focus:border-rose-400/70 focus:outline-none rounded-xl px-3 py-2 text-xs text-amber-50">
               <option value="zip">📦 Download .zip File (Desktop Canvas / Browser / APK)</option>
               <option value="clipboard">📋 Copy to Clipboard (Mobile Canvas → 1-Tap APK Paste)</option>
               <option value="share">📤 Share .zip File (Drive / Files)</option>
@@ -499,8 +499,8 @@ export function buildSecondaryModalsMarkup() {
             </select>
           </div>
         </div>
-        <p id="pack-export-hint" class="hidden w-full rounded-xl bg-amber-500/15 border border-amber-300/30 px-3 py-2 text-xs text-amber-100/90 leading-snug"></p>
-        <button id="btn-run-pack-export" type="button" class="tap-btn w-full py-2.5 px-3 rounded-xl bg-emerald-500/30 border border-emerald-300/45 text-xs font-semibold text-emerald-50 shrink-0">🎒 Download Full Character Bundle (.zip)</button>
+        <p id="pack-export-hint" class="hidden w-full rounded-xl bg-amber-500/15 border border-amber-300/35 px-3 py-2 text-xs text-amber-100/90 leading-snug"></p>
+        <button id="btn-run-pack-export" type="button" class="tap-btn w-full py-2.5 px-3 rounded-xl bg-emerald-500/25 border border-emerald-300/45 text-xs font-semibold text-emerald-100 shrink-0">🎒 Download Full Character Bundle (.zip)</button>
       </div>
     </div>
   </div>
@@ -524,7 +524,7 @@ export function buildSecondaryModalsMarkup() {
           </div>
           <div id="quick-guide-active-summary" class="text-xs text-amber-100/85 leading-snug">Alice • Warm • Red Turtleneck</div>
           <div id="quick-guide-companions" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5" role="group" aria-label="Quick switch companion"></div>
-          <div class="rounded-xl border border-amber-300/20 bg-black/20 overflow-hidden">
+          <div class="rounded-xl border border-amber-300/20 bg-black/25 overflow-hidden">
             <button id="btn-toggle-mood-inspector" type="button" aria-expanded="false" aria-controls="mood-inspector-panel" class="tap-btn w-full px-3 py-2 flex items-center justify-between gap-2 text-left">
               <div class="min-w-0">
                 <div class="font-semibold text-amber-50">🎛️ Inspect Mood State</div>
@@ -578,7 +578,7 @@ export function buildSecondaryModalsMarkup() {
             <li>• <strong>Draggable Sheets:</strong> Drag the top capsule bar on <strong>Chat</strong>, <strong>Character</strong>, or <strong>Room</strong> (or tap it to cycle sizes in portrait &amp; landscape).</li>
             <li>• <strong>Double-Tap Slider Reset:</strong> Double-tap (or double-click) any slider in Settings or Cutout Studio to snap it right back to its default value.</li>
             <li>• <strong>3D Desk &amp; Wall Props:</strong> Tap <strong>Lamp</strong>, <strong>Fairy Lights</strong>, <strong>Warm Mug</strong> (steam puff), or <strong>Lo-Fi Radio</strong> directly in 3D.</li>
-            <li>• <strong>2-Tap Study Props:</strong> Tap <strong>Wall Clock / Calendar</strong> twice for Weekly Schedule, <strong>Laptop</strong> twice for Study Desk preview, or <strong>Notebook</strong> twice for Schedule &amp; Study Log.</li>
+            <li>• <strong>2-Tap Study Props:</strong> Tap <strong>Wall Clock / Calendar</strong> twice for Weekly Schedule, <strong>Laptop</strong> twice for Study Desk &amp; Focus Timer, or <strong>Notebook</strong> twice for Guided Check-Ins &amp; Mood Weather.</li>
           </ul>
         </div>
 
@@ -592,7 +592,7 @@ export function buildSecondaryModalsMarkup() {
             <div class="bg-black/25 rounded-xl px-2.5 py-1.5"><span class="font-mono text-rose-200">R</span> Reset Camera</div>
             <div class="bg-black/25 rounded-xl px-2.5 py-1.5"><span class="font-mono text-rose-200">C / /</span> Chat / Focus Input</div>
             <div class="bg-black/25 rounded-xl px-2.5 py-1.5"><span class="font-mono text-rose-200">K / O / ,</span> Character / Room / Settings</div>
-            <div class="bg-black/25 rounded-xl px-2.5 py-1.5"><span class="font-mono text-rose-200">P / Space</span> Selfie / Snap Photo</div>
+            <div class="bg-black/25 rounded-xl px-2.5 py-1.5"><span class="font-mono text-rose-200">P / Space</span> Photo Mode / Snap</div>
             <div class="bg-black/25 rounded-xl px-2.5 py-1.5"><span class="font-mono text-rose-200">L / F / N</span> Lamp / Fairy / Rain</div>
             <div class="bg-black/25 rounded-xl px-2.5 py-1.5"><span class="font-mono text-rose-200">M / V</span> Music / Companion Voice</div>
             <div class="bg-black/25 rounded-xl px-2.5 py-1.5"><span class="font-mono text-rose-200">H / ? / Esc</span> Telemetry / Guide / Close</div>
@@ -602,15 +602,15 @@ export function buildSecondaryModalsMarkup() {
     </div>
   </div>
 
-  <!-- 2-TAP STUDY PROP PREVIEW MODAL (Laptop Study Desk & Notebook Study Log Hook) -->
+  <!-- 2-TAP STUDY PROP MODAL (Laptop Study Desk & Notebook Wellness Check-Ins / Mood Weather) -->
   <div id="study-prop-modal" role="dialog" aria-modal="true" aria-labelledby="study-prop-title" class="fixed inset-0 z-[56] hidden items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
-    <div class="glass-surface rounded-3xl w-full max-w-sm max-h-[85dvh] flex flex-col overflow-hidden border border-amber-200/25">
+    <div class="glass-surface rounded-3xl w-full study-prop-dialog max-h-[85dvh] flex flex-col overflow-hidden border border-amber-200/25">
       <div class="px-4 py-3 border-b border-white/10 flex items-center justify-between gap-2 shrink-0">
         <div class="min-w-0">
-          <h2 id="study-prop-title" class="text-sm font-semibold text-amber-50 truncate">💻 Study Desk Preview</h2>
-          <p id="study-prop-subtitle" class="text-xs text-amber-100/65 truncate mt-0.5">Focus session &amp; study tools</p>
+          <h2 id="study-prop-title" class="text-sm font-semibold text-amber-50 truncate">💻 Study Desk &amp; Focus Timer</h2>
+          <p id="study-prop-subtitle" class="text-xs text-amber-100/65 truncate mt-0.5">Offline Pomodoro, Flowtime &amp; Live Laptop Notes</p>
         </div>
-        <button id="btn-close-study-prop" type="button" aria-label="Close study prop preview" class="tap-btn shrink-0 w-8 h-8 rounded-full bg-white/10 text-xs text-white flex items-center justify-center">✕</button>
+        <button id="btn-close-study-prop" type="button" aria-label="Close study prop modal" class="tap-btn shrink-0 w-8 h-8 rounded-full bg-white/10 text-xs text-white flex items-center justify-center">✕</button>
       </div>
       <div id="study-prop-body" class="flex-1 overflow-y-auto custom-scroll p-4 space-y-3 text-xs text-amber-100/85"></div>
     </div>

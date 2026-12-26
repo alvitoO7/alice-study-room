@@ -33,6 +33,12 @@ import {
 } from './memoryAndResetUtils.js';
 import {
   SAFE_CLIPBOARD_BACKUP_BYTES,
+  MAX_MOOD_LOG_ENTRIES,
+  STUDY_TIMER_MODES,
+  createDefaultStudyDeskState,
+  normalizeStudyDeskState,
+  normalizeMoodLogEntry,
+  normalizeMoodLogArray,
   migrateSessionPayloadWithDefaults,
   sanitizeMemoriesList,
   executeGranularResetOnContext,
@@ -50,7 +56,9 @@ export {
   normalizeMemoryKey, sanitizeMemoryText, inferMemoryTier, normalizeMemoryEntry,
   countMemoriesByTier, pruneMemoriesByTier, filterEnduringMemories, extractOfflineMemories,
   applyEnduringMemories, buildResetScopePlan, formatTimeAway, selectRelevantMemories, selectPromptMemories,
-  SAFE_CLIPBOARD_BACKUP_BYTES, sanitizeBackupRecord, rebuildChatHistoryFromLog,
+  SAFE_CLIPBOARD_BACKUP_BYTES, MAX_MOOD_LOG_ENTRIES, STUDY_TIMER_MODES,
+  createDefaultStudyDeskState, normalizeStudyDeskState, normalizeMoodLogEntry, normalizeMoodLogArray,
+  sanitizeBackupRecord, rebuildChatHistoryFromLog,
 };
 
 // Runtime UI/scene hook registry wired by src/main.js to keep module dependencies strictly acyclic
@@ -97,6 +105,8 @@ export function createCharacterRecord(profileOpts = {}) {
     profile,
     affective: createInitialAffectiveState(profile),
     memory: { enabled: true, items: [] },
+    studyDesk: createDefaultStudyDeskState(),
+    moodLog: [],
     session: createDefaultSessionSlice(profile),
   };
 }
@@ -110,6 +120,8 @@ export const state = {
   },
   characterProfile: initialAliceRecord.profile,
   affective: initialAliceRecord.affective,
+  studyDesk: normalizeStudyDeskState(initialAliceRecord.studyDesk),
+  moodLog: [],
 
   mode: 'night',                 // 'daylight' | 'golden_hour' | 'blue_hour' | 'night'
   outfit: 'red',                 // 'red' | 'cream' | 'denim' | 'green' (or custom outfits[])
@@ -356,9 +368,13 @@ export function syncActiveCharacterRecord() {
     enabled: Boolean(state.memoryEnabled),
     items: pruneMemoriesByTier(state.memories, MEMORY_TIER_QUOTAS),
   };
+  rec.studyDesk = normalizeStudyDeskState(state.studyDesk);
+  rec.moodLog = normalizeMoodLogArray(state.moodLog, MAX_MOOD_LOG_ENTRIES);
   rec.session = buildSessionPayload();
   state.characterProfile = rec.profile;
   state.affective = rec.affective;
+  state.studyDesk = rec.studyDesk;
+  state.moodLog = rec.moodLog;
   return rec;
 }
 
@@ -607,11 +623,15 @@ function hydrateLiveStateFromCharacterRecord(charId) {
     enabled: rec.memory?.enabled !== false,
     items: sanitizeMemoriesArray(rec.memory?.items),
   };
+  rec.studyDesk = normalizeStudyDeskState(rec.studyDesk);
+  rec.moodLog = normalizeMoodLogArray(rec.moodLog, MAX_MOOD_LOG_ENTRIES);
   rec.session = migrateSessionPayload(rec.session, rec.profile);
 
   state.activeCharacterId = cid;
   state.characterProfile = rec.profile;
   state.affective = rec.affective;
+  state.studyDesk = normalizeStudyDeskState(rec.studyDesk);
+  state.moodLog = rec.moodLog.map((entry) => ({ ...entry }));
   state.memoryEnabled = rec.memory.enabled;
   state.memories = rec.memory.items.map((m) => ({ ...m }));
   state.recentOfflineOpeners = [];
@@ -641,6 +661,8 @@ export function restorePersistedState() {
               enabled: rawRec.memory?.enabled !== false,
               items: sanitizeMemoriesArray(rawRec.memory?.items),
             },
+            studyDesk: normalizeStudyDeskState(rawRec.studyDesk),
+            moodLog: normalizeMoodLogArray(rawRec.moodLog, MAX_MOOD_LOG_ENTRIES),
             session: migrateSessionPayload(rawRec.session, profile),
           };
         }
