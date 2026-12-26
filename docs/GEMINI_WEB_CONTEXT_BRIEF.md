@@ -1,4 +1,4 @@
-# Gemini Web Context Brief — Alice's Study Room (`v2.10.2` Technical Boundaries)
+# Gemini Web Context Brief — Alice's Study Room (`v2.10.3` Technical Boundaries)
 
 > **Role Split (1-Way Handoff — Zero Split-Brain):**
 > - **Gemini Web** acts as **Creative Director, Lore Writer & Deep Research Partner** (psychology, narrative design, character writing, bilingual EN/ID voice, onboarding loops).
@@ -6,8 +6,8 @@
 
 ---
 
-## 1. What Alice's Study Room Is (`v2.10.2` Baseline)
-An offline-capable **2.5D companion + enclosed 3D dorm study room** built in vanilla Three.js + modular ES JavaScript (`51` modules, zero CDN runtime deps), shipping as both a native **Android APK** and a **portable Single-File HTML** (with Gemini Canvas fallback). Canon Marlowe, BC / Yogyakarta Alice `bioCard` (+ `bioCardMicro`), **15 Expressive Styles**, per-character `outfits[]` CRUD, 3-Tier Pin-protected Memory (`16/24/40 = 80`), and portable `.zip` Character Bundles (`alice-character-bundle-v1`) are now live:
+## 1. What Alice's Study Room Is (`v2.10.3` Baseline)
+An offline-capable **2.5D companion + enclosed 3D dorm study room** built in vanilla Three.js + modular ES JavaScript (`53` modules, zero CDN runtime deps), shipping as both a native **Android APK** and a **portable Single-File HTML** (with Gemini Canvas fallback). Canon Marlowe, BC / Yogyakarta Alice `bioCard` (+ `bioCardMicro`), **15 Expressive Styles**, per-character `outfits[]` CRUD, 3-Tier Pin-protected Memory (`16/24/40 = 80`), portable `.zip` Character Bundles (`alice-character-bundle-v1`), **4-Preset Symmetrical Time Loop** (`Daylight / Golden Hour / Blue Hour / Night`), **Character-Agnostic Weekly Schedule**, and **`1× / 2× / 3×` Photo Mode** are now live:
 - **3D Study Space:** Enclosed PBR dorm room with desk, warm lamp, fairy lights, steaming ceramic mug, laptop & notebook props, analog wall clock & tear-off calendar, and a real-time GLSL Window Sky & Rain-on-Glass shader.
 - **Audio Engine:** 4-bus procedural WebAudio mixer (**Lo-Fi Rhodes/Felt Piano + dorm reverb + Rain + 3D Prop Foley**) layered smoothly beneath short **non-verbal vocal cues**.
 - **Multi-Companion & Affective Core:** `characterId`-namespaced state (`localStorage` + Android `SharedPreferences` + `IndexedDB`), bilingual **English + Indonesian** local VAD perception + continuous 8-axis Plutchik emotional decay & complementary regulation.
@@ -48,8 +48,8 @@ An offline-capable **2.5D companion + enclosed 3D dorm study room** built in van
 
 ## 3. High-Value Brainstorming Tracks for Gemini Web
 
-- **Track 1 (Immediate — Milestone `5c` & `6`):**
-  - Canon Alice's Marlowe/Yogyakarta **`bioCard`** and **15 Expressive Styles** shipped in `5b`; focus next on the locked **4-Preset Symmetrical Time Loop** (**Daylight / Golden Hour / Blue Hour / Night**), character-agnostic weekly schedule templates, and Milestone `6` idle/time-away & Pomodoro check-in writing (EN/ID).
+- **Track 1 (Immediate — Milestones `6a` & `6b`):**
+  - Milestone `5` (`5a`–`5c`) is 100% shipped; focus next on **`6a` (Living Companion & Study Desk)** — bilingual EN/ID autonomous zero-API idle reactions, tiered Time-Away greetings, Pomodoro sprint/break encouragement, and One-Tap Guided Check-Ins (*unstuck / 30s vent / wind down*) — plus **`6b` (Voice Library & Optional Full TTS)** vocal cue script/tone specs for *Alice Female* & *Default Male (Albert)*.
 - **Track 2 (Horizon — Milestones `7`–`8` & `v4+`):**
   - **Multi-Spot Room States (`M7`):** Cozy Desk / Window / Bed / Balcony behaviors using a compact `5–8` pose subset.
   - **Connected-Node Worlds (`M8`):** Dorm Study Room ↔ Cozy Café ↔ Sunlit Courtyard.

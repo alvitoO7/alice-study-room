@@ -219,7 +219,9 @@
 
 Before pushing any branch for your Human QA pass above, every coding session must complete:
 1. **Fresh `main` Sync:** `git fetch origin && git checkout main && git pull --ff-only origin main` (per [`AGENTS.md`](../AGENTS.md)).
-2. **Dual Target Builds:** `npm run build:singlefile && npm run build:apk` (signed via Drive keystore, verified by `apksigner`). **Required before Layer 1:** `tests/evaluation.test.mjs` reads the gitignored `dist/*.html` at load (the whole suite aborts with `0` tests without it) and `dist/*.apk` in Tests `10`, `21`, `35`.
-3. **Layer 1 (`npm test`):** `100%` passing (`0` failed, `0` skipped) including new regression tests for every bug fixed + `< 1,200`-line headroom & acyclic module checks.
-4. **Layer 2 (Headless Chrome WebGL CDP):** Verified across `390×844`, `844×390`, and `1440×900` with `0` console errors, `0` AudioContext warnings, CSS loaded, and viewport geometry checked.
-5. **Zero-Copy-Paste Commit Handoff:** Record `npm test` count, max file line counts, artifact sizes, and CDP pass summary inside the pushed commit message body (or Draft PR) so the Advisor can audit directly via `git fetch`.
+2. **Dual Target Builds:** `npm run build:singlefile && npm run build:apk` (signed via Drive keystore `AliceStudyRoom-Signing`, `apksigner` v2+v3 verified).
+3. **Layer 1 (Dual Test Suites):**
+   - **Fresh-clone check:** `ALICE_DIST_DIR_OVERRIDE=/tmp/empty-alice-dist npm test` (`0` failed; skips only unbuilt `dist/*` assertions).
+   - **Strict release check:** `npm run test:release` (`STRICT_DIST_TESTS=1`, **`100%` passing, `0` failed, `0` skipped**) including new regression tests, `< 1,090`-line acyclic module caps, and Test `85` flat-bundle ESM `node --check`.
+4. **Layer 2 (3-Viewport WebGL CDP + Built Single-File `.html` Boot):** Verified across `390×844`, `844×390`, and `1440×900` **AND** live Headless Chrome boot of `dist/alice_study_room_v*.html` (`booted: true`, `hasLibError: false`, `overflowX: false`, `0` console/page/AudioContext errors).
+5. **Zero-Copy-Paste Commit Handoff:** Record BOTH the 5-bullet engineering summary (`npm test` / `test:release` counts, max module line counts, artifact sizes, CDP + built-`.html` boot) **and the 3–6 atomic Human QA steps** inside the pushed commit message body (and print both directly in chat).
